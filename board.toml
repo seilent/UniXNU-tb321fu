@@ -61,6 +61,13 @@ abl_budget = 87547904
 partition_name = "boot"
 rollback_index = 1777939200
 
+[[bootimg.dtb_node]]
+path = "/reserved-memory/splash_region"
+props = [
+  { name = "label", type = "s", value = "cont_splash_region" },
+  { name = "reg", type = "x", value = ["0x0", "0xd5100000", "0x0", "0x2b00000"] },
+]
+
 [userdata]
 first_lba = 3613096
 last_lba = 70721959

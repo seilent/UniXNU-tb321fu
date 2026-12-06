@@ -41,9 +41,11 @@ repository.
 
 ## Boot image
 
-Header v2: gzip of BootShim and the FD as the kernel, the stock device tree `006.dtb` in the DTB section, and an AVB
-footer for the 96 MiB `boot_a`. The builder refuses a device tree other than the one `dtb_sha256` in `board.toml`
-names, and a kernel and ramdisk past the ABL budget of 87547904 bytes.
+Header v2: gzip of BootShim and the FD as the kernel, the stock device tree `006.dtb` in the DTB section with the
+`[[bootimg.dtb_node]]` nodes of `board.toml` added, and an AVB footer for the 96 MiB `boot_a`. The one node is
+`/reserved-memory/splash_region`: without it the ABL powers the panel down before the jump. The builder refuses a stock
+device tree other than the one `dtb_sha256` in `board.toml` names, and a kernel and ramdisk past the ABL budget of
+87547904 bytes.
 
 ## License
 
