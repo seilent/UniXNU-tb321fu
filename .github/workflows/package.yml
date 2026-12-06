@@ -12,13 +12,15 @@ concurrency:
   group: package-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  OS_PROFILE: macos-27.3-26C5035r
+  DATA_GIB: 237
+
 jobs:
   kernel:
     runs-on: macos-26
     timeout-minutes: 180
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      OS_PROFILE: macos-27.3-26C5035r
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -26,25 +28,141 @@ jobs:
           persist-credentials: false
       - name: UniXNU
         run: |
+          set -euo pipefail
           commit=$(python3 -c 'import tomllib; print(tomllib.load(open("device/upstream.toml", "rb"))["unixnu"]["commit"])')
           git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
           git -C UniXNU checkout "$commit"
           git -C UniXNU submodule update --init --recursive --depth 1
       - name: tools
-        run: brew install dtc llvm lld cmake mtools
+        run: |
+          set -euo pipefail
+          brew install dtc llvm lld cmake mtools
+          brew list --versions dtc llvm lld cmake mtools
+      - name: sources
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./unixnu defconfig tb321fu_macos_defconfig -D ../device --os "$OS_PROFILE"
+          ./unixnu fetch -D ../device --os "$OS_PROFILE"
+      - name: trust cache
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          out=../out/trustcache
+          mkdir -p "$out"
+          ./unixnu ipsw fetch StaticTrustCache Cryptex1,SystemTrustCache Cryptex1,AppTrustCache -D ../device --os "$OS_PROFILE" \
+            | grep -v '^== ' > "$out/members.txt"
+          tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/trustcache.bin"
+          cd "$out"
+          shasum -a 256 trustcache.bin trustcache.bin.json > SHA256SUMS
+          cat SHA256SUMS trustcache.bin.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trustcache
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            out/trustcache/trustcache.bin
+            out/trustcache/trustcache.bin.json
+            out/trustcache/SHA256SUMS
       - name: kernel
         working-directory: UniXNU
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          ./unixnu defconfig tb321fu_macos_defconfig -D ../device --os "$OS_PROFILE"
-          ./unixnu fetch -D ../device --os "$OS_PROFILE"
+          set -euo pipefail
           ./unixnu build kernel -D ../device --os "$OS_PROFILE"
+          work=$(./unixnu status --json -D ../device --os "$OS_PROFILE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["output"])')
+          mkdir -p ../out/kernel
+          cp "$work/kernel/kernel.macho" "$work/kernel/kernel.json" ../out/kernel/
+          python3 ../device/scripts/pack-tb321fu-kernel.py ../out/kernel/kernel.macho ../out/kernel/kernel.lzma \
+            | tee ../out/kernel/kernel-lzma.json
+          cd ../out/kernel
+          shasum -a 256 kernel.macho kernel.lzma kernel.json kernel-lzma.json > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kernel
           retention-days: 3
           if-no-files-found: error
           path: |
-            UniXNU/out/tb321fu/*/*/kernel/kernel.macho
-            UniXNU/out/tb321fu/*/*/logs/
+            out/kernel/kernel.macho
+            out/kernel/kernel.lzma
+            out/kernel/kernel.json
+            out/kernel/kernel-lzma.json
+            out/kernel/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: kernel-logs
+          retention-days: 3
+          if-no-files-found: ignore
+          path: UniXNU/out/tb321fu/*/*/logs/
+
+  seed:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: device
+          persist-credentials: false
+      - name: UniXNU
+        run: |
+          set -euo pipefail
+          commit=$(python3 -c 'import tomllib; print(tomllib.load(open("device/upstream.toml", "rb"))["unixnu"]["commit"])')
+          grow=$(python3 -c 'import tomllib; print(tomllib.load(open("device/upstream.toml", "rb"))["unixnu"]["seed_grow_commit"])')
+          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
+          git -C UniXNU checkout "$commit"
+          git -C UniXNU submodule update --init --depth 1 -- drivers/DarwinBoot
+          git -C UniXNU checkout "$grow" -- scripts/seed-data-grow.py
+      - name: tools
+        env:
+          IPSW_VERSION: 3.1.758
+          IPSW_SHA256: f72b28f75208f72a2771c089a4110998a860ef5facf62835eaac545cae3e98d9
+        run: |
+          set -euo pipefail
+          archive=ipsw_${IPSW_VERSION}_macOS_arm64_extras.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/blacktop/ipsw/releases/download/v$IPSW_VERSION/$archive"
+          echo "$IPSW_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/ipsw"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ipsw"
+          echo "$RUNNER_TEMP/ipsw" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ipsw/ipsw" version
+      - name: SoC sources
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./unixnu fetch sm8650 -D ../device --os "$OS_PROFILE"
+      - name: OS image
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          member=$(./unixnu ipsw fetch OS -D ../device --os "$OS_PROFILE" | grep -v '^== ')
+          image=$(python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from unixnu.ipsw import decrypt_aea; print(decrypt_aea(Path(sys.argv[1])))' "$member" | grep -v '^== ')
+          rm -f "${member:?}"
+          echo "OS_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Data seed
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          uuid=$(sed -n 's/^CONFIG_XNU_OWNER_DATA_VOLUME_UUID="\(.*\)"$/\1/p' ../device/configs/tb321fu_macos_defconfig)
+          py=$(command -v python3)
+          out=../out/data-seed
+          mkdir -p build "$out"
+          sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$out/data.dbr" --gib "$DATA_GIB" --volume-uuid "$uuid"
+          sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$out/data.dbr" | tee "$out/seed-check.json"
+          cd "$out"
+          shasum -a 256 data.dbr seed-check.json > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: data-seed
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            out/data-seed/data.dbr
+            out/data-seed/seed-check.json
+            out/data-seed/SHA256SUMS
