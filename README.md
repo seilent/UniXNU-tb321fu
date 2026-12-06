@@ -2,7 +2,9 @@
 
 macOS on the Lenovo Legion Y700 (2025, TB321FU) through UniXNU, beside MicroOS.
 
-The UEFI and its `fastboot boot` image build here. Neither has run on the tablet yet (2026-12-07).
+The UEFI, its `fastboot boot` image and the macOS payload build here. On the tablet the a97c57c UEFI images draw the
+UniXNU menu and every watchdog bite lands in fastboot, and the stage 2 image (boot image sha256 a5b03f08) boots the
+payload to DarwinBoot's hand-off to the kernel (2026-12-07).
 
 ## Build
 
@@ -42,6 +44,64 @@ repository.
   `scripts/build-tb321fu-firmware.py` applies the patch to a copy of UniXNU's DarwinBoot for the build.
 - `dts/tb321fu.dts` comes from `scripts/gen-board-dts.py`, out of the MicroOS board DTB, the live FDT and `xbl_config`.
 
+## CI
+
+Actions > package builds on a macOS runner, each artifact with a `SHA256SUMS`:
+
+- `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`.
+  `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
+- `data-seed`: the Data seed `data.dbr`, a packed image of the 237 GiB Data volume, about 20 MiB, with no account
+  and no automatic login. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py` mounts the
+  seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
+  `com.apple.SetupAssistant.managed.plist`.
+- `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle.
+
+The workflow pins `ipsw` 3.1.758 by sha256. Nothing from the tablet goes into the run or its artifacts.
+
+## Payload
+
+From the UniXNU checkout, with the three artifacts:
+
+```
+UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payload -D ../UniXNU-tb321fu \
+  --os macos-27.3-26C5035r --kernel kernel.lzma --trust-cache trustcache.bin --data-ramdisk data.dbr
+../UniXNU-tb321fu/scripts/check-tb321fu-payload.py out/tb321fu/macos-27.3-26C5035r/tb321fu_macos/payload/payload.img \
+  --stage 2 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id
+```
+
+`unique-chip-id` is a random 64 bit value made once for this tablet and kept outside every checkout. The keychain key
+derives from it. It is in no repository and no CI run, and the payload and the boot image that carry it are not
+published.
+
+The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot
+hands the packed file to the kernel, where a dense copy would take the volume's 237 GiB. `check-tb321fu-payload.py`
+refuses a DBRDISK1 seed without that record.
+
+The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the `data.dbr` of about
+20 MiB and the trust cache. The 136 MiB plain kernel does not fit the ABL budget.
+
+## Stages
+
+Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
+payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
+menu choice adds arguments at boot. Its arguments are `-v`, the dead man arguments `uefi-watchdog=1` and `autoreset=` (1
+to 2400 s) on every stage but `routine`, and the storage arguments of its stage, nothing else.
+
+| Stage | Boot | Storage arguments |
+|---|---|---|
+| `1` | the UEFI menu and the dead man, no payload | none |
+| `2` | the payload from RAM | none |
+| `3` | kernel entry | none |
+| `4` | USB console | none |
+| `4b` | slot a, from RAM | none |
+| `5a` | probe of the userdata bounds | `native-ufs-probe=10` |
+| `5c` | probe of the storage windows, after the root image write | `native-ufs-probe=11` |
+| `6a` | root on userdata, no writes | `native-ufs-root=1 native-source-storage=1` |
+| `6b` | the log | those of `6a` and `sheng-log=1` |
+| `6c-first` | the Data store, first boot | those of `6b` and `sheng-data-persist=2 data-persist=2 data-reset=1` |
+| `6c` | the Data store | those of `6b` and `sheng-data-persist=2 data-persist=2` |
+| `routine` | `boot_a`, flashed | those of `6c` |
+
 ## Boot image
 
 Header v2: gzip of BootShim and the FD as the kernel, the stock device tree `006.dtb` in the DTB section, and an AVB
@@ -55,7 +115,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows`
-  (UniXNU), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under its license.
+  (UniXNU), `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685), and
+  `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under its license.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, from
   limingerf/UniXNU-tb710fu and bmk-keyeast/UniXNU-tb710fu@23235249, and
   `firmware/overlay/Resources/Configs/tb321fu.toml` from Mu-Silicium.
