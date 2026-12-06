@@ -108,7 +108,7 @@ def main():
         failures = dtb_gates(dtb)
         if failures:
             raise SystemExit('device tree gates: ' + '; '.join(failures))
-        shim = compile_shim(args.uefi, fd_config['base'], fd_config['size'], config['boot_shim']['requires_kernel_header'], scratch)
+        shim = compile_shim(DEVICE / 'firmware', fd_config['base'], fd_config['size'], config['boot_shim']['requires_kernel_header'], scratch)
         image_size = struct.unpack_from('<Q', shim, 16)[0]
         ramdisk_pages = -(-len(ramdisk) // image['pagesize']) * image['pagesize']
         margin = board['bootimg']['abl_budget'] - image_size - ramdisk_pages
@@ -149,7 +149,7 @@ def main():
     args.out.write_bytes(built)
     report = {'image': str(args.out), 'image_sha256': sha256(built), 'image_bytes': len(built),
               'fd_sha256': sha256(firmware), 'dtb_sha256': sha256(device_tree), 'stock_dtb_sha256': sha256(stock),
-              'kernel_sha256': sha256(parts['kernel']),
+              'shim_sha256': sha256(shim), 'kernel_sha256': sha256(parts['kernel']),
               'shim_bytes': len(shim), 'kernel_image_size': image_size, 'ramdisk_bytes': len(ramdisk),
               'abl_budget': board['bootimg']['abl_budget'], 'abl_margin': margin, 'avb_salt': salt, 'checks': checks,
               'hardware_tested': False}

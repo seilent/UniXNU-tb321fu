@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <Uefi.h>
+#include <DeadManShared.h>
 #include <Guid/EventGroup.h>
 #include <IndustryStandard/ArmStdSmc.h>
 #include <Library/ArmGenericTimerCounterLib.h>
@@ -187,6 +188,17 @@ Tb321fuDeadManDxeEntry (
       Sec->Watchdog.Result,
       Sec->TimeoutMs,
       Sec->Watchdog.SinceLastPingMs
+      ));
+    DEBUG ((
+      ((Sec->Shim.DloadResult != 0) || (Sec->Shim.SdiResult != 0) || (Sec->Shim.ArmResult != 0) ||
+       (Sec->DloadResult != 0) || ((Sec->Dload & DEAD_MAN_DLOAD_MASK) != 0)) ? DEBUG_ERROR : DEBUG_WARN,
+      "DeadMan: download mode word 0x%08x from the ABL, 0x%08x in SEC (shim smc 0x%x, SEC smc %d), SDI smc 0x%x, shim arm smc 0x%x\n",
+      Sec->Shim.Dload,
+      Sec->Dload,
+      Sec->Shim.DloadResult,
+      Sec->DloadResult,
+      Sec->Shim.SdiResult,
+      Sec->Shim.ArmResult
       ));
   }
 
