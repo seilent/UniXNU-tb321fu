@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+schema_version = 2
+
+[board]
+name = "tb321fu"
+soc = "SM8650"
+soc_source = "sm8650"
+os_profile = "macos-27.3-26C5035r"
+kit = "tb321fu"
+description = "Lenovo Legion Y700 (2025), UEFI bring-up"
+example = false
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "tb321fu_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+patch_series = ["arch:patches/xnu/series", "os:patches/xnu/series"]
+
+[package]
+boot_partition_bytes = 100663296
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "tb321fu_macos_defconfig"
+
+[userdata]
+first_lba = 3613096
+last_lba = 70721959
+lba_bytes = 4096
+
+[payload.adt]
+chip_id = "0x6050"
+unique_chip_id = "required"

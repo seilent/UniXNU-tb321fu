@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[[source]]
+kind = "refer"
+name = "edk2"
+local = "../uefi-sheng/Mu_Basecore"

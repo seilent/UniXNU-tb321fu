@@ -1,0 +1,190 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+schema_version = 1
+
+[device]
+name = "tb321fu"
+soc = "SM8650"
+os_profile = "macos-27.3-26C5035r"
+summary = "Lenovo Legion Y700 (2025). The UEFI and its v2 boot image build here; nothing has booted on the tablet yet."
+
+[[area]]
+id = "configuration"
+status = "planned"
+components = []
+paths = ["board.toml", "feeds.toml", "upstream.toml", "unixnu.lock", "configs/**", ".gitignore", "local.toml.example", "LICENSE", "LICENSES/**"]
+inputs = ["UniXNU 0c1bac3d, uefi-sheng 66421cb7, the sm8650 SoC repository 0ecf7ae0, Linux 7475ea8b for the board DTS."]
+configuration = ["board.toml selects ArmDTPlatform, ArmCpu, XnuPrelink and DarwinBoot with the macos-27.3-26C5035r profile."]
+procedure = ["unixnu fetch, defconfig tb321fu_macos_defconfig and status --json from the UniXNU checkout."]
+findings = ["The kernel configuration fragments come from the arch and OS profiles."]
+completion = ["Every source resolves to its pin and status shows the intended patch order."]
+limits = ["The kernel configuration holds only the platform selection."]
+next_action = ["Pin the kernel build inputs once CI builds the kernel."]
+evidence = []
+
+[[area]]
+id = "firmware"
+status = "planned"
+components = ["DarwinBoot"]
+paths = ["firmware/**", "proprietary-files.txt", "scripts/build-tb321fu-firmware.py", "scripts/check-tb321fu-firmware.py", "scripts/check-tb321fu-fv.py", "scripts/tb321fu_guard.py"]
+inputs = ["Mu-Silicium LanaiPkg in uefi-sheng, the stock xbl_config_a memory map, the ABL framebuffer at 0xd5100000."]
+configuration = ["FD at 0xA7100000, 0x300000 bytes. Framebuffer 1600x2560, 32 bit. DEAD_MAN_BUDGET 180 s."]
+procedure = ["scripts/build-tb321fu-firmware.py deploys firmware/overlay into uefi-sheng and runs unixnu build firmware."]
+findings = ["The volume holds open source DXE drivers only. The build guard checks the FDF. The FV check reads the built FD: every library each module links, the storage protocols each image names, no EFI image in a data file."]
+completion = ["fastboot boot of the step 1 image shows the UniXNU menu, and the watchdog bite lands in fastboot."]
+limits = ["The framebuffer stride of 6400 bytes is unverified until the menu draws."]
+next_action = ["RAM boot the step 1 image with fastboot boot."]
+evidence = []
+
+[[area]]
+id = "cpu"
+status = "planned"
+components = ["ArmDTPlatform", "ArmCpu"]
+paths = ["dts/**"]
+inputs = ["Eight cores: two Cortex-A520, five Cortex-A720 and one Cortex-X4, MPIDR 0x000 to 0x700."]
+configuration = ["dts/tb321fu.dts marks the A520 cores E and the A720 and X4 cores P."]
+procedure = ["Kernel entry with all eight cores in the ADT."]
+findings = ["The live FDT lists all eight cores with no status property: none is fused off on this unit."]
+completion = ["Every core reaches its entry checkpoint and takes timer interrupts."]
+limits = ["No kernel has run yet."]
+next_action = ["Reach kernel entry from RAM."]
+evidence = []
+
+[[area]]
+id = "memory"
+status = "planned"
+components = []
+paths = ["dts/**", "scripts/gen-board-dts.py", "scripts/check-tb321fu-memory-map.py", "scripts/tb321fu_maps.py", "firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/**"]
+inputs = ["The stock UEFI memory map in xbl_config_a, the MicroOS board DTB and the live FDT /memory node."]
+configuration = ["RAM_High 0x8C0000000, 0x340000000 bytes, conventional memory and the one DTS memory node."]
+procedure = ["scripts/check-tb321fu-memory-map.py before every firmware build."]
+findings = ["The board map matches the stock map except the FD split and RAM_High. No UEFI memory overlaps a DTS carveout."]
+completion = ["DarwinBoot places the kernel inside RAM_High and the kernel maps it."]
+limits = ["The live FDT was read under MicroOS."]
+next_action = ["Read the Android live FDT and /proc/iomem before userdata is written."]
+evidence = []
+
+[[area]]
+id = "storage"
+status = "planned"
+components = []
+paths = ["scripts/*ufs*", "scripts/*userdata*"]
+inputs = ["UFS on LUN0, userdata 256 GiB at LBA 3613096."]
+configuration = ["ShengUfs pinned at 99d8bcd3."]
+procedure = ["Probe the userdata bounds from RAM, then write the root image from MicroOS."]
+findings = ["userdata is LUN0 entry 16, LBA 3613096 to 70721959, 4096 byte blocks. The UEFI block devices sit on the payload RAM disk only."]
+completion = ["The root mounts from userdata and launchd starts."]
+limits = ["Not started."]
+next_action = ["Build the root image on CI."]
+evidence = []
+
+[[area]]
+id = "display"
+status = "planned"
+components = []
+paths = ["firmware/overlay/Platforms/Lenovo/tb321fuPkg/tb321fu.dsc"]
+inputs = ["NT36523 panel, 1600x2560 portrait, lit by the ABL; splash region 0xd5100000, 0x2b00000 bytes."]
+configuration = ["SimpleFbDxe on the ABL scanout."]
+procedure = ["Read the menu from the panel on the first RAM boot."]
+findings = ["No display driver runs; the ABL mode stays as lit."]
+completion = ["The menu draws with the right geometry and colors."]
+limits = ["Portrait under WindowServer is untested on any UniXNU port."]
+next_action = ["Confirm the stride and the pixel format at step 1."]
+evidence = []
+
+[[area]]
+id = "input"
+status = "planned"
+components = []
+paths = ["firmware/overlay/Platforms/Lenovo/tb321fuPkg/Include/DXE.inc"]
+inputs = ["Power and volume down on the PMK8550 PON, volume up on PM8550 GPIO6, NT36523N touch on SPI4."]
+configuration = ["ShengKeyInputDxe from uefi-sheng reads the three keys; the wiring matches sheng."]
+procedure = ["Move the menu highlight with the keys at step 1."]
+findings = ["The keys are read through the SPMI observer channel only."]
+completion = ["The keys move the menu and touch moves the pointer in macOS."]
+limits = ["Touch is not started."]
+next_action = ["Use the keys on the first RAM boot."]
+evidence = []
+
+[[area]]
+id = "gpu"
+status = "planned"
+components = []
+paths = ["package/**"]
+inputs = ["Adreno 750 with the Lenovo signed zap shader from the tablet's vendor firmware."]
+configuration = ["None yet."]
+procedure = ["Join the GPU firmware into the payload on the build host, never in CI."]
+findings = ["The Y700 zap differs from the TB710FU zap; its pin changes in the kernel."]
+completion = ["A known frame renders through Metal."]
+limits = ["Not started."]
+next_action = ["After a desktop."]
+evidence = []
+
+[[area]]
+id = "network"
+status = "planned"
+components = []
+paths = ["package/**"]
+inputs = ["WCN7850 on PCIe0."]
+configuration = ["None yet."]
+procedure = ["After a desktop."]
+findings = ["None yet."]
+completion = ["Wi-Fi joins a network."]
+limits = ["Not started."]
+next_action = ["After a desktop."]
+evidence = []
+
+[[area]]
+id = "audio"
+status = "not-applicable"
+components = []
+paths = ["package/**"]
+inputs = ["WCD9390 and two AW88461."]
+configuration = ["None."]
+procedure = ["None."]
+findings = ["Audio is not part of this port."]
+completion = ["None."]
+limits = ["Out of scope."]
+next_action = ["None."]
+evidence = []
+
+[[area]]
+id = "power"
+status = "planned"
+components = []
+paths = ["firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/DeadManLib/**", "firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/PlatformPeiLib/**", "firmware/overlay/Platforms/Lenovo/tb321fuPkg/Drivers/Tb321fuDeadManDxe/**"]
+inputs = ["The Gunyah watchdog, 32 s at most, and the PMIC SDAM reboot reason at SID 0 0x7148."]
+configuration = ["SEC writes the reboot reason 0x04, arms the watchdog at 30 s and hands both results to DXE in a HOB. DXE logs them and pings at once, then every 2 s for DEAD_MAN_BUDGET seconds."]
+procedure = ["A short budget build and a bite probe at step 1."]
+findings = ["The SDAM write checks the arbiter version, the APID owner and the peripheral type 0x2e and subtype 0x01 first. DXE runs the same checks read only and logs the one that refuses."]
+completion = ["Every reset lands in fastboot or a plain boot of slot b."]
+limits = ["Battery and charging are not started."]
+next_action = ["Prove the bite at step 1."]
+evidence = []
+
+[[area]]
+id = "packaging"
+status = "planned"
+components = ["XnuPrelink"]
+paths = ["scripts/build-tb321fu-bootimg.py", ".github/workflows/package.yml"]
+inputs = ["The stock dtb_b device tree 006.dtb, the AOSP test key, boot_a of 100663296 bytes."]
+configuration = ["Header v2, os_version 14.0.0, patch level 2026-05-05, rollback index 1777939200. The builder pins 006.dtb by sha256 and refuses a kernel and ramdisk past the 87547904 byte ABL budget."]
+procedure = ["scripts/build-tb321fu-bootimg.py with --ramdisk none for step 1."]
+findings = ["The ABL reads the v2 DTB section; the DTB is not appended to the kernel."]
+completion = ["unpack_bootimg shows header v2 and the stock DTB, and the ABL budget check passes."]
+limits = ["The payload FAT is not built yet."]
+next_action = ["Size the payload from its content."]
+evidence = []
+
+[[area]]
+id = "diagnostics"
+status = "planned"
+components = []
+paths = [".github/workflows/porting-record.yml"]
+inputs = ["The panel is the only output; there is no serial port."]
+configuration = ["The DEBUG firmware writes its log on the framebuffer."]
+procedure = ["Read the panel at each stage."]
+findings = ["The dead man lines show the reboot reason and the watchdog state."]
+completion = ["Each stage leaves a readable record."]
+limits = ["No USB console yet."]
+next_action = ["USB CDC console at step 4."]
+evidence = []
