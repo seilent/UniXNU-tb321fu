@@ -1,0 +1,32 @@
+##
+#  Copyright (c) 2011-2012, ARM Limited. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = PlatformSecLib
+  FILE_GUID                      = 223605FA-559E-4DE6-8D75-7395B52A1DB9
+  MODULE_TYPE                    = SEC
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = PlatformSecLib
+
+[Sources]
+  PlatformSec.c
+
+[Sources.AArch64]
+  AArch64/PlatformHelper.S
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+  QcomPkg/QcomPkg.dec
+  tb321fuPkg/tb321fu.dec
+
+[LibraryClasses]
+  ArmSmmuDetachLib
+  DeadManLib
+
+[FixedPcd]
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs

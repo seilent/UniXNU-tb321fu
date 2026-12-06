@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = Tb321fuDeadManDxe
+  FILE_GUID                      = C73557F3-33D7-453C-8155-054A647EAEE3
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = Tb321fuDeadManDxeEntry
+
+[Sources]
+  Tb321fuDeadManDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  tb321fuPkg/tb321fu.dec
+
+[LibraryClasses]
+  DeadManLib
+  DebugLib
+  HobLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gEfiEventExitBootServicesGuid
+  gTb321fuDeadManSecHobGuid
+
+[FixedPcd]
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManBudgetSeconds
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs
+
+[Depex]
+  gEfiTimerArchProtocolGuid

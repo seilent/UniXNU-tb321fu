@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Defines]
+  DEC_SPECIFICATION              = 0x00010005
+  PACKAGE_NAME                   = tb321fuPkg
+  PACKAGE_GUID                   = 486C8AEC-1906-4B92-A483-10CB730A7401
+  PACKAGE_VERSION                = 0.1
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  DeadManLib|Include/Library/DeadManLib.h
+
+[Guids]
+  gTb321fuPkgTokenSpaceGuid = { 0x8BCE2BAA, 0x7530, 0x4B6E, { 0xB8, 0xA4, 0xC9, 0x0C, 0x47, 0x35, 0x1D, 0x2E } }
+  gTb321fuDeadManSecHobGuid = { 0x4C61761A, 0xF832, 0x436F, { 0xB1, 0xB8, 0x85, 0xBB, 0x50, 0x01, 0x09, 0xF0 } }
+
+[PcdsFixedAtBuild]
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs|30000|UINT32|0x00000001
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManBudgetSeconds|180|UINT32|0x00000002

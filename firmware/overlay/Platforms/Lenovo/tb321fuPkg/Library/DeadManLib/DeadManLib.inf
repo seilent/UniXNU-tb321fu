@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = DeadManLib
+  FILE_GUID                      = 8F6DF5FD-E24A-486D-BD90-6D686A11F577
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = DeadManLib
+
+[Sources]
+  DeadManLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  tb321fuPkg/tb321fu.dec
+
+[LibraryClasses]
+  ArmSmcLib
+  BaseMemoryLib
+  IoLib

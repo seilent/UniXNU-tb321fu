@@ -28,6 +28,29 @@ boot_partition_bytes = 100663296
 source = "device:dts/tb321fu.dts"
 include_dirs = ["soc:dts"]
 
+[firmware]
+config = "tb321fu"
+dsc = "Platforms/Lenovo/tb321fuPkg/tb321fu.dsc"
+fd = "Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+preflight = ["scripts/check-tb321fu-firmware.py", "scripts/check-tb321fu-memory-map.py"]
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+patches = []
+packages = [
+  "{uefi}", "{uefi}/Platforms/Lenovo", "{uefi}/Platforms/Xiaomi", "{tree}/package",
+  "{tree}/drivers/DarwinBoot", "{edk2}",
+  "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI", "{uefi}/Silicium-ACPI/Silicon/Qualcomm",
+]
+
+[firmware.defines]
+DEVICE_MODEL = "0"
+ENABLE_SECUREBOOT = "0"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "tb321fu"
+DEAD_MAN_BUDGET = "180"
+
 [userdata]
 first_lba = 3613096
 last_lba = 70721959

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: BSD-2-Clause
+[status]
+model_count = 1
+
+[boot_shim]
+requires_kernel_header = true
+
+[uefi_fd]
+base = 0xA7100000
+size = 0x300000
+
+[boot_image_kernel]
+kernel_compression = "gzip"
+append_dtb = false
+
+[boot_image]
+header_version = 2
+base = 0x00000000
+kernel_offset = 0x00008000
+ramdisk_offset = 0x01000000
+dtb_offset = 0x01f00000
+tags_offset = 0x00000100
+pagesize = 4096
+os_version = "14.0.0"
+os_patch_level = "2026-05-05"
