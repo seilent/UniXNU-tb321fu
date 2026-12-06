@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[[source]]
+name = "sm8650"
+kind = "soc"
+git = "https://github.com/loolooc/UniXNU-sm8650-common"
+commit = "0ecf7ae0e65eae5f1771edf2c94d93b09b3cf0ef"
+
+[[source]]
+name = "ShengUfsPort"
+kind = "refer"
+git = "https://github.com/UniXNU/ShengUfs.git"
+commit = "99d8bcd3e43dd24fc3c8437c67b5d4cc71ab94d0"
+
+[[source]]
+name = "XnuPrelink"
+kind = "kit"
+git = "https://github.com/UniXNU/XnuPrelink.git"
+commit = "440589b0c31625f17edf363e24b3c82c51c70bb9"

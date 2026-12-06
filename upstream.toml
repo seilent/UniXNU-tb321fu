@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[unixnu]
+git = "https://github.com/UniXNU/UniXNU.git"
+commit = "0c1bac3d51a3009dca1708b15a5198f4b43d057a"
+
+[uefi]
+git = "https://github.com/UniXNU/uefi-sheng.git"
+commit = "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
+
+[linux]
+git = "https://github.com/torvalds/linux.git"
+commit = "7475ea8b58616b33c04afb976cf0fbaad9dd63fb"
+paths = ["arch/arm64/boot/dts/qcom", "include/dt-bindings", "include/uapi/linux/input-event-codes.h", "scripts/dtc/include-prefixes"]
