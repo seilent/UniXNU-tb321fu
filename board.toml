@@ -51,10 +51,25 @@ SHIP_MODE = "FALSE"
 BUILDID_STRING = "tb321fu"
 DEAD_MAN_BUDGET = "180"
 
+[bootimg]
+dtb = ".cache/firmware/dtb/006.dtb"
+dtb_sha256 = "069b18f2f34da7b81ca95a3459add999d6f6a22e670b0ba2380fdcd27cf9869b"
+abl_budget = 87547904
+
+[bootimg.avb]
+partition_name = "boot"
+rollback_index = 1777939200
+
 [userdata]
 first_lba = 3613096
 last_lba = 70721959
 lba_bytes = 4096
+
+[payload]
+volume = "UNIXNU"
+loader = "firmware"
+title = "macOS"
+kernel_args = ["-v", "uefi-watchdog=1", "autoreset=2400"]
 
 [payload.adt]
 chip_id = "0x6050"

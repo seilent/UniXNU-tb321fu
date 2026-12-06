@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 xbl_config_a | xbl_config_a partition | scripts/gen-board-dts.py, scripts/check-tb321fu-memory-map.py
+dtb/006.dtb | stock dtb partition, the seventh device tree, the one the ABL picks | scripts/build-tb321fu-bootimg.py
 live.dts | /sys/firmware/fdt of the running tablet, decompiled | scripts/gen-board-dts.py
 sm8650-lenovo-tb321fu.dtb | the MicroOS board device tree, built against Linux at the upstream.toml commit | scripts/gen-board-dts.py
