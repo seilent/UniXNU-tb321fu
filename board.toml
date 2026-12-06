@@ -24,6 +24,10 @@ boot_partition_bytes = 100663296
 [package.defconfig]
 "macos-27.3-26C5035r" = "tb321fu_macos_defconfig"
 
+[device_tree]
+source = "device:dts/tb321fu.dts"
+include_dirs = ["soc:dts"]
+
 [userdata]
 first_lba = 3613096
 last_lba = 70721959
