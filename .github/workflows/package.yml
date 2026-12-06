@@ -1,0 +1,50 @@
+# Copyright (c) 2026, UniXNU contributors. All rights reserved.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+name: package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      OS_PROFILE: macos-27.3-26C5035r
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: device
+          persist-credentials: false
+      - name: UniXNU
+        run: |
+          commit=$(python3 -c 'import tomllib; print(tomllib.load(open("device/upstream.toml", "rb"))["unixnu"]["commit"])')
+          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
+          git -C UniXNU checkout "$commit"
+          git -C UniXNU submodule update --init --recursive --depth 1
+      - name: tools
+        run: brew install dtc llvm lld cmake mtools
+      - name: kernel
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ./unixnu defconfig tb321fu_macos_defconfig -D ../device --os "$OS_PROFILE"
+          ./unixnu fetch -D ../device --os "$OS_PROFILE"
+          ./unixnu build kernel -D ../device --os "$OS_PROFILE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kernel
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            UniXNU/out/tb321fu/*/*/kernel/kernel.macho
+            UniXNU/out/tb321fu/*/*/logs/
