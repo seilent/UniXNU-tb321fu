@@ -1,0 +1,21 @@
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -5390,7 +5390,7 @@
+ 	return error;
+ }
+ 
+-#if XNU_TARGET_OS_OSX   /* owner root globals: bsd_init (XNU_OWNER_ROOT_TRUST is passed to bsd_init.o only) */
++#if XNU_TARGET_OS_OSX && defined(XNU_TB321FU_OWNER_ROOT) && XNU_TB321FU_OWNER_ROOT
+ /*
+  * An authenticated open (openat_authenticated_np, kernelmanagerd realizing a driver extension, among others) asks the file system to
+  * prove the file comes from a sealed volume (FSIOC_AUTH_FS); APFS answers EAUTH for the owner-verified root, which has no Apple seal.
+@@ -5445,7 +5445,7 @@
+ 
+ 	int error = openat_dprotected_internal(vfs_context_current(), uap->path, uap->flags, uap->mode,
+ 	    uap->class, uap->dpflags, uap->fd, uap->authfd, UIO_USERSPACE, retval);
+-#if XNU_TARGET_OS_OSX   /* owner root globals: bsd_init (XNU_OWNER_ROOT_TRUST is passed to bsd_init.o only) */
++#if XNU_TARGET_OS_OSX && defined(XNU_TB321FU_OWNER_ROOT) && XNU_TB321FU_OWNER_ROOT
+ 	if (error == EAUTH && (uap->dpflags & O_DP_AUTHENTICATE)) {
+ 		error = native_owner_root_authenticated_open(uap, retval);
+ 	}

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+sheng-kernel-stack-shift.patch
+tb321fu-owner-root-open-gate.patch
+tb321fu-exit-trace-gate.patch

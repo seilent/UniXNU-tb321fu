@@ -11,13 +11,13 @@ summary = "Lenovo Legion Y700 (2025). The UEFI and its v2 boot image build here;
 id = "configuration"
 status = "planned"
 components = []
-paths = ["board.toml", "feeds.toml", "upstream.toml", "unixnu.lock", "configs/**", ".gitignore", "local.toml.example", "LICENSE", "LICENSES/**"]
+paths = ["board.toml", "feeds.toml", "upstream.toml", "unixnu.lock", "configs/**", "patches/**", ".gitignore", "local.toml.example", "LICENSE", "LICENSES/**"]
 inputs = ["UniXNU 0c1bac3d, uefi-sheng 66421cb7, the sm8650 SoC repository 0ecf7ae0, Linux 7475ea8b for the board DTS."]
-configuration = ["board.toml selects ArmDTPlatform, ArmCpu, XnuPrelink and DarwinBoot with the macos-27.3-26C5035r profile."]
+configuration = ["board.toml selects ArmDTPlatform, ArmCpu, XnuPrelink and DarwinBoot with the macos-27.3-26C5035r profile.", "The patch series runs the arch series, the SoC patches, the OS series and patches/xnu-12377 in that order. The kernel links corecrypto 14 and libpthread from source, with ArmDTPlatform and ArmCpu."]
 procedure = ["unixnu fetch, defconfig tb321fu_macos_defconfig and status --json from the UniXNU checkout."]
-findings = ["The kernel configuration fragments come from the arch and OS profiles.", "board.toml [firmware] darwinboot_patches lists the DarwinBoot patches the firmware build applies."]
+findings = ["The kernel configuration fragments come from the arch and OS profiles.", "The macOS OS series applies zzz-boot-progress.patch over the bsd_init context of the SoC patch sm8650-platform-power.patch. XNU_SHENG_PMGR is not set, so its call compiles out.", "The SoC repository's patches/xnu-12377/series starts with a UTF-8 byte order mark, so its comment line reads as a patch name. patches/xnu-12377/soc-series lists the two SoC patches in that series' order.", "Two OS patches reach board parts this kernel does not build: the authenticated open fallback reads the owner root globals of the source storage build, and exit() calls the board exit trace. patches/xnu-12377 compiles both calls out until XNU_TB321FU_OWNER_ROOT and XNU_TB321FU_EXIT_TRACE are set; an authenticated open keeps the APFS result.", "CONFIG_XNU_CRYPTO_BOOTSTRAP is source, as on sheng: the prelinked mode drops the source provider entries OSKext still calls.", "The XnuPrelink 26C5035r fixture binds the AMFI stack room check to unixnu_kernel_stack_shift. patches/xnu-12377/sheng-kernel-stack-shift.patch is the osfmk/kern/stack.c section of UniXNU/UniXNU-sheng 68800685 zzzz-sheng-ipados27-bringup.patch, unchanged, under UniXNU-sheng's copyright line and BSD-2-Clause-Patent: it aligns the whole guarded stack allocation and publishes the shift.", "CONFIG_XNU_OWNER_DATA_VOLUME_UUID is the volume UUID of the Data seed. The kernel reads it once CONFIG_XNU_OWNER_DATA_MOUNT is on.", "board.toml [firmware] darwinboot_patches lists the DarwinBoot patches the firmware build applies."]
 completion = ["Every source resolves to its pin and status shows the intended patch order."]
-limits = ["The kernel configuration holds only the platform selection."]
+limits = ["The kernel configuration holds the platform selection and the Data volume UUID."]
 next_action = ["Pin the kernel build inputs once CI builds the kernel."]
 evidence = []
 

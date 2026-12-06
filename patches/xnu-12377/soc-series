@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+soc:patches/xnu-12377/sm8650-platform-power.patch
+soc:patches/xnu-12377/native-smp-secondary.patch
