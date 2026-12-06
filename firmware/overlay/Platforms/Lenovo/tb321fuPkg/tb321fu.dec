@@ -18,3 +18,4 @@
 [PcdsFixedAtBuild]
   gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs|30000|UINT32|0x00000001
   gTb321fuPkgTokenSpaceGuid.PcdDeadManBudgetSeconds|180|UINT32|0x00000002
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManBiteProbe|FALSE|BOOLEAN|0x00000003

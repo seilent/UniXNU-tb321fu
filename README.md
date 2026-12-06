@@ -35,6 +35,8 @@ repository.
   them beside its own read of the reason and pings the watchdog at once, every 2 s for 180 s, and once more at
   ExitBootServices. With the reason set, a bite is meant to end in fastboot. No bite has run on the tablet yet. The
   180 s is `DEAD_MAN_BUDGET` in `board.toml`.
+- `DEAD_MAN_BITE_PROBE = "TRUE"` in `board.toml` builds the bite probe: DXE masks interrupts after its first ping and
+  spins, and the watchdog is meant to bite 30 s later. With no bite in 120 s it sends PSCI SYSTEM_RESET. Off by default.
 - `dts/tb321fu.dts` comes from `scripts/gen-board-dts.py`, out of the MicroOS board DTB, the live FDT and `xbl_config`.
 
 ## Boot image

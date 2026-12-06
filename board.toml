@@ -50,6 +50,7 @@ MEMORY_PROTECTION = "TRUE"
 SHIP_MODE = "FALSE"
 BUILDID_STRING = "tb321fu"
 DEAD_MAN_BUDGET = "180"
+DEAD_MAN_BITE_PROBE = "FALSE"
 
 [bootimg]
 dtb = ".cache/firmware/dtb/006.dtb"

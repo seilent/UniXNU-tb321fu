@@ -11,10 +11,15 @@
   Tb321fuDeadManDxe.c
 
 [Packages]
+  ArmPkg/ArmPkg.dec
   MdePkg/MdePkg.dec
   tb321fuPkg/tb321fu.dec
 
 [LibraryClasses]
+  ArmGenericTimerCounterLib
+  ArmLib
+  ArmMonitorLib
+  BaseLib
   DeadManLib
   DebugLib
   HobLib
@@ -26,6 +31,7 @@
   gTb321fuDeadManSecHobGuid
 
 [FixedPcd]
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManBiteProbe
   gTb321fuPkgTokenSpaceGuid.PcdDeadManBudgetSeconds
   gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs
 
