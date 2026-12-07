@@ -35,6 +35,11 @@ repository.
   them beside its own read of the reason and pings the watchdog at once, every 2 s for 180 s, and once more at
   ExitBootServices. With the reason set, a bite is meant to end in fastboot. No bite has run on the tablet yet. The
   180 s is `DEAD_MAN_BUDGET` in `board.toml`.
+- DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with
+  the LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to
+  the size its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot
+  refused` with the check, its detail and the status, and waits for a key before the menu comes back.
+  `scripts/build-tb321fu-firmware.py` applies the patch to a copy of UniXNU's DarwinBoot for the build.
 - `dts/tb321fu.dts` comes from `scripts/gen-board-dts.py`, out of the MicroOS board DTB, the live FDT and `xbl_config`.
 
 ## Boot image
@@ -49,8 +54,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 [LICENSES](LICENSES):
 
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
-  `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), and both workflows in `.github/workflows`
-  (UniXNU).
+  `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows`
+  (UniXNU), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under its license.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, from
   limingerf/UniXNU-tb710fu and bmk-keyeast/UniXNU-tb710fu@23235249, and
   `firmware/overlay/Resources/Configs/tb321fu.toml` from Mu-Silicium.

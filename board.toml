@@ -35,6 +35,7 @@ fd = "Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
 preflight = ["scripts/check-tb321fu-firmware.py", "scripts/check-tb321fu-memory-map.py"]
 submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
 patches = []
+darwinboot_patches = ["firmware/patches/darwinboot-lzma-kernel.patch"]
 packages = [
   "{uefi}", "{uefi}/Platforms/Lenovo", "{uefi}/Platforms/Xiaomi", "{tree}/package",
   "{tree}/drivers/DarwinBoot", "{edk2}",

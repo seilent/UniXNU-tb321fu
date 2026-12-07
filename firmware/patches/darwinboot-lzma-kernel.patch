@@ -1,0 +1,831 @@
+diff --git a/DarwinBootPkg/DarwinBoot.dsc b/DarwinBootPkg/DarwinBoot.dsc
+index f437c4f..5d11c1b 100644
+--- a/DarwinBootPkg/DarwinBoot.dsc
++++ b/DarwinBootPkg/DarwinBoot.dsc
+@@ -30,5 +30,9 @@
+   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000000
+ 
+ [Components]
+-  DarwinBootPkg/Driver/DarwinBoot.inf
++  DarwinBootPkg/Driver/DarwinBoot.inf {
++    <LibraryClasses>
++      NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
++      ExtractGuidedSectionLib|MdePkg/Library/DxeExtractGuidedSectionLib/DxeExtractGuidedSectionLib.inf
++  }
+   Test/Validation.inf
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.c b/DarwinBootPkg/Driver/DarwinBoot.c
+index f0f7650..5af8d39 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -17,6 +17,7 @@
+ #include "BootArgs.h"
+ #include "BootVideo.h"
+ #include "PackedRamdisk.h"
++#include "LzmaKernel.h"
+ #include "WindowSize.h"
+ #include "MemoryWindow.h"
+ #include "LoaderInputs.h"
+@@ -65,6 +66,35 @@ VOID EFIAPI DarwinFlush (UINT64 Memory, UINT64 Size);
+ STATIC UINT32 U32 (CONST VOID *P) { return ReadUnaligned32 ((CONST UINT32 *)P); }
+ STATIC UINT64 U64 (CONST VOID *P) { return ReadUnaligned64 ((CONST UINT64 *)P); }
+ 
++STATIC CHAR8  mDetail[384];
++
++STATIC
++EFI_STATUS
++Refused (EFI_STATUS Status, CONST CHAR8 *Check)
++{
++  Print (L"DARWINBOOT: boot refused at %a: %r; firmware retained\n", Check, Status);
++  DEBUG ((DEBUG_ERROR, "\fDARWINBOOT: boot refused\n\n"));
++  DEBUG ((DEBUG_ERROR, "check    %a\n", Check));
++  if (mDetail[0] != '\0') { DEBUG ((DEBUG_ERROR, "detail   %a\n", mDetail)); }
++  DEBUG ((DEBUG_ERROR, "status   %r\n", Status));
++#ifdef DARWINBOOT_REFUSAL_WAIT
++  if (DebugPrintEnabled () && DebugPrintLevelEnabled (DEBUG_ERROR)) {
++    EFI_INPUT_KEY  Key;
++    UINTN          Index;
++
++    DEBUG ((DEBUG_ERROR, "\nFirmware retained. A key returns to the menu.\n"));
++    gBS->Stall (500000);
++    while (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &Key))) {}
++    if (!EFI_ERROR (gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index))) {
++      gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
++    }
++    return Status;
++  }
++#endif
++  DEBUG ((DEBUG_ERROR, "\nFirmware retained.\n"));
++  return Status;
++}
++
+ STATIC
+ EFI_STATUS
+ ReadBootVideo (UINT64 Video[6])
+@@ -111,7 +141,7 @@ ReadFile (
+   Status = File->GetInfo (File, &gEfiFileInfoGuid, &InfoSize, Info);
+   if (EFI_ERROR (Status)) { goto Done; }
+   if ((Info->Attribute & EFI_FILE_DIRECTORY) || (Info->FileSize == 0) || (Info->FileSize > Limit)) {
+-    Print (L"DARWINBOOT: %s attr %lx size %lu limit %lu\n", Path, (UINT64)Info->Attribute, (UINT64)Info->FileSize, (UINT64)Limit);
++    AsciiSPrint (mDetail, sizeof (mDetail), "%s attr %lx size %lu limit %lu", Path, (UINT64)Info->Attribute, (UINT64)Info->FileSize, (UINT64)Limit);
+     Status = EFI_BAD_BUFFER_SIZE;
+     goto Done;
+   }
+@@ -580,11 +610,13 @@ AllocateWindow (KERNEL *Kernel, UINT64 WindowSize, EFI_PHYSICAL_ADDRESS *Address
+     UINTN  Row = 1;
+     UnicodeSPrint (Line, sizeof (Line), L"NO WINDOW %lx BIG RUN %lx @ %lx", WindowSize, BestBytes, BestStart);
+     DiagDraw (Line, 0);
++    AsciiSPrint (mDetail, sizeof (mDetail), "%s", Line);
+     for (Offset = 0; Offset + Stride <= Size; Offset += Stride) {
+       Descriptor = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Offset);
+       if ((Descriptor->Type == EfiConventionalMemory) && (Descriptor->NumberOfPages >= 0x400) && (Row < 8)) {
+         UnicodeSPrint (Line, sizeof (Line), L"FREE %lx + %lx", Descriptor->PhysicalStart, EFI_PAGES_TO_SIZE (Descriptor->NumberOfPages));
+         DiagDraw (Line, Row++);
++        AsciiSPrint (mDetail + AsciiStrLen (mDetail), sizeof (mDetail) - AsciiStrLen (mDetail), ", %s", Line);
+       }
+     }
+ 
+@@ -631,6 +663,7 @@ AllocateSpan (KERNEL *Kernel, UINT64 WindowSize, UINT64 HeadSize, EFI_PHYSICAL_A
+   if (EFI_ERROR (Status)) {
+     UnicodeSPrint (Line, sizeof (Line), L"NO WINDOW %lx HEAD %lx", WindowSize, HeadSize);
+     DiagDraw (Line, 0);
++    AsciiSPrint (mDetail, sizeof (mDetail), "%s", Line);
+   }
+   FreePool (Map);
+   return Status;
+@@ -759,6 +792,14 @@ LocateInputs (CONST UNIXNU_LOADER_BOOT_REQUEST *Request, DARWIN_LOADER_INPUT *In
+   Inputs[DARWIN_INPUT_PAYLOAD_DISK].State |= DARWIN_INPUT_VERIFIED;
+ }
+ 
++STATIC
++VOID
++RecordDetail (CONST UINT8 *Tree, UINTN Offset, UINTN Size)
++{
++  AsciiSPrint (mDetail, sizeof (mDetail), "record %a, file %lu bytes", (Offset == MAX_UINTN) ? "missing" :
++               (((U64 (Tree + Offset) | U64 (Tree + Offset + 8)) != 0) ? "not empty" : "empty"), (UINT64)Size);
++}
++
+ STATIC
+ EFI_STATUS
+ EFIAPI
+@@ -775,6 +816,11 @@ Boot (
+   VOID                            *TrustCaches;
+   VOID                            *Addon;
+   UINTN                           ImageSize;
++  UINT8                           *Expanded;
++  UINT64                          Declared;
++  UINTN                           Produced;
++  CONST CHAR8                     *Refusal;
++  CONST CHAR8                     *Check;
+   UINTN                           TreeSize;
+   UINTN                           TrustCacheSize;
+   UINTN                           AddonSize;
+@@ -828,22 +874,26 @@ Boot (
+   DARWIN_LOADER_INPUT             Inputs[DARWIN_INPUT_COUNT];
+ 
+   (VOID)This;
+-  if ((Request == NULL) || (Request->Volume == NULL) || (Request->KernelPath == NULL)) { return EFI_INVALID_PARAMETER; }
++  mDetail[0] = '\0';
++  if ((Request == NULL) || (Request->Volume == NULL) || (Request->KernelPath == NULL)) {
++    return Refused (EFI_INVALID_PARAMETER, "request");
++  }
+   if ((Request->KextCount != 0) || (Request->DeviceTree != NULL) || (Request->DeviceTreeSize != 0) ||
+       (DarwinCurrentEl () != 4)) {
+-    Print (L"DARWINBOOT: unsupported inputs or exception level; firmware retained\n");
+-    return EFI_UNSUPPORTED;
++    AsciiSPrint (mDetail, sizeof (mDetail), "kexts %lu device tree %lu bytes EL%lu", (UINT64)Request->KextCount,
++                 (UINT64)Request->DeviceTreeSize, DarwinCurrentEl () >> 2);
++    return Refused (EFI_UNSUPPORTED, "inputs or exception level");
+   }
+   if (!RamdiskLayout (Request->Ramdisk, Request->RamdiskSize, &RamdiskExpandedSize, &RamdiskPacked)) {
+-    Print (L"DARWINBOOT: ramdisk layout rejected, %lu bytes\n", (UINT64)Request->RamdiskSize);
+-    return EFI_BAD_BUFFER_SIZE;
++    AsciiSPrint (mDetail, sizeof (mDetail), "%lu bytes", (UINT64)Request->RamdiskSize);
++    return Refused (EFI_BAD_BUFFER_SIZE, "ramdisk layout");
+   }
+   ZeroMem (CommandLine, sizeof (CommandLine));
+   if (Request->BootArgs != NULL) {
+     for (Index = 0; Request->BootArgs[Index] != 0; Index++) {
+       if ((Index >= sizeof (CommandLine) - 1) || (Request->BootArgs[Index] > 0x7f)) {
+-        Print (L"DARWINBOOT: boot args rejected at %lu\n", (UINT64)Index);
+-        return EFI_BAD_BUFFER_SIZE;
++        AsciiSPrint (mDetail, sizeof (mDetail), "at %lu", (UINT64)Index);
++        return Refused (EFI_BAD_BUFFER_SIZE, "boot args");
+       }
+       CommandLine[Index] = (CHAR8)Request->BootArgs[Index];
+     }
+@@ -864,19 +914,39 @@ Boot (
+   Excluded = NULL;
+   ExcludedCount = 0;
+   Capacity = 0;
++  Check = "volume";
+   Status = gBS->HandleProtocol (Request->Volume, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+-  if (EFI_ERROR (Status)) { return Status; }
++  if (EFI_ERROR (Status)) { goto Fail; }
+   Status = Fs->OpenVolume (Fs, &Root);
+-  if (EFI_ERROR (Status)) { return Status; }
++  if (EFI_ERROR (Status)) { goto Fail; }
++  Check = "kernel file";
+   Status = ReadFile (Root, Request->KernelPath, KERNEL_LIMIT, &Image, &ImageSize);
+   if (EFI_ERROR (Status)) { goto Fail; }
++  if (LzmaKernelDeclared (Image, ImageSize)) {
++    Refusal = LzmaKernelExpand (Image, ImageSize, KERNEL_LIMIT, &Expanded, &Declared, &Produced);
++    if (Refusal != NULL) {
++      AsciiSPrint (mDetail, sizeof (mDetail), "%a, kernel size %lu, produced %lu", Refusal, Declared, (UINT64)Produced);
++      Check = "lzma kernel";
++      Status = EFI_CRC_ERROR;
++      goto Fail;
++    }
++    Print (L"DARWINBOOT: lzma kernel %lu bytes expanded to %lu\n", (UINT64)ImageSize, (UINT64)Produced);
++    FreePool (Image);
++    Image = Expanded;
++    ImageSize = Produced;
++  }
+   Status = ParseKernel (Image, ImageSize, &Kernel);
+-  if (EFI_ERROR (Status)) { goto Fail; }
++  if (EFI_ERROR (Status)) {
++    AsciiSPrint (mDetail, sizeof (mDetail), "%lu bytes", (UINT64)ImageSize);
++    Check = "kernel parse";
++    goto Fail;
++  }
+   Length = StrSize (Request->KernelPath);
+   TreePath = AllocatePool (Length + 11 * sizeof (CHAR16));
+-  if (TreePath == NULL) { Status = EFI_OUT_OF_RESOURCES; goto Fail; }
++  if (TreePath == NULL) { Check = "device tree path"; Status = EFI_OUT_OF_RESOURCES; goto Fail; }
+   CopyMem (TreePath, Request->KernelPath, Length);
+   StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".adt");
++  Check = "device tree file";
+   Status = ReadFile (Root, TreePath, SIZE_16MB, &Tree, &TreeSize);
+   if (EFI_ERROR (Status)) { goto Fail; }
+   Offset = 0;
+@@ -892,28 +962,57 @@ Boot (
+   OutsideOffset = MAX_UINTN;
+   OutsideCapacity = 0;
+   if (!FindOutsideTable (Tree, TreeSize, &OutsideOffset, &OutsideCapacity)) { OutsideOffset = MAX_UINTN; }
+-  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+-  if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset) || (Offset != TreeSize)) {
++    AsciiSPrint (mDetail, sizeof (mDetail), "parsed %lu of %lu bytes", (UINT64)Offset, (UINT64)TreeSize);
++    Check = "device tree";
++    Status = EFI_COMPROMISED_DATA;
++    goto Fail;
++  }
++  if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) {
++    if (!RamdiskPacked) {
++      AsciiSPrint (mDetail, sizeof (mDetail), "PackedRAMDisk with a ramdisk that is not DBRDISK1, %lu bytes", (UINT64)Request->RamdiskSize);
++    } else {
++      AsciiSPrint (mDetail, sizeof (mDetail), "PackedRAMDisk outside /chosen/memory-map");
++    }
++    Check = "packed ramdisk";
++    Status = EFI_COMPROMISED_DATA;
++    goto Fail;
++  }
+   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
+-  if (Kernel.Base > MAX_UINT64 - WindowSize) { Status = EFI_LOAD_ERROR; goto Fail; }
++  if (Kernel.Base > MAX_UINT64 - WindowSize) {
++    AsciiSPrint (mDetail, sizeof (mDetail), "base %lx window %lx", Kernel.Base, WindowSize);
++    Check = "kernel base";
++    Status = EFI_LOAD_ERROR;
++    goto Fail;
++  }
++  Check = "ramdisk record";
+   if (Request->Ramdisk != NULL) {
+     if ((RamdiskOffset == MAX_UINTN) || (U64 ((UINT8 *)Tree + RamdiskOffset) != 0) ||
+-        (U64 ((UINT8 *)Tree + RamdiskOffset + 8) != 0)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++        (U64 ((UINT8 *)Tree + RamdiskOffset + 8) != 0)) {
++      AsciiSPrint (mDetail, sizeof (mDetail), "no empty memory-map record for the %lu byte ramdisk", (UINT64)Request->RamdiskSize);
++      Status = EFI_COMPROMISED_DATA;
++      goto Fail;
++    }
+   } else if (RamdiskOffset != MAX_UINTN) {
++    AsciiSPrint (mDetail, sizeof (mDetail), "memory-map record and no ramdisk");
+     Status = EFI_UNSUPPORTED;
+     goto Fail;
+   }
+   CopyMem (TreePath, Request->KernelPath, Length);
+   StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".trustcache");
++  Check = "trust cache file";
+   Status = ReadFile (Root, TreePath, SIZE_16MB, &TrustCaches, &TrustCacheSize);
+   if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) { goto Fail; }
++  Check = "trust cache";
+   if (TrustCaches != NULL) {
+     if ((TrustCacheOffset == MAX_UINTN) || (U64 ((UINT8 *)Tree + TrustCacheOffset) != 0) ||
+         (U64 ((UINT8 *)Tree + TrustCacheOffset + 8) != 0) || !ValidTrustCaches (TrustCaches, TrustCacheSize)) {
++      RecordDetail (Tree, TrustCacheOffset, TrustCacheSize);
+       Status = EFI_COMPROMISED_DATA;
+       goto Fail;
+     }
+   } else if (TrustCacheOffset != MAX_UINTN) {
++    Check = "trust cache record";
+     Status = EFI_COMPROMISED_DATA;
+     goto Fail;
+   }
+@@ -923,15 +1022,19 @@ Boot (
+   //
+   CopyMem (TreePath, Request->KernelPath, Length);
+   StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".gpuaddon");
++  Check = "GPU addon file";
+   Status = ReadFile (Root, TreePath, SIZE_64MB, &Addon, &AddonSize);
+   if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) { goto Fail; }
++  Check = "GPU addon";
+   if (Addon != NULL) {
+     if ((AddonOffset == MAX_UINTN) || (U64 ((UINT8 *)Tree + AddonOffset) != 0) || (U64 ((UINT8 *)Tree + AddonOffset + 8) != 0) ||
+         (AddonSize < 24) || (CompareMem (Addon, "NGPUADD2", 8) != 0) || (U64 ((UINT8 *)Addon + 16) != AddonSize)) {
++      RecordDetail (Tree, AddonOffset, AddonSize);
+       Status = EFI_COMPROMISED_DATA;
+       goto Fail;
+     }
+   } else if (AddonOffset != MAX_UINTN) {
++    Check = "GPU addon record";
+     Status = EFI_COMPROMISED_DATA;
+     goto Fail;
+   }
+@@ -939,24 +1042,30 @@ Boot (
+   // The kernel authenticates each envelope against its compiled owner anchor.
+   CopyMem (TreePath, Request->KernelPath, Length);
+   StrCatS (TreePath, Length / sizeof (CHAR16) + 11, L".vroot");
++  Check = "root policy file";
+   Status = ReadFile (Root, TreePath, SIZE_128MB, &Policies, &PolicySize);
+   if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) { goto Fail; }
++  Check = "root policies";
+   if (Policies != NULL) {
+     if ((PolicyOffset == MAX_UINTN) || (U64 ((UINT8 *)Tree + PolicyOffset) != 0) ||
+         (U64 ((UINT8 *)Tree + PolicyOffset + 8) != 0) || (PolicySize < 32) ||
+         (CompareMem (Policies, "VROOTB01", 8) != 0) || (U64 ((UINT8 *)Policies + 8) != 1) ||
+         (U64 ((UINT8 *)Policies + 16) == 0) || (U64 ((UINT8 *)Policies + 16) > 16) ||
+         (U64 ((UINT8 *)Policies + 24) != PolicySize)) {
++      RecordDetail (Tree, PolicyOffset, PolicySize);
+       Status = EFI_COMPROMISED_DATA;
+       goto Fail;
+     }
+   } else if (PolicyOffset != MAX_UINTN) {
++    Check = "root policy record";
+     Status = EFI_COMPROMISED_DATA;
+     goto Fail;
+   }
++  Check = "boot video";
+   Status = ReadBootVideo (Video);
+   if (EFI_ERROR (Status)) { goto Fail; }
+   RamdiskBytes = ALIGN_VALUE (KeepPacked ? Request->RamdiskSize : RamdiskExpandedSize, EFI_PAGE_SIZE);
++  Check = "memory window";
+   if (ExcludedOffset == MAX_UINTN) {
+     Status = AllocateWindow (&Kernel, WindowSize, &Address);
+     Allocated = WindowSize;
+@@ -976,7 +1085,9 @@ Boot (
+   PolicyAddress = Layout.Policy;
+   Used = Layout.Used;
+   if (Used > WindowSize - BLOCK_SIZE) {
+-    Print (L"DARWINBOOT: used %lu window %lu kernel %lu ramdisk %lu\n", (UINT64)Used, (UINT64)WindowSize, (UINT64)(Kernel.End - Kernel.Base), (UINT64)RamdiskBytes);
++    AsciiSPrint (mDetail, sizeof (mDetail), "used %lu window %lu kernel %lu ramdisk %lu", (UINT64)Used, (UINT64)WindowSize,
++                 (UINT64)(Kernel.End - Kernel.Base), (UINT64)RamdiskBytes);
++    Check = "window size";
+     Status = EFI_BAD_BUFFER_SIZE;
+     goto Fail;
+   }
+@@ -1028,6 +1139,7 @@ Boot (
+   Root->Close (Root); Root = NULL;
+   // Every file is read; the block device is asked once more, and only for a tree that wants the record.
+   if (InputsOffset != MAX_UINTN) { LocateInputs (Request, Inputs); }
++  Check = "memory map";
+   Status = GetMap (&Map, &Capacity, &MapSize, &Key, &Stride);
+   if (EFI_ERROR (Status)) { goto Fail; }
+   Print (L"DARWINBOOT: ARM64 va=0x%lx pa=0x%lx args=0x%lx entry=0x%lx owned=0x%lx\n",
+@@ -1059,6 +1171,8 @@ Boot (
+     // The table as this map gives it; the map ExitBootServices accepts decides the one XNU reads.
+     Excluded = (UINT8 *)(UINTN)(TreeAddress + ExcludedOffset);
+     if (!DescribeWindow (Map, MapSize, Stride, Address, WindowSize, HeadSize, Excluded, ExcludedCapacity, Args, &ExcludedCount)) {
++      AsciiSPrint (mDetail, sizeof (mDetail), "window %lx at %lx, %lu range slots", WindowSize, Address, (UINT64)ExcludedCapacity);
++      Check = "excluded ranges";
+       Status = EFI_LOAD_ERROR;
+       goto Fail;
+     }
+@@ -1106,7 +1220,7 @@ Boot (
+     MapSize = Capacity;
+     Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &Stride, &Version);
+     if (EFI_ERROR (Status)) {
+-      if (Attempt == 0) { goto Fail; }
++      if (Attempt == 0) { Check = "final memory map"; goto Fail; }
+       CpuDeadLoop ();
+     }
+     // No boot service runs between this map and ExitBootServices, so the records and the tables describe the
+@@ -1121,7 +1235,7 @@ Boot (
+     }
+     if ((Excluded != NULL) &&
+         !DescribeWindow (Map, MapSize, Stride, Address, WindowSize, HeadSize, Excluded, ExcludedCapacity, Args, &ExcludedCount)) {
+-      if (Attempt == 0) { Status = EFI_LOAD_ERROR; goto Fail; }
++      if (Attempt == 0) { Check = "final excluded ranges"; Status = EFI_LOAD_ERROR; goto Fail; }
+       CpuDeadLoop ();
+     }
+     Status = gBS->ExitBootServices (mImage, Key);
+@@ -1155,8 +1269,7 @@ Fail:
+   if (TreePath != NULL) { FreePool (TreePath); }
+   if (Map != NULL) { FreePool (Map); }
+   if (Address != 0) { gBS->FreePages (Address, EFI_SIZE_TO_PAGES (Allocated)); }
+-  Print (L"DARWINBOOT: boot refused: %r; firmware retained\n", Status);
+-  return Status;
++  return Refused (Status, Check);
+ }
+ 
+ STATIC UNIXNU_LOADER_PROTOCOL mLoader = { UNIXNU_LOADER_REVISION, Boot };
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.inf b/DarwinBootPkg/Driver/DarwinBoot.inf
+index 3a199d4..a4c0d2b 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.inf
++++ b/DarwinBootPkg/Driver/DarwinBoot.inf
+@@ -10,6 +10,7 @@
+ [Sources]
+   DarwinBoot.c
+   PackedRamdisk.h
++  LzmaKernel.h
+   MemoryWindow.h
+   LoaderInputs.h
+   BootArgs.h
+diff --git a/DarwinBootPkg/Driver/LzmaKernel.h b/DarwinBootPkg/Driver/LzmaKernel.h
+new file mode 100644
+index 0000000..971482e
+--- /dev/null
++++ b/DarwinBootPkg/Driver/LzmaKernel.h
+@@ -0,0 +1,101 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef DARWIN_BOOT_LZMA_KERNEL_H
++#define DARWIN_BOOT_LZMA_KERNEL_H
++
++#define DARWIN_LZMA_HEADER          32
++#define DARWIN_LZMA_STREAM_HEADER   13
++#define DARWIN_LZMA_PROPERTIES      5
++#define DARWIN_LZMA_FINISH_END      1
++#define DARWIN_LZMA_WITH_MARK       1
++#define DARWIN_LZMA_ERROR_MEMORY    2
++#define DARWIN_LZMA_ERROR_INPUT_EOF 6
++
++typedef struct DARWIN_LZMA_ALLOCATOR DARWIN_LZMA_ALLOCATOR;
++struct DARWIN_LZMA_ALLOCATOR {
++  VOID  *(*Alloc)(CONST DARWIN_LZMA_ALLOCATOR *This, UINTN Size);
++  VOID  (*Free)(CONST DARWIN_LZMA_ALLOCATOR *This, VOID *Address);
++};
++
++INT32
++LzmaDecode (
++  UINT8                        *Destination,
++  UINTN                        *DestinationSize,
++  CONST UINT8                  *Source,
++  UINTN                        *SourceSize,
++  CONST UINT8                  *Properties,
++  UINT32                       PropertiesSize,
++  UINT32                       FinishMode,
++  UINT32                       *Status,
++  CONST DARWIN_LZMA_ALLOCATOR  *Allocator
++  );
++
++STATIC
++VOID *
++LzmaKernelAlloc (CONST DARWIN_LZMA_ALLOCATOR *This, UINTN Size)
++{
++  (VOID)This;
++  return AllocatePool (Size);
++}
++
++STATIC
++VOID
++LzmaKernelFree (CONST DARWIN_LZMA_ALLOCATOR *This, VOID *Address)
++{
++  (VOID)This;
++  if (Address != NULL) { FreePool (Address); }
++}
++
++STATIC
++BOOLEAN
++LzmaKernelDeclared (CONST VOID *Input, UINTN InputSize)
++{
++  return (InputSize >= 8) && (CompareMem (Input, "DBKLZMA1", 8) == 0);
++}
++
++STATIC
++CONST CHAR8 *
++LzmaKernelExpand (CONST VOID *Input, UINTN InputSize, UINTN Limit, UINT8 **Output, UINT64 *Declared, UINTN *Produced)
++{
++  STATIC CONST DARWIN_LZMA_ALLOCATOR  Allocator = { LzmaKernelAlloc, LzmaKernelFree };
++  CONST UINT8                         *Bytes = Input;
++  UINT64                              Stream;
++  UINTN                               Consumed;
++  UINT32                              Status;
++  INT32                               Result;
++
++  *Output = NULL;
++  *Declared = 0;
++  *Produced = 0;
++  if (InputSize < DARWIN_LZMA_HEADER + DARWIN_LZMA_STREAM_HEADER) { return "header truncated"; }
++  if ((ReadUnaligned32 ((CONST UINT32 *)(Bytes + 8)) != 1) || (ReadUnaligned32 ((CONST UINT32 *)(Bytes + 12)) != 0)) {
++    return "header version";
++  }
++  *Declared = ReadUnaligned64 ((CONST UINT64 *)(Bytes + 16));
++  Stream = ReadUnaligned64 ((CONST UINT64 *)(Bytes + 24));
++  if (Stream != InputSize - DARWIN_LZMA_HEADER) { return "stream size"; }
++  if ((*Declared == 0) || (*Declared > Limit)) { return "kernel size"; }
++  if (ReadUnaligned64 ((CONST UINT64 *)(Bytes + DARWIN_LZMA_HEADER + DARWIN_LZMA_PROPERTIES)) != *Declared) {
++    return "stream kernel size";
++  }
++  *Output = AllocatePool ((UINTN)*Declared + 1);
++  if (*Output == NULL) { return "out of memory"; }
++  *Produced = (UINTN)*Declared + 1;
++  Consumed = (UINTN)Stream - DARWIN_LZMA_STREAM_HEADER;
++  Status = 0;
++  Result = LzmaDecode (*Output, Produced, Bytes + DARWIN_LZMA_HEADER + DARWIN_LZMA_STREAM_HEADER, &Consumed,
++                       Bytes + DARWIN_LZMA_HEADER, DARWIN_LZMA_PROPERTIES, DARWIN_LZMA_FINISH_END, &Status, &Allocator);
++  if ((Result == 0) && (Status == DARWIN_LZMA_WITH_MARK) && (*Produced == *Declared) &&
++      (Consumed == Stream - DARWIN_LZMA_STREAM_HEADER)) {
++    return NULL;
++  }
++  FreePool (*Output);
++  *Output = NULL;
++  if (Result == DARWIN_LZMA_ERROR_MEMORY) { return "out of memory"; }
++  if (Result == DARWIN_LZMA_ERROR_INPUT_EOF) { return "stream truncated"; }
++  if (*Produced > *Declared) { return "stream longer than the kernel size"; }
++  if (Result != 0) { return "stream does not decode"; }
++  if (*Produced < *Declared) { return "stream shorter than the kernel size"; }
++  if (Consumed != Stream - DARWIN_LZMA_STREAM_HEADER) { return "data after the stream"; }
++  return "no end mark";
++}
++#endif
+diff --git a/README.md b/README.md
+index 3b3a91b..a393594 100644
+--- a/README.md
++++ b/README.md
+@@ -39,10 +39,31 @@ count as usable memory when boot services data, reserved memory or a usable type
+ unverified ranges stay excluded. Without the property the loader does not look for its inputs. Not run on
+ hardware.
+ 
++A kernel file that starts with `DBKLZMA1` is an LZMA kernel: the magic, a u32 version 1, a zero u32, the
++kernel size and the stream size as u64, all little endian, then an `.lzma` stream (5 property bytes, the kernel
++size as u64, the coded data and its end mark). The loader expands it with the LZMA decoder of EDK II's
++`LzmaCustomDecompressLib`, which the platform DSC links into this driver, and parses the result as a plain kernel.
++A header that disagrees with the file or the stream, a truncated stream, a stream that does not decode or expands
++to more or fewer bytes than the kernel size before its end mark, and data after the stream refuse the boot at the
++`lzma kernel` check. Every refusal there returns `CRC Error`, an allocation failure of the kernel buffer or the
++decoder included, a status no other check returns. On a Lenovo Legion Y700 (TB321FU) a 23 MiB LZMA kernel expanded
++to its 142737408 bytes and reached the hand-off.
++
++A refused boot prints `DARWINBOOT: boot refused at` the check and the status, and writes a screen of debug lines:
++`DARWINBOOT: boot refused`, the check, its detail and the status, after a form feed that clears the panel where
++DebugLib writes to Mu-Silicium's frame buffer. Every check that refuses has its own name there (`kernel file`,
++`lzma kernel`, `device tree`, `window size` and the others). Built with `DARWINBOOT_REFUSAL_WAIT` and debug output
++on, the loader then waits for a key before it returns to the boot menu, which would otherwise draw over the screen;
++`Test/Validation.inf` expects every refusal to return at once and runs without it. The refusal screen has not run on
++hardware; the hand-off screen, which the same form feed and debug lines draw, ran on the Y700. A dense RAM disk takes
++its logical size in the window, so a DBRDISK1 seed larger than the window goes in as `PackedRAMDisk`.
++
+ Host checks: `Test/test-memory-window.py` (window selection and the table on synthetic memory maps),
+ `Test/test-loader-inputs.py` (the HOB and device tree readers, the input records and their release into the
+ table), `Test/test-adt-window.py` (the device tree properties), `Test/test-kernel-parser.py`,
+-`Test/test-packed-ramdisk.py` and `Test/window-size.c`.
++`Test/test-packed-ramdisk.py`, `Test/test-lzma-kernel.py` (the expand step against the EDK II LZMA decoder),
++`Test/test-boot-sizes.py` (the placement of a payload's inputs in the window; with a payload's `EFI/UniXNU`
++directory it checks that payload) and `Test/window-size.c`.
+ 
+ Build and interface details: [documentation](https://unixnu.com/reference/components).
+ Sources and dependencies: [catalog](https://unixnu.com/reference/components).
+diff --git a/Test/test-boot-sizes.py b/Test/test-boot-sizes.py
+new file mode 100755
+index 0000000..2665dd1
+--- /dev/null
++++ b/Test/test-boot-sizes.py
+@@ -0,0 +1,177 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: BSD-2-Clause-Patent
++import ctypes
++import lzma
++import struct
++import subprocess
++import sys
++import tempfile
++import tomllib
++from pathlib import Path
++
++if len(sys.argv) > 2:
++    raise SystemExit('usage: test-boot-sizes.py [PAYLOAD_EFI_UNIXNU_DIR]')
++driver = Path(__file__).resolve().parents[1] / 'DarwinBootPkg/Driver'
++source = (driver / 'DarwinBoot.c').read_text()
++types = source[source.index('typedef struct {'):source.index('STATIC EFI_HANDLE')]
++parser = source[source.index('STATIC\nEFI_STATUS\nParseKernelHeader'):source.index('STATIC\nBOOLEAN\nValidTrustCaches')]
++place = source[source.index('STATIC\nVOID\nPlaceImage ('):source.index('STATIC\nBOOLEAN\nFindOutsideTable')]
++place = place[:place.rindex('}') + 1]
++preamble = '''
++#include <stdint.h>
++#include <stddef.h>
++#include <string.h>
++#include "WindowSize.h"
++typedef uint8_t UINT8; typedef uint32_t UINT32; typedef uint64_t UINT64;
++typedef size_t UINTN; typedef int BOOLEAN; typedef char CHAR8; typedef int EFI_STATUS; typedef void VOID;
++#define STATIC static
++#define CONST const
++#define TRUE 1
++#define FALSE 0
++#define EFI_SUCCESS 0
++#define EFI_UNSUPPORTED 3
++#define EFI_LOAD_ERROR 1
++#define MAX_UINTN SIZE_MAX
++#define MAX_UINT64 UINT64_MAX
++#define SIZE_16KB 0x4000ULL
++#define SIZE_2MB 0x200000ULL
++#define SIZE_256MB 0x10000000ULL
++#define WINDOW_SIZE SIZE_256MB
++#define BLOCK_SIZE SIZE_2MB
++#define EFI_PAGE_SIZE 4096ULL
++#define EFI_PAGE_MASK 4095
++#define MAX_SEGMENTS 64
++#define DARWIN_INPUT_COUNT 2
++#define DARWIN_INPUT_RECORD_SIZE 32
++#define MIN(a,b) ((a)<(b)?(a):(b))
++#define MAX(a,b) ((a)>(b)?(a):(b))
++#define ALIGN_VALUE(a,b) (((a)+(b)-1)&~((b)-1))
++#define ZeroMem(p,n) memset(p,0,n)
++#define CopyMem(d,s,n) memcpy(d,s,n)
++#define CompareMem memcmp
++#define AsciiStrCmp strcmp
++#define EFI_ERROR(s) ((s) != EFI_SUCCESS)
++static const void *ScanMem8(const void *p, size_t n, int v) { return memchr(p, v, n); }
++static BOOLEAN IsZeroBuffer(const void *p, size_t n) { const UINT8 *b = p; while (n--) { if (*b++) return FALSE; } return TRUE; }
++static UINT32 U32(const void *p) { UINT32 v; memcpy(&v, p, 4); return v; }
++static UINT64 U64(const void *p) { UINT64 v; memcpy(&v, p, 8); return v; }
++#define ReadUnaligned32(p) U32(p)
++#define ReadUnaligned64(p) U64(p)
++'''
++entry = '''
++int sizes(const UINT8 *seed, UINTN seedSize, const UINT8 *image, UINTN imageSize, const UINT8 *tree, UINTN treeSize,
++          UINTN trustSize, UINTN addonSize, UINTN policySize, UINT64 *out) {
++  UINTN expanded = 0, at = 0, ramdisk = MAX_UINTN, trust = MAX_UINTN, addon = MAX_UINTN, policy = MAX_UINTN;
++  UINTN excluded = MAX_UINTN, capacity = 0, inputs = MAX_UINTN;
++  BOOLEAN packed = FALSE, keep = FALSE;
++  UINT64 window = 0;
++  KERNEL kernel;
++  LAYOUT layout;
++  memset(out, 0, 8 * sizeof (UINT64));
++  if (!RamdiskLayout(seed, seedSize, &expanded, &packed)) return 1;
++  if (ParseKernel(image, imageSize, &kernel)) return 2;
++  out[0] = kernel.End - kernel.Base;
++  if (!AdtNode(tree, treeSize, &at, 0, 3, &ramdisk, &trust, &addon, &policy, &window, &keep, &excluded, &capacity, &inputs) ||
++      (at != treeSize)) return 3;
++  if (keep && (!packed || (ramdisk == MAX_UINTN))) return 4;
++  if (window == 0) window = WINDOW_SIZE;
++  out[1] = window;
++  out[2] = keep;
++  out[3] = ALIGN_VALUE(keep ? seedSize : expanded, EFI_PAGE_SIZE);
++  PlaceImage(BLOCK_SIZE + (kernel.Base & (BLOCK_SIZE - 1)), &kernel, treeSize, out[3], trustSize, addonSize, policySize, &layout);
++  out[4] = layout.Used;
++  return (layout.Used > window - BLOCK_SIZE) ? 5 : 0;
++}
++'''
++outcomes = {0: 'placed', 1: 'ramdisk layout', 2: 'kernel parse', 3: 'device tree', 4: 'packed ramdisk', 5: 'window size'}
++
++
++def node(name, properties=(), children=()):
++    props = [('name', name.encode() + b'\0'), *properties]
++    data = struct.pack('<II', len(props), len(children))
++    for key, value in props:
++        data += struct.pack('<32sI', key.encode(), len(value)) + value + bytes(-len(value) % 4)
++    return data + b''.join(children)
++
++
++def tree(ramdisk, window=None):
++    chosen = [('darwinboot-memory-size', struct.pack('<Q', window))] if window else []
++    return node('device-tree', children=[node('chosen', chosen, [node('memory-map', [(ramdisk, bytes(16))])])])
++
++
++def seed(logical, extents):
++    table = b''.join(struct.pack('<QQ', offset, 4096) for offset in extents)
++    return b'DBRDISK1' + struct.pack('<IIQQ', 1, 4096, logical, len(extents)) + table + bytes(4096 * len(extents))
++
++
++def kernel():
++    base = 0xfffffff007004000
++    blob = bytearray(4096)
++    thread = bytearray(288)
++    struct.pack_into('<4I', thread, 0, 5, 288, 6, 68)
++    struct.pack_into('<Q', thread, 272, base + 1024)
++    struct.pack_into('<8I', blob, 0, 0xfeedfacf, 0x100000c, 0, 2, 2, 360, 0, 0)
++    blob[32:392] = struct.pack('<II16sQQQQiiII', 0x19, 72, b'__TEXT', base, 4096, 0, 4096, 5, 5, 0, 0) + thread
++    return bytes(blob)
++
++
++with tempfile.TemporaryDirectory(prefix='darwinboot-sizes-') as temporary:
++    work = Path(temporary)
++    (work / 'sizes.c').write_text(preamble + types + (driver / 'PackedRamdisk.h').read_text() + parser + place + entry)
++    subprocess.run(['clang', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-fsanitize=undefined',
++                    '-fsanitize-trap=undefined', '-shared', '-fPIC', '-I', str(driver), str(work / 'sizes.c'),
++                    '-o', str(work / 'sizes.so')], check=True)
++    lib = ctypes.CDLL(str(work / 'sizes.so'))
++    lib.sizes.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t,
++                          ctypes.c_size_t, ctypes.c_size_t, ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint64)]
++
++    def place_inputs(ramdisk, image, adt, trust=0, addon=0, policy=0):
++        out = (ctypes.c_uint64 * 8)()
++        return lib.sizes(ramdisk, len(ramdisk or b''), image, len(image), adt, len(adt), trust, addon, policy, out), out
++
++    if len(sys.argv) == 2:
++        root = Path(sys.argv[1])
++        config = tomllib.loads((root / 'unixnu.toml').read_text())
++        items = [item for item in config.get('entry', []) if item.get('type') == 'xnu']
++        if not items:
++            raise SystemExit('FAIL: no xnu entry in unixnu.toml')
++        failed = False
++        for item in items:
++            path = root / item['path']
++            image = path.read_bytes()
++            if image[:8] == b'DBKLZMA1':
++                image = lzma.decompress(image[32:], format=lzma.FORMAT_ALONE)
++            ramdisk = (root / item['initrd']).read_bytes() if item.get('initrd') else None
++            sizes = [Path(f'{path}.{suffix}') for suffix in ('trustcache', 'gpuaddon', 'vroot')]
++            sizes = [side.stat().st_size if side.exists() else 0 for side in sizes]
++            result, out = place_inputs(ramdisk, image, Path(f'{path}.adt').read_bytes(), *sizes)
++            print(f'{item.get("id", item.get("title"))}: kernel span {out[0]}, window {out[1]}, ramdisk '
++                  f'{"packed" if out[2] else "dense"} {out[3]} bytes, used {out[4]} of {out[1] - (1 << 21) if out[1] else 0}: '
++                  f'{outcomes[result]}')
++            failed = failed or result != 0
++        if failed:
++            raise SystemExit('FAIL: the loader refuses this payload')
++        print('PASS: the loader places every input of this payload inside its window')
++        raise SystemExit(0)
++
++    big = seed(237 << 30, [0, 4096 << 10])
++    cases = [(big, tree('RAMDisk'), 5), (big, tree('PackedRAMDisk'), 0), (big, tree('RAMDisk', 8 << 30), 5),
++             (seed(64 << 20, [0]), tree('RAMDisk'), 0), (seed(1 << 30, [0]), tree('RAMDisk'), 5),
++             (seed(1 << 30, [0]), tree('RAMDisk', 2 << 30), 0), (b'plain disk' * 410, tree('PackedRAMDisk'), 4)]
++    for ramdisk, adt, expected in cases:
++        result, out = place_inputs(ramdisk, kernel(), adt)
++        assert result == expected, (outcomes[result], outcomes[expected], list(out))
++    limit = (256 << 20) - (2 << 20)
++    _, out = place_inputs(seed(64 << 20, [0]), kernel(), tree('RAMDisk'))
++    edge = (64 << 20) + limit - out[4]
++    result, out = place_inputs(seed(edge, [0]), kernel(), tree('RAMDisk'))
++    assert (result, out[4]) == (0, limit), (outcomes[result], out[4])
++    result, out = place_inputs(seed(edge + (16 << 10), [0]), kernel(), tree('RAMDisk'))
++    assert (result, out[4]) == (5, limit + (16 << 10)), (outcomes[result], out[4])
++    result, out = place_inputs(seed(edge, [0]), kernel(), tree('RAMDisk'), 0, 4096)
++    assert result == 5, outcomes[result]
++    result, out = place_inputs(None, kernel(), node('device-tree', children=[node('chosen', [], [node('memory-map')])]))
++    assert result == 0, outcomes[result]
++    print(f'PASS: {len(cases) + 4} placements: a packed seed in the default window, dense seeds by their logical size against '
++          'the default and a declared window, PackedRAMDisk without a packed seed, used at the window limit and one '
++          'alignment step past it, a GPU addon past it, no ramdisk')
+diff --git a/Test/test-lzma-kernel.py b/Test/test-lzma-kernel.py
+new file mode 100755
+index 0000000..f37eecb
+--- /dev/null
++++ b/Test/test-lzma-kernel.py
+@@ -0,0 +1,118 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: BSD-2-Clause-Patent
++import ctypes
++import hashlib
++import lzma
++import random
++import struct
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++if len(sys.argv) not in (2, 4):
++    raise SystemExit('usage: test-lzma-kernel.py EDK2 [LZMA_KERNEL PLAIN_KERNEL]')
++header = Path(__file__).resolve().parents[1] / 'DarwinBootPkg/Driver/LzmaKernel.h'
++sdk = Path(sys.argv[1]) / 'MdeModulePkg/Library/LzmaCustomDecompressLib/Sdk/C'
++limit = 256 << 20
++
++with tempfile.TemporaryDirectory(prefix='darwinboot-lzma-') as temporary:
++    work = Path(temporary)
++    (work / 'test.c').write_text('''
++#include <stdint.h>
++#include <stddef.h>
++#include <stdlib.h>
++#include <string.h>
++typedef uint8_t UINT8; typedef uint32_t UINT32; typedef int32_t INT32; typedef uint64_t UINT64;
++typedef size_t UINTN; typedef int BOOLEAN; typedef char CHAR8;
++#define STATIC static
++#define CONST const
++#define VOID void
++#define CompareMem memcmp
++#define AllocatePool malloc
++#define FreePool free
++static uint32_t ReadUnaligned32(const uint32_t *p) {uint32_t v; memcpy(&v,p,4); return v;}
++static uint64_t ReadUnaligned64(const uint64_t *p) {uint64_t v; memcpy(&v,p,8); return v;}
++#include "LzmaKernel.h"
++int declared(const void *p, size_t n) { return LzmaKernelDeclared(p, n); }
++const char *expand(const void *p, size_t n, size_t limit, uint8_t **out, uint64_t *size, size_t *produced) {
++  return LzmaKernelExpand(p, n, limit, out, size, produced);
++}
++void release(void *p) { free(p); }
++''')
++    subprocess.run(['clang', '-O2', '-fPIC', '-D_LZMA_SIZE_OPT', '-c', str(sdk / 'LzmaDec.c'), '-o', str(work / 'LzmaDec.o')],
++                   check=True)
++    subprocess.run(['clang', '-O2', '-fPIC', '-Wall', '-Wextra', '-Werror', '-I', str(header.parent), '-c',
++                    str(work / 'test.c'), '-o', str(work / 'test.o')], check=True)
++    subprocess.run(['clang', '-shared', str(work / 'test.o'), str(work / 'LzmaDec.o'), '-o', str(work / 'expand.so')],
++                   check=True)
++    lib = ctypes.CDLL(str(work / 'expand.so'))
++    lib.declared.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
++    lib.expand.restype = ctypes.c_char_p
++    lib.expand.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p),
++                           ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_size_t)]
++    lib.release.argtypes = [ctypes.c_void_p]
++
++    def expand(blob, cap=limit):
++        output, size, produced = ctypes.c_void_p(), ctypes.c_uint64(), ctypes.c_size_t()
++        refusal = lib.expand(ctypes.create_string_buffer(blob, len(blob)), len(blob), cap, ctypes.byref(output),
++                             ctypes.byref(size), ctypes.byref(produced))
++        data = ctypes.string_at(output.value, produced.value) if output.value else None
++        if output.value:
++            lib.release(output)
++        return (refusal.decode() if refusal else None), data
++
++    def pack(data, kernel=None, stream_kernel=None, version=1, reserved=0, tail=b'', cut=0):
++        alone = lzma.compress(data, format=lzma.FORMAT_ALONE, filters=[{'id': lzma.FILTER_LZMA1, 'preset': 6}])
++        stream = alone[:5] + struct.pack('<Q', len(data) if stream_kernel is None else stream_kernel) + alone[13:] + tail
++        stream = stream[:len(stream) - cut]
++        return struct.pack('<8sIIQQ', b'DBKLZMA1', version, reserved, len(data) if kernel is None else kernel,
++                           len(stream)) + stream
++
++    rng = random.Random(5243)
++    raw = bytes(range(256)) * 1024 + rng.randbytes(1 << 20) + bytes(1 << 20) + b'tail' * 1024
++    good = pack(raw)
++    refusal, data = expand(good)
++    assert refusal is None and data == raw, refusal
++    assert lib.declared(good, len(good)) == 1
++    assert lib.declared(struct.pack('<I', 0xfeedfacf) + bytes(60), 64) == 0
++    cases = [
++        ('header truncated', good[:44], limit),
++        ('header version', pack(raw, version=2), limit),
++        ('header version', pack(raw, reserved=1), limit),
++        ('stream size', good[:-100], limit),
++        ('stream size', good + b'\0', limit),
++        ('kernel size', pack(raw, kernel=0, stream_kernel=0), limit),
++        ('kernel size', good, len(raw) - 1),
++        ('stream kernel size', pack(raw, kernel=len(raw) + 4096), limit),
++        ('stream truncated', pack(raw, cut=100), limit),
++        ('stream truncated', pack(raw, cut=len(good) - 32 - 15), limit),
++        ('stream longer than the kernel size', pack(raw, kernel=len(raw) - 4096, stream_kernel=len(raw) - 4096), limit),
++        ('stream longer than the kernel size', pack(raw, kernel=len(raw) - 1, stream_kernel=len(raw) - 1), limit),
++        ('stream shorter than the kernel size', pack(raw, kernel=len(raw) + 4096, stream_kernel=len(raw) + 4096), limit),
++        ('stream shorter than the kernel size', pack(raw, kernel=len(raw) + 1, stream_kernel=len(raw) + 1), limit),
++        ('data after the stream', pack(raw, tail=bytes(16)), limit),
++        ('stream does not decode', b''.join([good[:32], b'\xe1', good[33:]]), limit),
++    ]
++    for expected, blob, cap in cases:
++        refusal, data = expand(blob, cap)
++        assert refusal == expected and data is None, (expected, refusal)
++    corrupt = []
++    for at in range(64, len(good) - 64, (len(good) - 128) // 16):
++        blob = bytearray(good)
++        blob[at] ^= 0x55
++        refusal, data = expand(bytes(blob))
++        assert refusal is not None and data is None, at
++        corrupt.append(refusal)
++    print(f'PASS: {len(raw)} bytes expand byte equal; {len(cases)} truncated, mismatched and malformed streams refused; '
++          f'{len(corrupt)} streams with one byte changed refused ({", ".join(sorted(set(corrupt)))})')
++    if len(sys.argv) == 4:
++        container, plain = Path(sys.argv[2]).read_bytes(), Path(sys.argv[3]).read_bytes()
++        refusal, data = expand(container)
++        assert refusal is None, refusal
++        expanded, kernel = hashlib.sha256(data).hexdigest(), hashlib.sha256(plain).hexdigest()
++        print(f'{sys.argv[2]}: {len(container)} bytes, sha256 {hashlib.sha256(container).hexdigest()}')
++        print(f'expanded: {len(data)} bytes, sha256 {expanded}')
++        print(f'{sys.argv[3]}: {len(plain)} bytes, sha256 {kernel}')
++        assert data == plain
++        print('PASS: the expanded kernel is byte equal to the plain kernel')

@@ -70,6 +70,12 @@
   UniXNUPkg/Application/UniXNU/UniXNU.inf
   UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
   UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
-  DarwinBootPkg/Driver/DarwinBoot.inf
+  DarwinBootPkg/Driver/DarwinBoot.inf {
+    <LibraryClasses>
+      NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
+      ExtractGuidedSectionLib|MdePkg/Library/DxeExtractGuidedSectionLib/DxeExtractGuidedSectionLib.inf
+    <BuildOptions>
+      *_*_*_CC_FLAGS = -DDARWINBOOT_REFUSAL_WAIT
+  }
   shengPkg/Drivers/ShengKeyInputDxe/ShengKeyInputDxe.inf
   tb321fuPkg/Drivers/Tb321fuDeadManDxe/Tb321fuDeadManDxe.inf

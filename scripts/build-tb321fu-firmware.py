@@ -29,6 +29,23 @@ def pinned_and_clean(path, commit, allowed):
         raise SystemExit(f'{path} has changes outside the deployed overlay: ' + '; '.join(dirty))
 
 
+def patched_darwinboot(unixnu, source, patches, target):
+    commit = git(unixnu, 'rev-parse', 'HEAD:drivers/DarwinBoot').strip()
+    if git(source, 'rev-parse', 'HEAD').strip() != commit:
+        raise SystemExit(f'{source} is not at the DarwinBoot commit UniXNU pins ({commit})')
+    if target.exists():
+        shutil.rmtree(target)
+    subprocess.run(['git', 'clone', '-q', '--no-checkout', str(source), str(target)], check=True)
+    git(target, 'checkout', '-q', '--detach', commit)
+    applied = []
+    for patch in patches:
+        result = subprocess.run(['git', '-C', str(target), 'apply', str(DEVICE / patch)], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise SystemExit(f'{patch} does not apply to DarwinBoot {commit}: {result.stderr.strip()}')
+        applied.append({'patch': patch, 'sha256': hashlib.sha256((DEVICE / patch).read_bytes()).hexdigest()})
+    return {'commit': commit, 'patches': applied}
+
+
 def main():
     parser = argparse.ArgumentParser(prog='build-tb321fu-firmware.py')
     parser.add_argument('--unixnu', required=True, type=Path)
@@ -69,12 +86,18 @@ def main():
     edk2 = next(m['path'] for m in status['modules'] if m['kind'] == 'refer' and m['name'] == 'edk2')
     if not Path(edk2).resolve().is_relative_to(args.uefi.resolve()):
         raise SystemExit(f'edk2 at {edk2} is outside {args.uefi}: the uefi pin covers only its own Mu_Basecore')
+    darwinboot = next((m['path'] for m in status['modules'] if m['kind'] == 'driver' and m['name'] == 'DarwinBoot'), None)
+    if not darwinboot:
+        raise SystemExit('unixnu status lists no fetched DarwinBoot')
+    work = Path(status['output'])
+    loader = patched_darwinboot(args.unixnu, Path(darwinboot), board['firmware'].get('darwinboot_patches', []),
+                                work / 'DarwinBoot')
     env = dict(os.environ, TB321FU_SOC_DTS=str(Path(status['profiles']['soc']) / 'dts'), TB321FU_EDK2=edk2,
                TB321FU_RECORD=str(args.record.resolve()))
-    subprocess.run(driver + ['build', 'firmware', '--uefi', str(args.uefi), '--target', args.target, '-j', str(args.jobs)] + common,
+    subprocess.run(driver + ['build', 'firmware', '--uefi', str(args.uefi), '--target', args.target, '-j', str(args.jobs),
+                             '--local-module', f'DarwinBoot={work / "DarwinBoot"}'] + common,
                    check=True, cwd=args.unixnu, env=env)
 
-    work = Path(status['output'])
     fd = args.uefi / board['firmware']['fd'].format(target=args.target)
     build = fd.parent.parent / 'AARCH64'
     with open(args.record / 'fv-modules.txt', 'w') as listing:
@@ -86,7 +109,8 @@ def main():
         shutil.copy2(log, args.record / log.name)
     report = {'fd': str(fd), 'fd_bytes': fd.stat().st_size, 'fd_sha256': hashlib.sha256(fd.read_bytes()).hexdigest(),
               'target': args.target, 'unixnu': pins['unixnu']['commit'], 'uefi': pins['uefi']['commit'],
-              'device': args.revision, 'soc_dts': env['TB321FU_SOC_DTS'], 'edk2': edk2, 'output': str(work)}
+              'device': args.revision, 'darwinboot': loader, 'soc_dts': env['TB321FU_SOC_DTS'], 'edk2': edk2,
+              'output': str(work)}
     (args.record / 'firmware.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 
