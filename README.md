@@ -67,6 +67,16 @@ Actions > package builds on a macOS runner, each artifact with a `SHA256SUMS`:
 
 The workflow pins `ipsw` 3.1.758 by sha256. Nothing from the tablet goes into the run or its artifacts.
 
+## Kernel
+
+`patches/xnu-12377/series` runs after UniXNU's series and the SoC patches. `tb321fu-uefi-watchdog.patch` is the kernel
+half of the dead man. With `uefi-watchdog=1` and `autoreset=` the kernel pings the armed hypervisor watchdog once while
+its tunables load, then takes it over at EARLY_BOOT: a kernel thread pings it every 10 s and stops `autoreset=` seconds
+after the takeover, and the bite 20 to 30 s later lands in fastboot. Without `autoreset=`, or with one outside 1 to
+2400 s, it takes nothing over and the bite comes within 30 s. `uefi-watchdog-hang=` stops the pings at the given second
+and masks interrupts in that thread a second later, a hang for the watchdog to end. The takeover, the pings of the first
+minute and one a minute after it, and the deadline or the hang each print a `tb321fu watchdog:` line on the console.
+
 ## Payload
 
 From the UniXNU checkout, with the three artifacts:
@@ -133,4 +143,6 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from Mu-Silicium.
 - BSD-3-Clause: `dts/tb321fu.dts`, generated from the MicroOS board device tree.
 - MIT: `DeadManLib`, `Include/Library/DeadManLib.h` and `Include/DeadManShared.h` in the same package, written after
-  `BootReset.c` in hannana-26/UniXNU-houji-ios27.
+  `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
+  `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
+  UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`.

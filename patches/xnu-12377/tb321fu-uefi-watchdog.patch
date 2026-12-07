@@ -1,0 +1,201 @@
+diff --git a/osfmk/arm64/tb321fu_watchdog.c b/osfmk/arm64/tb321fu_watchdog.c
+new file mode 100644
+index 0000000..354bf11
+--- /dev/null
++++ b/osfmk/arm64/tb321fu_watchdog.c
+@@ -0,0 +1,178 @@
++// SPDX-License-Identifier: MIT
++#include <kern/clock.h>
++#include <kern/misc_protos.h>
++#include <kern/sched.h>
++#include <kern/startup.h>
++#include <kern/thread.h>
++#include <mach/mach_time.h>
++#include <machine/machine_routines.h>
++#include <pexpert/pexpert.h>
++#include <stdbool.h>
++
++#define GUNYAH_WDT_STATUS	0x86000006ULL
++#define GUNYAH_WDT_PING		0x86000007ULL
++#define TB321FU_WDT_PERIOD	10U
++#define TB321FU_WDT_TIMEOUT	30U
++#define TB321FU_WDT_QUIET	60U
++#define TB321FU_WDT_DEADLINE_MAX	2400U
++
++static uint32_t tb321fu_wdt_deadline;
++static uint32_t tb321fu_wdt_hang;
++static uint64_t tb321fu_wdt_start;
++static bool tb321fu_wdt_early;
++static int32_t tb321fu_wdt_early_status;
++static int32_t tb321fu_wdt_early_result;
++static uint64_t tb321fu_wdt_early_since;
++
++static int32_t
++tb321fu_wdt_call(uint64_t function, uint64_t *since_ms)
++{
++	register uint64_t x0 __asm__("x0") = function;
++	register uint64_t x1 __asm__("x1") = 0;
++	register uint64_t x2 __asm__("x2") = 0;
++	register uint64_t x3 __asm__("x3") = 0;
++
++	__asm__ volatile ("smc #0"
++	    : "+r" (x0), "+r" (x1), "+r" (x2), "+r" (x3)
++	    :
++	    : "memory", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16",
++	    "x17");
++	if (since_ms != NULL) {
++		*since_ms = (uint32_t)x2;
++	}
++	return (int32_t)(uint32_t)x0;
++}
++
++static bool
++tb321fu_wdt_wanted(void)
++{
++	uint32_t inherited = 0;
++
++	return PE_parse_boot_argn("uefi-watchdog", &inherited, sizeof(inherited)) && inherited == 1;
++}
++
++static uint32_t
++tb321fu_wdt_seconds(uint64_t start)
++{
++	uint64_t nanoseconds;
++
++	absolutetime_to_nanoseconds(mach_absolute_time() - start, &nanoseconds);
++	return (uint32_t)(nanoseconds / NSEC_PER_SEC);
++}
++
++static uint64_t
++tb321fu_wdt_at(uint64_t start, uint32_t seconds)
++{
++	uint64_t interval;
++
++	nanoseconds_to_absolutetime((uint64_t)seconds * NSEC_PER_SEC, &interval);
++	return start + interval;
++}
++
++static void __dead2
++tb321fu_wdt_hang_now(uint32_t pings, uint32_t seconds)
++{
++	printf("tb321fu watchdog: hang test at %u s after %u pings, the watchdog bites within %u s\n",
++	    seconds, pings, TB321FU_WDT_TIMEOUT);
++	delay_for_interval(1, NSEC_PER_SEC);
++	(void)ml_set_interrupts_enabled(FALSE);
++	for (;;) {
++	}
++}
++
++static void
++tb321fu_wdt_thread(__unused void *param, __unused wait_result_t wr)
++{
++	uint64_t start = tb321fu_wdt_start;
++	uint32_t deadline = tb321fu_wdt_deadline;
++	uint32_t hang = tb321fu_wdt_hang;
++	uint32_t pings = 0;
++	uint32_t seconds = tb321fu_wdt_seconds(start);
++	uint32_t next;
++	int32_t result;
++
++	thread_set_thread_name(current_thread(), "tb321fu_watchdog");
++	while (seconds < deadline) {
++		if (hang != 0 && seconds >= hang) {
++			tb321fu_wdt_hang_now(pings, seconds);
++		}
++		result = tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
++		pings++;
++		if (seconds < TB321FU_WDT_QUIET || seconds % TB321FU_WDT_QUIET < TB321FU_WDT_PERIOD) {
++			printf("tb321fu watchdog: ping %u at %u s, result %d\n", pings, seconds, result);
++		}
++		next = seconds - seconds % TB321FU_WDT_PERIOD + TB321FU_WDT_PERIOD;
++		clock_delay_until(tb321fu_wdt_at(start, (hang > seconds && hang < next) ? hang : next));
++		seconds = tb321fu_wdt_seconds(start);
++	}
++	printf("tb321fu watchdog: deadline %u s reached after %u pings, the watchdog bites within %u s\n",
++	    deadline, pings, TB321FU_WDT_TIMEOUT);
++}
++
++__startup_func
++static void
++tb321fu_wdt_early_ping(void)
++{
++	uint32_t deadline = 0;
++
++	if (!tb321fu_wdt_wanted() || !PE_parse_boot_argn("autoreset", &deadline, sizeof(deadline))) {
++		return;
++	}
++	tb321fu_wdt_early = true;
++	tb321fu_wdt_early_status = tb321fu_wdt_call(GUNYAH_WDT_STATUS, &tb321fu_wdt_early_since);
++	if (tb321fu_wdt_early_status == 0) {
++		tb321fu_wdt_early_result = tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
++	}
++}
++STARTUP(TUNABLES, STARTUP_RANK_LAST, tb321fu_wdt_early_ping);
++
++__startup_func
++static void
++tb321fu_wdt_takeover(void)
++{
++	uint64_t since = 0;
++	thread_t thread;
++	int32_t result;
++
++	if (!tb321fu_wdt_wanted()) {
++		return;
++	}
++	if (tb321fu_wdt_early && tb321fu_wdt_early_status != 0) {
++		printf("tb321fu watchdog: early status %d, no early ping\n", tb321fu_wdt_early_status);
++	} else if (tb321fu_wdt_early) {
++		printf("tb321fu watchdog: early ping %llu ms after the firmware's last ping, result %d\n",
++		    tb321fu_wdt_early_since, tb321fu_wdt_early_result);
++	}
++	if (!PE_parse_boot_argn("autoreset", &tb321fu_wdt_deadline, sizeof(tb321fu_wdt_deadline))) {
++		printf("tb321fu watchdog: autoreset missing, not taken over, the watchdog bites within %u s\n",
++		    TB321FU_WDT_TIMEOUT);
++		return;
++	}
++	if (tb321fu_wdt_deadline == 0 || tb321fu_wdt_deadline > TB321FU_WDT_DEADLINE_MAX) {
++		printf("tb321fu watchdog: autoreset %u outside 1 to %u s, not taken over, the watchdog bites within %u s\n",
++		    tb321fu_wdt_deadline, TB321FU_WDT_DEADLINE_MAX, TB321FU_WDT_TIMEOUT);
++		return;
++	}
++	PE_parse_boot_argn("uefi-watchdog-hang", &tb321fu_wdt_hang, sizeof(tb321fu_wdt_hang));
++	result = tb321fu_wdt_call(GUNYAH_WDT_STATUS, &since);
++	if (result != 0) {
++		printf("tb321fu watchdog: status %d, not taken over, the watchdog bites within %u s\n",
++		    result, TB321FU_WDT_TIMEOUT);
++		return;
++	}
++	result = tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
++	if (result != 0) {
++		printf("tb321fu watchdog: ping %d, not taken over, the watchdog bites within %u s\n",
++		    result, TB321FU_WDT_TIMEOUT);
++		return;
++	}
++	tb321fu_wdt_start = mach_absolute_time();
++	if (kernel_thread_start_priority(tb321fu_wdt_thread, NULL, MAXPRI_KERNEL, &thread) != KERN_SUCCESS) {
++		printf("tb321fu watchdog: no service thread, the watchdog bites within %u s\n", TB321FU_WDT_TIMEOUT);
++		return;
++	}
++	thread_deallocate(thread);
++	printf("tb321fu watchdog: taken over %llu ms after the last ping, deadline %u s, hang test %u s\n",
++	    since, tb321fu_wdt_deadline, tb321fu_wdt_hang);
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_FIRST, tb321fu_wdt_takeover);
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index 0db4600..b8ed728 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -1,3 +1,4 @@
++# Changed by UniXNU-tb321fu on 2026-12-07: osfmk/arm64/tb321fu_watchdog.c is listed.
+ OPTIONS/config_ecc_logging	optional config_ecc_logging
+ OPTIONS/fb			optional fb
+ 
+@@ -121,6 +122,7 @@ osfmk/arm64/sme.c		standard
+ osfmk/arm64/static_if.c	standard
+ osfmk/arm64/corecrypto/sha256_compress_arm64.s	standard
+ osfmk/arm64/x86_64_compat.c	standard
++osfmk/arm64/tb321fu_watchdog.c	standard
+ 
+ osfmk/arm/counter.c	standard
+ 
