@@ -3,8 +3,9 @@
 macOS on the Lenovo Legion Y700 (2025, TB321FU) through UniXNU, beside MicroOS.
 
 The UEFI, its `fastboot boot` image and the macOS payload build here. On the tablet the a97c57c UEFI images draw the
-UniXNU menu and every watchdog bite lands in fastboot, and the stage 2 image (boot image sha256 a5b03f08) boots the
-payload to DarwinBoot's hand-off to the kernel (2026-12-07).
+UniXNU menu and every watchdog bite lands in fastboot. The stage 2 image (boot image sha256 a5b03f08) boots the payload
+to DarwinBoot's hand-off to the kernel, and the stage 3 images (boot image sha256 d22b338c and 0a8ff0a6) run the kernel
+to its wait for the root device (2026-12-07).
 
 ## Build
 
@@ -154,6 +155,11 @@ leading 0 as octal.
 | `6c-first` | the Data store, first boot | those of `6b` and `sheng-data-persist=2 data-persist=2 data-reset=1` |
 | `6c` | the Data store | those of `6b` and `sheng-data-persist=2 data-persist=2` |
 | `routine` | `boot_a`, flashed | those of `6c` |
+
+At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
+(2026-12-07). It takes the watchdog over 492 ms after its first ping and pings it every 10 s. With `autoreset=120` the
+pings stop 120 s after the takeover, and the bite lands in fastboot 163 s after `fastboot boot`. With
+`uefi-watchdog-hang=60` they stop 60 s after the takeover, and the bite lands in fastboot 104 s after `fastboot boot`.
 
 ## Boot image
 
