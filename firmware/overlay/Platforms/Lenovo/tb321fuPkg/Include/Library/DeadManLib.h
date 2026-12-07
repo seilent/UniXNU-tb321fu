@@ -44,9 +44,19 @@ typedef struct {
 } DEAD_MAN_WATCHDOG;
 
 typedef struct {
-  DEAD_MAN_SDAM      Sdam;
-  DEAD_MAN_WATCHDOG  Watchdog;
-  UINT32             TimeoutMs;
+  UINT32  Dload;
+  UINT32  DloadResult;
+  UINT32  SdiResult;
+  UINT32  ArmResult;
+} DEAD_MAN_SHIM_RECORD;
+
+typedef struct {
+  DEAD_MAN_SDAM         Sdam;
+  DEAD_MAN_WATCHDOG     Watchdog;
+  UINT32                TimeoutMs;
+  INT32                 DloadResult;
+  UINT32                Dload;
+  DEAD_MAN_SHIM_RECORD  Shim;
 } DEAD_MAN_SEC_RECORD;
 
 RETURN_STATUS
@@ -70,7 +80,8 @@ DeadManWatchdogPing (
 VOID
 EFIAPI
 DeadManSecArm (
-  IN UINT32  TimeoutMs
+  IN UINT32                      TimeoutMs,
+  IN CONST DEAD_MAN_SHIM_RECORD  *Shim
   );
 
 CONST DEAD_MAN_SEC_RECORD *

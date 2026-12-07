@@ -33,10 +33,19 @@ repository.
   storage protocols each image names, and no EFI image inside a data file.
 - `scripts/check-tb321fu-memory-map.py` checks the memory map against the stock `xbl_config` map and
   `dts/tb321fu.dts`.
-- SEC sets the reboot reason to bootloader, arms the 30 s hypervisor watchdog and hands both results to DXE. DXE logs
-  them beside its own read of the reason and pings the watchdog at once, every 2 s for 180 s, and once more at
-  ExitBootServices. With the reason set, a bite is meant to end in fastboot. No bite has run on the tablet yet. The
+- The boot shim turns the Qualcomm download mode and SDI off (the TCSR word at 0x1FD9000, bits 4 and 5, and the SDI
+  call, as Linux qcom_scm does at boot) and then arms the 30 s hypervisor watchdog, before it copies the FD. It hands
+  SEC the word it read and its results. SEC reads the word back, sets the reboot reason to bootloader, arms the watchdog
+  again and hands the results to DXE. DXE logs them beside its own read of the reason and pings the watchdog at once,
+  every 2 s for 180 s, and once more at ExitBootServices. With the reason set, a bite ends in fastboot. The
   180 s is `DEAD_MAN_BUDGET` in `board.toml`.
+- Until the log starts, the shim and SEC paint a band of 409600 bytes per stage at the top of the panel (64 rows at the
+  6400 byte stride): green the shim's download mode clear, SDI call and watchdog arm (orange when the clear or the SDI
+  call failed, red when the arm failed), blue the FD copy, cyan SEC entry, yellow SEC's C code, magenta SEC's reboot
+  reason, download mode read back and watchdog (orange when the reason or the read back failed or the dump bits are
+  still set, red when the watchdog arm failed), white the display SMMU detach. The log's first screen clears them.
+- `DEAD_MAN_BITE_PROBE = "TRUE"` in `board.toml` builds the bite probe: DXE masks interrupts after its first ping and
+  spins, and the watchdog bites 30 s later. With no bite in 120 s it sends PSCI SYSTEM_RESET. Off by default.
 - DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with
   the LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to
   the size its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot
@@ -104,9 +113,11 @@ to 2400 s) on every stage but `routine`, and the storage arguments of its stage,
 
 ## Boot image
 
-Header v2: gzip of BootShim and the FD as the kernel, the stock device tree `006.dtb` in the DTB section, and an AVB
-footer for the 96 MiB `boot_a`. The builder refuses a device tree other than the one `dtb_sha256` in `board.toml`
-names, and a kernel and ramdisk past the ABL budget of 87547904 bytes.
+Header v2: gzip of the board's BootShim (`firmware/BootShim/BootShim.S`) and the FD as the kernel, the stock device tree
+`006.dtb` in the DTB section with the `[[bootimg.dtb_node]]` nodes of `board.toml` added, and an AVB footer for the 96
+MiB `boot_a`. The one node is `/reserved-memory/splash_region`: without it the ABL powers the panel down before the
+jump. The builder refuses a stock device tree other than the one `dtb_sha256` in `board.toml` names, and a kernel and
+ramdisk past the ABL budget of 87547904 bytes.
 
 ## License
 
@@ -119,7 +130,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under its license.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, from
   limingerf/UniXNU-tb710fu and bmk-keyeast/UniXNU-tb710fu@23235249, and
-  `firmware/overlay/Resources/Configs/tb321fu.toml` from Mu-Silicium.
+  `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from Mu-Silicium.
 - BSD-3-Clause: `dts/tb321fu.dts`, generated from the MicroOS board device tree.
-- MIT: `DeadManLib` and `Include/Library/DeadManLib.h` in the same package, written after `BootReset.c` in
-  hannana-26/UniXNU-houji-ios27.
+- MIT: `DeadManLib`, `Include/Library/DeadManLib.h` and `Include/DeadManShared.h` in the same package, written after
+  `BootReset.c` in hannana-26/UniXNU-houji-ios27.

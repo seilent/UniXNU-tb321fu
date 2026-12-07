@@ -52,6 +52,7 @@ MEMORY_PROTECTION = "TRUE"
 SHIP_MODE = "FALSE"
 BUILDID_STRING = "tb321fu"
 DEAD_MAN_BUDGET = "180"
+DEAD_MAN_BITE_PROBE = "FALSE"
 
 [bootimg]
 dtb = ".cache/firmware/dtb/006.dtb"
@@ -61,6 +62,13 @@ abl_budget = 87547904
 [bootimg.avb]
 partition_name = "boot"
 rollback_index = 1777939200
+
+[[bootimg.dtb_node]]
+path = "/reserved-memory/splash_region"
+props = [
+  { name = "label", type = "s", value = "cont_splash_region" },
+  { name = "reg", type = "x", value = ["0x0", "0xd5100000", "0x0", "0x2b00000"] },
+]
 
 [userdata]
 first_lba = 3613096

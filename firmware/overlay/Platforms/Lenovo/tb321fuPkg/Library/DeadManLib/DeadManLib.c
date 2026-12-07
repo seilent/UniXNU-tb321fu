@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <Base.h>
+#include <DeadManShared.h>
 #include <Library/ArmSmcLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DeadManLib.h>
@@ -325,13 +326,33 @@ DeadManWatchdogPing (
   return ((UINT32)ArmCallSmc0 (GUNYAH_WDT_PING, NULL, NULL, NULL) != 0) ? RETURN_DEVICE_ERROR : RETURN_SUCCESS;
 }
 
+STATIC
+INT32
+DloadRead (
+  OUT UINT32  *Value
+  )
+{
+  UINTN  Arg1;
+  UINTN  Arg2;
+  INT32  Result;
+
+  Arg1   = 1;
+  Arg2   = DEAD_MAN_DLOAD_ADDR;
+  Result = (INT32)(UINT32)ArmCallSmc2 (DEAD_MAN_SCM_IO_READ, &Arg1, &Arg2, NULL);
+  *Value = (UINT32)Arg1;
+  return Result;
+}
+
 VOID
 EFIAPI
 DeadManSecArm (
-  IN UINT32  TimeoutMs
+  IN UINT32                      TimeoutMs,
+  IN CONST DEAD_MAN_SHIM_RECORD  *Shim
   )
 {
+  mSecRecord.Shim            = *Shim;
   mSecRecord.TimeoutMs       = TimeoutMs;
+  mSecRecord.DloadResult     = DloadRead (&mSecRecord.Dload);
   mSecRecord.Sdam.Status     = SdamPreset (&mSecRecord.Sdam);
   mSecRecord.Watchdog.Status = WatchdogArm (TimeoutMs, &mSecRecord.Watchdog);
 }

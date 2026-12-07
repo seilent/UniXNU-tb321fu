@@ -90,21 +90,25 @@ def main():
     dtb = args.dtb or DEVICE / board['bootimg']['dtb']
     if sha256(dtb.read_bytes()) != board['bootimg']['dtb_sha256']:
         raise SystemExit(f'{dtb} is not the stock device tree board.toml pins ({board["bootimg"]["dtb_sha256"][:12]})')
+    stock = dtb.read_bytes()
 
-    failures = dtb_gates(dtb)
-    if failures:
-        raise SystemExit('device tree gates: ' + '; '.join(failures))
     firmware = checked_firmware(args.firmware)
     if len(firmware) != fd_config['size']:
         raise SystemExit(f'the FD is {len(firmware):#x} bytes, the config says {fd_config["size"]:#x}')
     ramdisk = b'' if args.ramdisk == 'none' else Path(args.ramdisk).read_bytes()
 
     sys.path.insert(0, str(args.unixnu / 'scripts'))
-    from unixnu.bootimg import compile_shim
+    from unixnu.bootimg import compile_shim, patch_dtb
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-bootimg-') as scratch_name:
         scratch = Path(scratch_name)
-        shim = compile_shim(args.uefi, fd_config['base'], fd_config['size'], config['boot_shim']['requires_kernel_header'], scratch)
+        device_tree = patch_dtb(stock, board['bootimg'].get('dtb_node', []), scratch)
+        dtb = scratch / 'image.dtb'
+        dtb.write_bytes(device_tree)
+        failures = dtb_gates(dtb)
+        if failures:
+            raise SystemExit('device tree gates: ' + '; '.join(failures))
+        shim = compile_shim(DEVICE / 'firmware', fd_config['base'], fd_config['size'], config['boot_shim']['requires_kernel_header'], scratch)
         image_size = struct.unpack_from('<Q', shim, 16)[0]
         ramdisk_pages = -(-len(ramdisk) // image['pagesize']) * image['pagesize']
         margin = board['bootimg']['abl_budget'] - image_size - ramdisk_pages
@@ -135,7 +139,7 @@ def main():
         'header_version': parts['version'] == image['header_version'],
         'kernel': unpacker.decompress(parts['kernel']) == shim + firmware and unpacker.eof and not unpacker.unused_data,
         'ramdisk': parts['ramdisk'] == ramdisk,
-        'dtb': parts['dtb'] == dtb.read_bytes(),
+        'dtb': parts['dtb'] == device_tree,
         'size': len(built) == partition,
         'avb_footer': built[-64:-60] == AVB_FOOTER,
     }
@@ -144,7 +148,8 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(built)
     report = {'image': str(args.out), 'image_sha256': sha256(built), 'image_bytes': len(built),
-              'fd_sha256': sha256(firmware), 'dtb_sha256': sha256(dtb.read_bytes()), 'kernel_sha256': sha256(parts['kernel']),
+              'fd_sha256': sha256(firmware), 'dtb_sha256': sha256(device_tree), 'stock_dtb_sha256': sha256(stock),
+              'shim_sha256': sha256(shim), 'kernel_sha256': sha256(parts['kernel']),
               'shim_bytes': len(shim), 'kernel_image_size': image_size, 'ramdisk_bytes': len(ramdisk),
               'abl_budget': board['bootimg']['abl_budget'], 'abl_margin': margin, 'avb_salt': salt, 'checks': checks,
               'hardware_tested': False}

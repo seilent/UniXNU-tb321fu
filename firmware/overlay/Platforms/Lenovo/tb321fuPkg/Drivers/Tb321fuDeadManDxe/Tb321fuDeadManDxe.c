@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <Uefi.h>
+#include <DeadManShared.h>
 #include <Guid/EventGroup.h>
+#include <IndustryStandard/ArmStdSmc.h>
+#include <Library/ArmGenericTimerCounterLib.h>
+#include <Library/ArmLib.h>
+#include <Library/ArmMonitorLib.h>
+#include <Library/BaseLib.h>
 #include <Library/DeadManLib.h>
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
@@ -9,6 +15,7 @@
 
 #define DEAD_MAN_PERIOD_SECONDS  2
 #define DEAD_MAN_PERIOD          (DEAD_MAN_PERIOD_SECONDS * 10000000ULL)
+#define BITE_PROBE_SECONDS       120
 
 STATIC CONST CHAR8  *mSteps[DeadManStepCount] = {
   "done",
@@ -123,6 +130,36 @@ DeadManExitBootServices (
   Ping ();
 }
 
+STATIC
+VOID
+BiteProbe (
+  VOID
+  )
+{
+  ARM_MONITOR_ARGS  Args;
+  UINT64            Start;
+  UINT64            Ticks;
+
+  DEBUG ((
+    DEBUG_WARN,
+    "DeadMan: bite probe, interrupts masked, the watchdog bites %u ms after the last ping, else PSCI SYSTEM_RESET in %u s\n",
+    FixedPcdGet32 (PcdDeadManTimeoutMs),
+    BITE_PROBE_SECONDS
+    ));
+
+  ArmDisableInterrupts ();
+  Ticks = MultU64x32 (ArmGenericTimerGetTimerFreq (), BITE_PROBE_SECONDS);
+  Start = ArmGenericTimerGetSystemCount ();
+  while (ArmGenericTimerGetSystemCount () - Start < Ticks) {
+  }
+
+  DEBUG ((DEBUG_ERROR, "DeadMan: bite probe, no bite in %u s, PSCI SYSTEM_RESET\n", BITE_PROBE_SECONDS));
+  Args.Arg0 = ARM_SMC_ID_PSCI_SYSTEM_RESET;
+  ArmMonitorCall (&Args);
+  DEBUG ((DEBUG_ERROR, "DeadMan: PSCI SYSTEM_RESET returned %d\n", (INT32)Args.Arg0));
+  CpuDeadLoop ();
+}
+
 EFI_STATUS
 EFIAPI
 Tb321fuDeadManDxeEntry (
@@ -152,6 +189,17 @@ Tb321fuDeadManDxeEntry (
       Sec->TimeoutMs,
       Sec->Watchdog.SinceLastPingMs
       ));
+    DEBUG ((
+      ((Sec->Shim.DloadResult != 0) || (Sec->Shim.SdiResult != 0) || (Sec->Shim.ArmResult != 0) ||
+       (Sec->DloadResult != 0) || ((Sec->Dload & DEAD_MAN_DLOAD_MASK) != 0)) ? DEBUG_ERROR : DEBUG_WARN,
+      "DeadMan: download mode word 0x%08x from the ABL, 0x%08x in SEC (shim smc 0x%x, SEC smc %d), SDI smc 0x%x, shim arm smc 0x%x\n",
+      Sec->Shim.Dload,
+      Sec->Dload,
+      Sec->Shim.DloadResult,
+      Sec->DloadResult,
+      Sec->Shim.SdiResult,
+      Sec->Shim.ArmResult
+      ));
   }
 
   DeadManSdamRead (&Sdam);
@@ -161,6 +209,10 @@ Tb321fuDeadManDxeEntry (
   WatchdogStatus = DeadManWatchdogStatus (&Since);
   DEBUG ((Level (WatchdogStatus), "DeadMan: DXE watchdog %r, last ping %u ms ago\n", WatchdogStatus, Since));
   Ping ();
+
+  if (FixedPcdGetBool (PcdDeadManBiteProbe)) {
+    BiteProbe ();
+  }
 
   mPingLimit = FixedPcdGet32 (PcdDeadManBudgetSeconds) / DEAD_MAN_PERIOD_SECONDS;
 
