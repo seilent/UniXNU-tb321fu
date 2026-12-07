@@ -178,6 +178,24 @@ At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APF
 pings stop 120 s after the takeover, and the bite lands in fastboot 163 s after `fastboot boot`. With
 `uefi-watchdog-hang=60` they stop 60 s after the takeover, and the bite lands in fastboot 104 s after `fastboot boot`.
 
+## USB console
+
+On a Linux host the console is a `/dev/ttyACM` port. `scripts/read-tb321fu-console.py --out <dir>` waits for `1209:0001`
+with serial `TB321FUXNU1`, opens it read only, checks that the opened node is that port, sets raw mode and writes three
+files: `console.log`, each line with the host time and the seconds since the first byte, `console.raw`, the bytes as
+sent, and `capture.log`, when the port came and went. It never writes to the port, and it sets the line settings
+`cdc_acm` starts with (9600 baud, 8 bits, `HUPCL`, `CLOCAL`), so its open sends no line coding while nothing else has
+changed them. The host's `cdc_acm` driver sends the line coding once when the port appears, raises DTR and RTS when it
+is opened and drops them when it is closed; the console answers these requests and acts on DTR alone. It ends after
+`--seconds` (900) or 60 s after the port went away: rc 0 with bytes, 2 when the port never came, 4 when it came and
+never opened, 3 when it opened and sent nothing.
+
+The port needs read access for the user, and ModemManager kept off it:
+
+```
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTRS{serial}=="TB321FUXNU1", OWNER="<user>", MODE="0600", ENV{ID_MM_DEVICE_IGNORE}="1"
+```
+
 ## Boot image
 
 Header v2: gzip of the board's BootShim (`firmware/BootShim/BootShim.S`) and the FD as the kernel, the stock device tree
