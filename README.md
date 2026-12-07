@@ -78,6 +78,9 @@ after the takeover, and the bite 20 to 30 s later lands in fastboot. Without `au
 and masks interrupts in that thread a second later, a hang for the watchdog to end. The takeover, the pings of the first
 minute and one a minute after it, and the deadline or the hang each print a `tb321fu watchdog:` line on the console.
 
+`tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
+`__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
+
 ## Payload
 
 From the UniXNU checkout, with the three artifacts:

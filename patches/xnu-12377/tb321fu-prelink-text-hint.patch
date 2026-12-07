@@ -1,0 +1,26 @@
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+index c0f7f28..dcb3e75 100644
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-07: __TEXT is mapped without the contiguous hint when it overlaps __PRELINK_TEXT. */
+ 
+ #include <mach_kdp.h>
+ #include <debug.h>
+@@ -1764,7 +1765,12 @@ noAuxKC:
+ 	 *
+ 	 * TEXT segment contains mach headers and other non-executable data. This will become RONX later.
+ 	 */
+-	arm_vm_page_granular_RNX(segTEXTB, segSizeTEXT, ARM64_GRANULE_ALLOW_BLOCK | ARM64_GRANULE_ALLOW_HINT);
++	if (segSizePRELINKTEXT != 0 && segTEXTB < segPRELINKTEXTB + segSizePRELINKTEXT &&
++	    segPRELINKTEXTB < segTEXTB + segSizeTEXT) {
++		arm_vm_page_granular_RNX(segTEXTB, segSizeTEXT, ARM64_GRANULE_ALLOW_BLOCK);
++	} else {
++		arm_vm_page_granular_RNX(segTEXTB, segSizeTEXT, ARM64_GRANULE_ALLOW_BLOCK | ARM64_GRANULE_ALLOW_HINT);
++	}
+ 
+ 	/* Can DATACONST start out and stay RNX?
+ 	 * NO, stuff in this segment gets modified during startup (viz. mac_policy_init()/mac_policy_list)

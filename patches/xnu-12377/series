@@ -3,3 +3,4 @@ sheng-kernel-stack-shift.patch
 tb321fu-owner-root-open-gate.patch
 tb321fu-exit-trace-gate.patch
 tb321fu-uefi-watchdog.patch
+tb321fu-prelink-text-hint.patch
