@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import struct
 import sys
 import tempfile
@@ -11,8 +12,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
+STAGE3_PROBE = ['--no-reset']
 STAGES = ('2', '3', '4', '4b', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
 AUTORESET_MAX = 2400
+PING_PERIOD = 10
 INPUTS = {'kernel': 'kernel.macho', 'trust_cache': 'kernel.macho.trustcache', 'data_ramdisk': 'scratch-data.img'}
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
@@ -40,7 +43,8 @@ def argument_failures(arguments, stage):
         name, _, value = argument.partition('=')
         values.setdefault(name, []).append(value)
     wanted = expected(stage)
-    allowed = {'-v', 'vc-text', *wanted} | (set() if stage == 'routine' else {'autoreset'})
+    allowed = {'-v', 'vc-text', *wanted} | (set() if stage == 'routine' else {'autoreset'}) | (
+        {'uefi-watchdog-hang'} if stage == '3' else set())
     failures = [f'{name} given {len(found)} times' for name, found in values.items() if len(found) > 1]
     failures += [f'{name} is not an argument of stage {stage}' for name in values if name not in allowed]
     failures += [f'{name}={values.get(name, [None])[0]} where stage {stage} needs {want}'
@@ -48,10 +52,18 @@ def argument_failures(arguments, stage):
     if values.get('vc-text', ['1'])[0] != '1':
         failures.append(f'vc-text={values["vc-text"][0]} where only vc-text=1 is known')
     autoreset = values.get('autoreset', [None])[0]
-    if stage != 'routine' and (autoreset is None or not (autoreset.isascii() and autoreset.isdecimal()) or
-                               not 0 < int(autoreset) <= AUTORESET_MAX):
-        failures.append(f'autoreset={autoreset} where stage {stage} needs 1 to {AUTORESET_MAX}')
+    seconds = decimal(autoreset)
+    if stage != 'routine' and (seconds is None or not seconds <= AUTORESET_MAX):
+        failures.append(f'autoreset={autoreset} where stage {stage} needs 1 to {AUTORESET_MAX}, no leading zero')
+    hang = values.get('uefi-watchdog-hang', [None])[0]
+    if hang is not None and (seconds is None or decimal(hang) is None or not decimal(hang) <= seconds - PING_PERIOD):
+        failures.append(f'uefi-watchdog-hang={hang} where stage {stage} needs 1 to the autoreset less {PING_PERIOD}, '
+                        'no leading zero')
     return failures
+
+
+def decimal(value):
+    return int(value) if value is not None and re.fullmatch(r'[1-9][0-9]{0,8}', value) else None
 
 
 def sha256(path):
@@ -65,12 +77,16 @@ def main():
     parser.add_argument('--unique-chip-id-file', required=True, type=Path)
     for key in INPUTS:
         parser.add_argument(f'--{key.replace("_", "-")}', type=Path)
+    parser.add_argument('--prepared', type=Path, help='the report of prepare-tb321fu-kernel.py; stage 3 needs it')
     args = parser.parse_args()
+    if args.stage == '3' and not args.prepared:
+        raise SystemExit('stage 3 takes the kernel of prepare-tb321fu-kernel.py: pass its report with --prepared')
+    prepared = json.loads(args.prepared.read_text()) if args.prepared else None
     try:
         seed = int(args.unique_chip_id_file.read_text().strip(), 16)
     except ValueError:
         raise SystemExit('--unique-chip-id-file holds no hex value') from None
-    marks = {f'{seed:x}', f'{seed:016x}', str(seed)}
+    marks = {f'{seed:x}', f'{seed:016x}', str(seed), seed.to_bytes(8, 'little').hex()}
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-payload-', dir=args.payload.parent) as scratch:
         unixnu, config = payload_efi(args.payload, scratch)
@@ -119,6 +135,14 @@ def main():
             entries.append({'id': entry.get('id') or f'#{index}', 'args': line, 'initrd': initrd,
                             'ramdisk_records': records, 'unique_chip_id': {'set': chip_set, 'equal_to_file': chip_equal},
                             'failures': failures})
+        prepared_kernel = False
+        if prepared:
+            carried = unixnu / 'Payloads' / INPUTS['kernel']
+            prepared_kernel = carried.is_file() and sha256(carried) == prepared['lzma_sha256']
+            for entry in entries:
+                if entry['args'] != prepared['kernel_args']:
+                    entry['failures'].append('args differ from the line the kernel was sealed with: '
+                                             f'{prepared["kernel_args"]}')
         inputs = {}
         for key, name in INPUTS.items():
             given = getattr(args, key)
@@ -129,8 +153,15 @@ def main():
     failures = [f'entry {entry["id"]}: {failure}' for entry in entries for failure in entry['failures']]
     if not entries:
         failures.append('no xnu entry in unixnu.toml')
+    if len({entry['id'] for entry in entries}) != len(entries):
+        failures.append('unixnu.toml repeats an xnu entry id')
     failures += [f'{key} not carried or not equal to its input' for key, state in inputs.items()
                  if getattr(args, key) and not state['equal']]
+    if prepared and not prepared_kernel:
+        failures.append(f'the carried kernel is not the prepared kernel {prepared["lzma_sha256"]}')
+    if args.stage == '3' and prepared.get('probe') != STAGE3_PROBE:
+        failures.append(f'the kernel was prepared with the probe options {prepared.get("probe")}, '
+                        f'where stage 3 takes {STAGE3_PROBE}')
     report = {'payload': str(args.payload), 'payload_sha256': sha256(args.payload), 'stage': args.stage,
               'entries': entries, 'inputs': inputs, 'result': 'FAIL' if failures else 'PASS', 'failures': failures}
     text = json.dumps(report, indent=2)

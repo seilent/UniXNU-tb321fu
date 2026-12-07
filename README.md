@@ -19,8 +19,9 @@ scripts/build-tb321fu-bootimg.py --unixnu ../UniXNU --uefi ../uefi-sheng --firmw
 ```
 
 `CLANG_BIN` names a directory with LLVM 22 `clang`, `lld-link`, `llvm-lib` and `llvm-rc`. `llvm-objcopy` and `llvm-nm`
-are on `PATH`. The key is the AOSP test key, `external/avb/test/data/testkey_rsa4096.pem` in AOSP. The firmware builds
-DEBUG only: RELEASE compiles out the dead man log.
+are on `PATH`, and for the stage 3 kernel `clang` and `ld.lld`. The key is the AOSP test key,
+`external/avb/test/data/testkey_rsa4096.pem` in AOSP. The firmware builds DEBUG only: RELEASE compiles out the dead man
+log.
 
 The files from the tablet go in `.cache/firmware`, listed in `proprietary-files.txt`. None of them are in this
 repository.
@@ -88,6 +89,24 @@ UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payloa
   --stage 2 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id
 ```
 
+At stage 3 the kernel carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before the
+MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain `kernel.macho`:
+UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel arguments, then the LZMA
+pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it. `unixnu build payload` then
+takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py --prepared` takes its report
+(`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what was sealed. At stage 3 it
+also refuses a kernel probed with anything but the bars alone (`--no-reset`):
+
+```
+../UniXNU-tb321fu/scripts/prepare-tb321fu-kernel.py kernel.macho kernel-probe.lzma --unixnu . --uefi ../uefi-sheng \
+  --kernel-arg autoreset=120
+UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payload -D ../UniXNU-tb321fu \
+  --os macos-27.3-26C5035r --kernel kernel-probe.lzma --trust-cache trustcache.bin --data-ramdisk data.dbr \
+  --kernel-arg autoreset=120
+../UniXNU-tb321fu/scripts/check-tb321fu-payload.py out/tb321fu/macos-27.3-26C5035r/tb321fu_macos/payload/payload.img \
+  --stage 3 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id --prepared kernel-probe.lzma.json
+```
+
 `unique-chip-id` is a random 64 bit value made once for this tablet and kept outside every checkout. The keychain key
 derives from it. It is in no repository and no CI run, and the payload and the boot image that carry it are not
 published.
@@ -110,7 +129,9 @@ types, the boot core, the timebase and the PSCI method are the tablet's.
 Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
-`autoreset=` (1 to 2400 s) on every stage but `routine`, and the storage arguments of its stage, nothing else.
+`autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
+only, and the storage arguments of its stage, nothing else. The numbers are decimals with no leading zero: XNU reads a
+leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -141,8 +162,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 [LICENSES](LICENSES):
 
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
-  `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows`
-  (UniXNU), `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685), and
+  `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows` (UniXNU),
+  `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685), `scripts/tb321fu_symbols.py` (the
+  symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the kernel's own fileset entry), and
   `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under its license.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, from
   limingerf/UniXNU-tb710fu and bmk-keyeast/UniXNU-tb710fu@23235249, and
