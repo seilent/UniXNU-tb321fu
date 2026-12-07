@@ -82,6 +82,23 @@ minute and one a minute after it, and the deadline or the hang each print a `tb3
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
 
+`tb321fu-usb-console.patch` puts the kernel console on the USB cable as a CDC ACM serial port when the boot arguments
+carry `usb-console=1`. Every byte `console_write` and `console_write_unbuffered` take goes into a 512 KiB ring, from the
+first line and with the screen muted too. The ring keeps the first 512 KiB not yet sent and counts the bytes past it as
+dropped. At EARLY_BOOT the kernel reads the USB30_PRIM power and clocks and the DWC3 core, and leaves the controller
+alone when the firmware left it off, collapsing or out of device mode. It turns on no rail, clock, PHY or repeater. It
+halts and resets the DWC3 device side, then routes stream 0x40 through the SMMU: a stream group that bypasses it or
+reaches a VA64 context bank with translation off is kept, and otherwise the stream's exact group, or the highest free
+one, is pointed at the last context bank, set to VA64 with translation off, as Linux and the SM8650 ports do where the
+hypervisor stores a bypass group as a fault. Every register access is a single `ldr` or `str` with no writeback, which
+the hypervisor that traps the SMMU registers can emulate. Then it arms the device side as `1209:0001`, serial
+`TB321FUXNU1`, and the boot goes on. A kernel thread connects it at high speed, answers every 1 ms and sends the ring
+once a reader has held the port open for 50 ms. No bulk OUT transfer is armed, so nothing a reader writes reaches the
+kernel. A panic sends the rest of the ring for up to 12 s at each of its two drains, before the system resets or stops;
+with no reader the watchdog bite can cut the second. Each step prints a `tb321fu usb:` line, a refusal included. The
+thread prints its counters every 10 s for a minute, then every minute, and with them the running cores as a `tb321fu
+cpus:` line, a refused console included.
+
 ## Payload
 
 From the UniXNU checkout, with the three artifacts:
@@ -176,8 +193,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 
 - APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685, with its
   BSD-2-Clause-Patent notice), `tb321fu-prelink-text-hint.patch`, `tb321fu-owner-root-open-gate.patch` and
-  `tb321fu-exit-trace-gate.patch`, and the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`: changes to
-  Apple's XNU, each with a dated notice line in every file it changes.
+  `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
+  `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
+  `tb321fu-usb-console.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
@@ -190,4 +208,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - MIT: `DeadManLib`, `Include/Library/DeadManLib.h` and `Include/DeadManShared.h` in the same package, written after
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
-  UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`.
+  UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, and `osfmk/arm64/tb321fu_usb_console.c` of
+  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code
+  comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
+  (Copyright The Asahi Linux Contributors).

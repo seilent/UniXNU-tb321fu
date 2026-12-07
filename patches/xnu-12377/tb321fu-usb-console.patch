@@ -1,0 +1,1698 @@
+diff --git a/osfmk/arm64/tb321fu_usb_console.c b/osfmk/arm64/tb321fu_usb_console.c
+new file mode 100644
+index 0000000..7445e3d
+--- /dev/null
++++ b/osfmk/arm64/tb321fu_usb_console.c
+@@ -0,0 +1,1592 @@
++// SPDX-License-Identifier: MIT
++// Copyright The Asahi Linux Contributors
++#include <arm/cpu_data_internal.h>
++#include <kern/clock.h>
++#include <kern/misc_protos.h>
++#include <kern/sched.h>
++#include <kern/startup.h>
++#include <kern/thread.h>
++#include <mach/mach_time.h>
++#include <machine/machine_routines.h>
++#include <pexpert/pexpert.h>
++#include <vm/pmap.h>
++#include <stdbool.h>
++#include <stdint.h>
++
++#define USB_GCC			0x00139000ULL
++#define USB_TCSR		0x01ff1000ULL
++#define USB_TLMM		0x0f13a000ULL
++#define USB_DWC3		0x0a600000ULL
++#define USB_DWC3_BYTES		0x00100000ULL
++#define USB_SMMU		0x15000000ULL
++#define USB_SMMU_BYTES		0x00100000ULL
++#define USB_SID			0x40U
++#define USB_VID			0x1209U
++#define USB_PID			0x0001U
++
++#define GCC_GDSCR		0x004U
++#define GCC_CFG_GDSCR		0x008U
++#define GCC_MASTER		0x018U
++#define GCC_SLEEP		0x024U
++#define GCC_UTMI		0x028U
++#define GCC_CFG_NOC		0x088U
++#define GCC_AGGRE		0x08cU
++#define GCC_CLK_OFF		(1U << 31)
++#define GCC_NOC_FSM(v)		(((v) >> 28) & 7U)
++#define GCC_NOC_FSM_ON		2U
++#define GCC_HW_GATED		3U
++#define GDSC_SW_COLLAPSE	1U
++#define GCC_POWER_UP		(1U << 16)
++#define TCSR_USB3_CLKREF	0x108U
++#define TCSR_USB2_CLKREF	0x118U
++
++#define QS_GENERAL_CFG		0xf8808U
++#define QS_HS_PHY_CTRL		0xf8810U
++#define QS_SS_PHY_CTRL		0xf8830U
++#define QS_PIPE_UTMI_SEL	(1U << 0)
++#define QS_PIPE3_PHYSTATUS_SW	(1U << 3)
++#define QS_PIPE_UTMI_DIS	(1U << 8)
++#define QS_VBUS_VALID		(1U << 20)
++#define QS_SESSVLD_SEL		(1U << 28)
++#define QS_LANE0_PWR		(1U << 24)
++
++#define GCTL			0xc110U
++#define GSNPSID			0xc120U
++#define GHWPARAMS0		0xc140U
++#define GHWPARAMS1		0xc144U
++#define GHWPARAMS3		0xc14cU
++#define GUSB2PHYCFG		0xc200U
++#define GUSB3PIPECTL		0xc2c0U
++#define GTXFIFOSIZ(n)		(0xc300U + 4U * (n))
++#define GEVNTADRLO(n)		(0xc400U + 0x10U * (n))
++#define GEVNTADRHI(n)		(0xc404U + 0x10U * (n))
++#define GEVNTSIZ(n)		(0xc408U + 0x10U * (n))
++#define GEVNTCOUNT(n)		(0xc40cU + 0x10U * (n))
++#define DCFG			0xc700U
++#define DCTL			0xc704U
++#define DEVTEN			0xc708U
++#define DSTS			0xc70cU
++#define DALEPENA		0xc720U
++#define DEPCMDPAR2(n)		(0xc800U + 0x10U * (n))
++#define DEPCMDPAR1(n)		(0xc804U + 0x10U * (n))
++#define DEPCMDPAR0(n)		(0xc808U + 0x10U * (n))
++#define DEPCMD(n)		(0xc80cU + 0x10U * (n))
++
++#define GCTL_PRTCAP_MASK	(3U << 12)
++#define GCTL_PRTCAP_DEVICE	(2U << 12)
++#define GCTL_HIBERNATION	(1U << 1)
++#define PHY_SUSPEND		((1U << 6) | (1U << 8))
++#define DCFG_SPEED_MASK		7U
++#define DCFG_ADDR_MASK		(0x7fU << 3)
++#define DCFG_LPM_CAP		(1U << 22)
++#define DCTL_RUN		(1U << 31)
++#define DCTL_RESET		(1U << 30)
++#define DCTL_LINK_REQ		(0xfU << 5)
++#define DSTS_HALTED		(1U << 22)
++#define DSTS_SPEED		7U
++#define DEVTEN_USED		((1U << 0) | (1U << 1) | (1U << 2) | (1U << 9) | (1U << 11))
++#define EVNTSIZ_MASKED		(1U << 31)
++#define EVNTCOUNT_MASK		0xfffcU
++
++#define CMD_SETEPCONFIG		1U
++#define CMD_SETRESOURCE		2U
++#define CMD_SETSTALL		4U
++#define CMD_CLEARSTALL		5U
++#define CMD_START		6U
++#define CMD_END			8U
++#define CMD_STARTCFG		9U
++#define CMD_FORCERM		(1U << 11)
++#define CMD_ACTIVE		(1U << 10)
++#define CMD_PARAM(x)		((uint32_t)(x) << 16)
++#define CMD_STATUS(x)		(((x) >> 12) & 15U)
++#define CFG_TYPE(t)		((uint32_t)(t) << 1)
++#define CFG_MPS(n)		((uint32_t)(n) << 3)
++#define CFG_FIFO(n)		((uint32_t)(n) << 17)
++#define CFG_MODIFY		(2U << 30)
++#define CFG_COMPLETE		(1U << 8)
++#define CFG_NOT_READY		(1U << 10)
++#define CFG_INTERVAL(n)		((uint32_t)(n) << 16)
++#define CFG_EP(n)		((uint32_t)(n) << 25)
++#define TYPE_CONTROL		0U
++#define TYPE_BULK		2U
++#define TYPE_INTR		3U
++
++#define TRB_HWO			(1U << 0)
++#define TRB_LST			(1U << 1)
++#define TRB_ISP_IMI		(1U << 10)
++#define TRB_IOC			(1U << 11)
++#define TRB_NORMAL		(1U << 4)
++#define TRB_SETUP		(2U << 4)
++#define TRB_STATUS2		(3U << 4)
++#define TRB_STATUS3		(4U << 4)
++#define TRB_DATA		(5U << 4)
++#define TRB_SIZE_MASK		0x00ffffffU
++#define TRB_STS(x)		(((x) >> 28) & 15U)
++#define TRBSTS_SETUP_PENDING	2U
++
++#define EVT_DISCONNECT		0U
++#define EVT_RESET		1U
++#define EVT_CONNECT_DONE	2U
++#define EVT_ERRATIC		9U
++#define EVT_OVERFLOW		11U
++#define EP_COMPLETE		1U
++#define EP_NOT_READY		3U
++#define EP_STATUS_BUSERR	1U
++#define EP_STATUS_DATA		1U
++#define EP_STATUS_STATUS	2U
++
++#define SMMU_CR0		0x000U
++#define SMMU_IDR0		0x020U
++#define SMMU_IDR1		0x024U
++#define SMMU_IDR2		0x028U
++#define SMMU_GFSR		0x048U
++#define SMMU_SMR(n)		(0x800U + 4U * (n))
++#define SMMU_S2CR(n)		(0xc00U + 4U * (n))
++#define CR0_CLIENTPD		(1U << 0)
++#define CR0_EXIDENABLE		(1U << 3)
++#define CR0_USFCFG		(1U << 10)
++#define IDR0_SMS		(1U << 27)
++#define IDR0_S1TS		(1U << 30)
++#define SMR_VALID		(1U << 31)
++#define S2CR_TYPE(v)		(((v) >> 16) & 3U)
++#define S2CR_CBNDX(v)		((v) & 0xffU)
++#define S2CR_TRANSLATE		0U
++#define S2CR_BYPASS		1U
++#define SMMU_GROUPS_MAX		128U
++#define SMMU_BANKS_MAX		128U
++#define CBAR_TYPE(v)		(((v) >> 16) & 3U)
++#define CBAR_S1_S2_BYPASS	(1U << 16)
++#define CBA2R_VA64		1U
++#define SCTLR_M			1U
++#define CB_FSR			0x58U
++#define CB_FSR_FAULTS		0xc00001feU
++
++#define EP_COUNT		6U
++#define EP_NOTIFY		3U
++#define EP_OUT			4U
++#define EP_IN			5U
++#define DMA_BYTES		32768U
++#define EVENT_BYTES		4096U
++#define TRB_OFFSET		4096U
++#define BUFFER_OFFSET		8192U
++#define BUFFER_BYTES		4096U
++#define RING_BYTES		(512U * 1024U)
++#define RESTARTS_MAX		8U
++#define DRAIN_SECONDS		12U
++#define DTR_SETTLE_MS		50U
++
++struct usb_trb {
++	uint32_t bpl;
++	uint32_t bph;
++	uint32_t size;
++	uint32_t ctrl;
++};
++
++enum usb_control {
++	CTRL_SETUP,
++	CTRL_IN_WAIT,
++	CTRL_IN_ACTIVE,
++	CTRL_OUT_WAIT,
++	CTRL_OUT_ACTIVE,
++	CTRL_STATUS_IN_WAIT,
++	CTRL_STATUS_IN_ACTIVE,
++	CTRL_STATUS_OUT_WAIT,
++	CTRL_STATUS_OUT_ACTIVE
++};
++
++enum usb_note {
++	NOTE_RESET = 1U << 0,
++	NOTE_CONNECT = 1U << 1,
++	NOTE_CONFIGURED = 1U << 2,
++	NOTE_DISCONNECT = 1U << 3,
++	NOTE_FULL_SPEED = 1U << 4,
++	NOTE_READER = 1U << 5,
++	NOTE_HALT_LATE = 1U << 6
++};
++
++extern volatile uint32_t armcpu_smp_step[8];
++extern volatile uint32_t armcpu_smp_mpidr[8];
++extern volatile uint32_t armcpu_smp_seen_mpidr[8];
++extern volatile uint32_t armcpu_smp_fail[8];
++extern volatile int32_t armcpu_smp_psci_rc[8];
++
++static uint8_t usb_dma[DMA_BYTES] __attribute__((aligned(4096)));
++static char usb_ring[RING_BYTES];
++static uint32_t usb_ring_head;
++static uint32_t usb_ring_tail;
++static uint32_t usb_ring_lock;
++static uint64_t usb_ring_dropped;
++static uint32_t usb_busy;
++static uintptr_t usb_busy_owner;
++static uint32_t usb_ring_off;
++static uint32_t usb_draining;
++
++static struct {
++	vm_offset_t gcc, tcsr, tlmm, dwc3, smmu;
++	uint64_t dma;
++	uint64_t line;
++	uint64_t sent;
++	uint64_t dtr_since;
++	uint32_t resource[EP_COUNT];
++	uint8_t active[EP_COUNT];
++	uint32_t in_length, packet, event_offset, interrupters;
++	uint32_t events, setups, restarts, notes, last_event, readers, halt_dsts, bank_fsr;
++	uint16_t control_length;
++	uint8_t control_state, control_three_stage, configured, full_speed, dtr;
++	uint8_t line_coding[7];
++	uint8_t reply[64];
++	int failed;
++	bool armed, running, wrapped;
++} usb;
++
++static const uint8_t usb_device_descriptor[] = {
++	18, 1, 0x00, 0x02, 2, 0, 0, 64, USB_VID & 0xff, USB_VID >> 8, USB_PID & 0xff, USB_PID >> 8,
++	0x00, 0x01, 1, 2, 3, 1
++};
++static const uint8_t usb_qualifier[] = { 10, 6, 0x00, 0x02, 2, 0, 0, 64, 1, 0 };
++#define USB_CONFIG(type, mpslo, mpshi) \
++	9, type, 67, 0, 2, 1, 0, 0x80, 50, \
++	9, 4, 0, 0, 1, 2, 2, 1, 0, \
++	5, 0x24, 0, 0x10, 1, \
++	5, 0x24, 1, 0, 1, \
++	4, 0x24, 2, 2, \
++	5, 0x24, 6, 0, 1, \
++	7, 5, 0x81, 3, 16, 0, 10, \
++	9, 4, 1, 0, 2, 0x0a, 0, 0, 0, \
++	7, 5, 0x02, 2, mpslo, mpshi, 0, \
++	7, 5, 0x82, 2, mpslo, mpshi, 0
++static const uint8_t usb_config_hs[] = { USB_CONFIG(2, 0, 2) };
++static const uint8_t usb_config_fs[] = { USB_CONFIG(2, 64, 0) };
++static const uint8_t usb_other_hs[] = { USB_CONFIG(7, 0, 2) };
++static const uint8_t usb_other_fs[] = { USB_CONFIG(7, 64, 0) };
++static const uint8_t usb_language[] = { 4, 3, 0x09, 0x04 };
++static const char *const usb_strings[] = { "UniXNU-tb321fu", "TB321FU XNU console", "TB321FUXNU1" };
++
++static inline uint32_t
++usb_rd(vm_offset_t base, uint32_t offset)
++{
++	uint32_t value;
++
++	__asm__ volatile ("ldr %w0, [%1]" : "=r" (value) : "r" (base + offset) : "memory");
++	__asm__ volatile ("dmb osh" ::: "memory");
++	return value;
++}
++
++static inline void
++usb_wr(vm_offset_t base, uint32_t offset, uint32_t value)
++{
++	__asm__ volatile ("dsb sy" ::: "memory");
++	__asm__ volatile ("str %w0, [%1]" :: "r" (value), "r" (base + offset) : "memory");
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++static inline uint32_t
++dwc_rd(uint32_t offset)
++{
++	return usb_rd(usb.dwc3, offset);
++}
++
++static inline void
++dwc_wr(uint32_t offset, uint32_t value)
++{
++	usb_wr(usb.dwc3, offset, value);
++}
++
++static uint64_t
++usb_ms(void)
++{
++	uint64_t nanoseconds;
++
++	absolutetime_to_nanoseconds(mach_absolute_time(), &nanoseconds);
++	return nanoseconds / NSEC_PER_MSEC;
++}
++
++static void
++usb_delay_us(uint32_t microseconds)
++{
++	uint64_t interval, deadline;
++
++	nanoseconds_to_absolutetime((uint64_t)microseconds * NSEC_PER_USEC, &interval);
++	deadline = mach_absolute_time() + interval;
++	while (mach_absolute_time() < deadline) {
++		__asm__ volatile ("yield" ::: "memory");
++	}
++}
++
++static void
++usb_sync(void *cpu, size_t bytes, bool to_device)
++{
++	uintptr_t at = (uintptr_t)cpu & ~(uintptr_t)(usb.line - 1);
++	uintptr_t end = (uintptr_t)cpu + bytes;
++
++	for (; at < end; at += usb.line) {
++		if (to_device) {
++			__asm__ volatile ("dc cvac, %0" :: "r" (at) : "memory");
++		} else {
++			__asm__ volatile ("dc civac, %0" :: "r" (at) : "memory");
++		}
++	}
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++static uint8_t *
++usb_buffer(unsigned ep)
++{
++	return usb_dma + BUFFER_OFFSET + ep * BUFFER_BYTES;
++}
++
++static struct usb_trb *
++usb_trb(unsigned ep)
++{
++	return (struct usb_trb *)(void *)(usb_dma + TRB_OFFSET + ep * 64U);
++}
++
++static void
++usb_copy(void *to, const void *from, size_t bytes)
++{
++	uint8_t *d = to;
++	const uint8_t *s = from;
++
++	while (bytes--) {
++		*d++ = *s++;
++	}
++}
++
++static void
++usb_zero(void *to, size_t bytes)
++{
++	uint8_t *d = to;
++
++	while (bytes--) {
++		*d++ = 0;
++	}
++}
++
++static int
++usb_wait(uint32_t offset, uint32_t mask, uint32_t want, uint32_t microseconds)
++{
++	uint64_t deadline;
++	uint64_t interval;
++
++	nanoseconds_to_absolutetime((uint64_t)microseconds * NSEC_PER_USEC, &interval);
++	deadline = mach_absolute_time() + interval;
++	for (;;) {
++		if ((dwc_rd(offset) & mask) == want) {
++			return 0;
++		}
++		if (mach_absolute_time() > deadline) {
++			return -3;
++		}
++		usb_delay_us(1);
++	}
++}
++
++static int
++usb_command(unsigned ep, uint32_t command, uint32_t p0, uint32_t p1, uint32_t p2)
++{
++	uint32_t result;
++
++	dwc_wr(DEPCMDPAR0(ep), p0);
++	dwc_wr(DEPCMDPAR1(ep), p1);
++	dwc_wr(DEPCMDPAR2(ep), p2);
++	dwc_wr(DEPCMD(ep), command | CMD_ACTIVE);
++	if ((command & 15U) == CMD_END) {
++		usb_delay_us(1000);
++		return 0;
++	}
++	if (usb_wait(DEPCMD(ep), CMD_ACTIVE, 0, 10000)) {
++		return -3;
++	}
++	result = dwc_rd(DEPCMD(ep));
++	if (CMD_STATUS(result)) {
++		return -4;
++	}
++	if ((command & 15U) == CMD_START) {
++		usb.resource[ep] = (result >> 16) & 0x7fU;
++	}
++	return 0;
++}
++
++static int
++usb_end(unsigned ep)
++{
++	if (!usb.active[ep]) {
++		return 0;
++	}
++	if (usb_command(ep, CMD_END | CMD_FORCERM | CMD_PARAM(usb.resource[ep]), 0, 0, 0)) {
++		return -4;
++	}
++	usb.active[ep] = 0;
++	return 0;
++}
++
++static int
++usb_configure(unsigned ep, uint32_t type, uint32_t packet, bool modify)
++{
++	uint32_t p0 = CFG_TYPE(type) | CFG_MPS(packet);
++	uint32_t p1 = CFG_COMPLETE | CFG_EP(ep) | (type == TYPE_CONTROL ? CFG_NOT_READY : 0);
++
++	if (ep & 1U) {
++		p0 |= CFG_FIFO(ep >> 1);
++	}
++	if (type == TYPE_INTR) {
++		p1 |= CFG_INTERVAL(9);
++	}
++	if (modify) {
++		p0 |= CFG_MODIFY;
++	}
++	if (usb_command(ep, CMD_SETEPCONFIG, p0, p1, 0)) {
++		return -4;
++	}
++	if (!modify && usb_command(ep, CMD_SETRESOURCE, 1, 0, 0)) {
++		return -4;
++	}
++	return 0;
++}
++
++static int
++usb_transfer(unsigned ep, uint32_t type, uint32_t bytes)
++{
++	struct usb_trb *trb = usb_trb(ep);
++	uint64_t data = usb.dma + BUFFER_OFFSET + ep * BUFFER_BYTES;
++	uint64_t at = usb.dma + TRB_OFFSET + ep * 64U;
++
++	if (usb.active[ep] || bytes > BUFFER_BYTES) {
++		return -5;
++	}
++	trb->bpl = (uint32_t)data;
++	trb->bph = (uint32_t)(data >> 32);
++	trb->size = bytes;
++	trb->ctrl = type | TRB_HWO | TRB_LST | TRB_ISP_IMI | TRB_IOC;
++	usb_sync(usb_buffer(ep), BUFFER_BYTES, true);
++	usb_sync(trb, sizeof(*trb), true);
++	if (usb_command(ep, CMD_START, (uint32_t)(at >> 32), (uint32_t)at, 0)) {
++		return -4;
++	}
++	usb.active[ep] = 1;
++	return 0;
++}
++
++static int
++usb_setup_phase(void)
++{
++	usb.control_state = CTRL_SETUP;
++	if (usb.active[0]) {
++		return 0;
++	}
++	return usb_transfer(0, TRB_SETUP, 8);
++}
++
++static int
++usb_stall(void)
++{
++	if (usb_command(0, CMD_SETSTALL, 0, 0, 0)) {
++		return -4;
++	}
++	return usb_setup_phase();
++}
++
++static size_t
++usb_string(uint8_t *out, unsigned number)
++{
++	const char *text = usb_strings[number - 1];
++	size_t n = 0;
++
++	while (text[n] != '\0' && n < 31) {
++		out[2 + 2 * n] = (uint8_t)text[n];
++		out[3 + 2 * n] = 0;
++		n++;
++	}
++	out[0] = (uint8_t)(2 + 2 * n);
++	out[1] = 3;
++	return 2 + 2 * n;
++}
++
++static const uint8_t *
++usb_descriptor(unsigned type, unsigned number, size_t *length)
++{
++	bool fs = usb.full_speed != 0;
++
++	*length = 0;
++	if (type == 1 && number == 0) {
++		*length = sizeof(usb_device_descriptor);
++		return usb_device_descriptor;
++	}
++	if (type == 2 && number == 0) {
++		*length = sizeof(usb_config_hs);
++		return fs ? usb_config_fs : usb_config_hs;
++	}
++	if (type == 6 && number == 0) {
++		*length = sizeof(usb_qualifier);
++		return usb_qualifier;
++	}
++	if (type == 7 && number == 0) {
++		*length = sizeof(usb_other_hs);
++		return fs ? usb_other_hs : usb_other_fs;
++	}
++	if (type == 3 && number == 0) {
++		*length = sizeof(usb_language);
++		return usb_language;
++	}
++	if (type == 3 && number <= 3) {
++		*length = usb_string(usb.reply, number);
++		return usb.reply;
++	}
++	return NULL;
++}
++
++static int
++usb_end_data(void)
++{
++	return usb_end(EP_NOTIFY) || usb_end(EP_OUT) || usb_end(EP_IN) ? -4 : 0;
++}
++
++static int
++usb_set_configuration(unsigned value)
++{
++	if (usb.configured && usb_end_data()) {
++		return -4;
++	}
++	usb.configured = 0;
++	usb.dtr = 0;
++	dwc_wr(DALEPENA, 3);
++	if (value == 0) {
++		return 0;
++	}
++	if (usb_command(0, CMD_STARTCFG | CMD_PARAM(2), 0, 0, 0) ||
++	    usb_configure(EP_NOTIFY, TYPE_INTR, 16, false) ||
++	    usb_configure(EP_OUT, TYPE_BULK, usb.packet, false) ||
++	    usb_configure(EP_IN, TYPE_BULK, usb.packet, false)) {
++		return -4;
++	}
++	dwc_wr(DALEPENA, 3U | (1U << EP_NOTIFY) | (1U << EP_OUT) | (1U << EP_IN));
++	usb.configured = 1;
++	usb.notes |= NOTE_CONFIGURED;
++	return 0;
++}
++
++static int
++usb_setup_request(void)
++{
++	const uint8_t *s = usb_buffer(0);
++	const uint8_t *reply = NULL;
++	uint16_t value = (uint16_t)(s[2] | (s[3] << 8));
++	uint16_t windex = (uint16_t)(s[4] | (s[5] << 8));
++	uint16_t length = (uint16_t)(s[6] | (s[7] << 8));
++	size_t n = 0;
++	bool ok = false;
++	int result;
++
++	usb.setups++;
++	usb.control_three_stage = length != 0;
++	usb.control_length = 0;
++	if (s[0] == 0x80 && s[1] == 6) {
++		reply = usb_descriptor(value >> 8, value & 0xffU, &n);
++		ok = reply != NULL;
++	} else if ((s[0] == 0x80 || s[0] == 0x81 || s[0] == 0x82) && s[1] == 0 && value == 0 && length == 2) {
++		usb.reply[0] = 0;
++		usb.reply[1] = 0;
++		reply = usb.reply;
++		n = 2;
++		ok = true;
++	} else if (s[0] == 0 && s[1] == 5 && value <= 127 && windex == 0 && length == 0) {
++		dwc_wr(DCFG, (dwc_rd(DCFG) & ~DCFG_ADDR_MASK) | ((uint32_t)value << 3));
++		ok = true;
++	} else if (s[0] == 0 && s[1] == 9 && windex == 0 && length == 0 && value <= 1) {
++		result = usb_set_configuration(value);
++		if (result) {
++			return result;
++		}
++		ok = true;
++	} else if (s[0] == 0x80 && s[1] == 8 && value == 0 && windex == 0 && length == 1) {
++		usb.reply[0] = usb.configured;
++		reply = usb.reply;
++		n = 1;
++		ok = true;
++	} else if (s[0] == 0x81 && s[1] == 10 && value == 0 && windex < 2 && length == 1) {
++		usb.reply[0] = 0;
++		reply = usb.reply;
++		n = 1;
++		ok = true;
++	} else if (s[0] == 1 && s[1] == 11 && value == 0 && windex < 2 && length == 0) {
++		ok = true;
++	} else if (s[0] == 0x21 && s[1] == 0x22 && windex == 0 && length == 0) {
++		if ((value & 1U) && !usb.dtr) {
++			usb.notes |= NOTE_READER;
++			usb.readers++;
++		}
++		usb.dtr = (value & 1U) != 0;
++		usb.dtr_since = usb_ms();
++		ok = true;
++	} else if (s[0] == 0x21 && s[1] == 0x23 && windex == 0 && length == 0) {
++		ok = true;
++	} else if (s[0] == 0xa1 && s[1] == 0x21 && windex == 0 && value == 0 && length == 7) {
++		reply = usb.line_coding;
++		n = 7;
++		ok = true;
++	} else if (s[0] == 0x21 && s[1] == 0x20 && windex == 0 && value == 0 && length == 7) {
++		usb.control_length = 7;
++		usb.control_state = CTRL_OUT_WAIT;
++		return 0;
++	} else if (s[0] == 2 && s[1] == 1 && value == 0 && length == 0 &&
++	    (windex == 0x81 || windex == 0x02 || windex == 0x82)) {
++		ok = usb_command(((windex & 15U) << 1) | ((windex >> 7) & 1U), CMD_CLEARSTALL, 0, 0, 0) == 0;
++	}
++	if (!ok) {
++		return usb_stall();
++	}
++	if (length) {
++		if (!(s[0] & 0x80) || reply == NULL) {
++			return usb_stall();
++		}
++		if (n > length) {
++			n = length;
++		}
++		usb_copy(usb_buffer(1), reply, n);
++		usb.control_length = (uint16_t)n;
++		usb.control_state = CTRL_IN_WAIT;
++	} else {
++		usb.control_state = CTRL_STATUS_IN_WAIT;
++	}
++	return 0;
++}
++
++static int
++usb_control_not_ready(unsigned ep, unsigned status)
++{
++	uint32_t type = usb.control_three_stage ? TRB_STATUS3 : TRB_STATUS2;
++
++	switch (usb.control_state) {
++	case CTRL_IN_WAIT:
++		if (ep != 1 || status != EP_STATUS_DATA) {
++			return 0;
++		}
++		usb.control_state = CTRL_IN_ACTIVE;
++		return usb_transfer(1, TRB_DATA, usb.control_length);
++	case CTRL_OUT_WAIT:
++		if (ep != 0 || status != EP_STATUS_DATA) {
++			return 0;
++		}
++		usb.control_state = CTRL_OUT_ACTIVE;
++		return usb_transfer(0, TRB_DATA, 64);
++	case CTRL_STATUS_IN_WAIT:
++		if (ep != 1 || status != EP_STATUS_STATUS) {
++			return 0;
++		}
++		usb.control_state = CTRL_STATUS_IN_ACTIVE;
++		return usb_transfer(1, type, 0);
++	case CTRL_STATUS_OUT_WAIT:
++		if (ep != 0 || status != EP_STATUS_STATUS) {
++			return 0;
++		}
++		usb.control_state = CTRL_STATUS_OUT_ACTIVE;
++		return usb_transfer(0, type, 0);
++	default:
++		return 0;
++	}
++}
++
++static int
++usb_control_complete(unsigned ep, uint32_t residual)
++{
++	switch (usb.control_state) {
++	case CTRL_SETUP:
++		if (ep != 0 || residual) {
++			return usb_stall();
++		}
++		usb_sync(usb_buffer(0), BUFFER_BYTES, false);
++		return usb_setup_request();
++	case CTRL_IN_ACTIVE:
++		if (ep != 1 || residual) {
++			return usb_stall();
++		}
++		usb.control_state = CTRL_STATUS_OUT_WAIT;
++		return 0;
++	case CTRL_OUT_ACTIVE:
++		if (ep != 0 || residual != 64U - usb.control_length) {
++			return usb_stall();
++		}
++		usb_sync(usb_buffer(0), BUFFER_BYTES, false);
++		usb_copy(usb.line_coding, usb_buffer(0), 7);
++		usb.control_state = CTRL_STATUS_IN_WAIT;
++		return 0;
++	case CTRL_STATUS_IN_ACTIVE:
++	case CTRL_STATUS_OUT_ACTIVE:
++		return usb_setup_phase();
++	default:
++		return usb_stall();
++	}
++}
++
++static int
++usb_pump(void)
++{
++	uint32_t head, tail, avail, n, i;
++	uint8_t *buffer = usb_buffer(EP_IN);
++
++	if (!usb.configured || !usb.dtr || usb.active[EP_IN] || usb_ms() - usb.dtr_since < DTR_SETTLE_MS) {
++		return 0;
++	}
++	head = __atomic_load_n(&usb_ring_head, __ATOMIC_ACQUIRE);
++	tail = usb_ring_tail;
++	avail = head - tail;
++	if (avail == 0) {
++		return 0;
++	}
++	n = avail < BUFFER_BYTES ? avail : BUFFER_BYTES;
++	if (n > 1 && n % usb.packet == 0) {
++		n--;
++	}
++	for (i = 0; i < n; i++) {
++		buffer[i] = (uint8_t)usb_ring[(tail + i) % RING_BYTES];
++	}
++	if (usb_transfer(EP_IN, TRB_NORMAL, n)) {
++		return -4;
++	}
++	usb.in_length = n;
++	return 0;
++}
++
++static int
++usb_device_event(unsigned event)
++{
++	uint32_t speed;
++	unsigned ep;
++
++	if (event == EVT_RESET || event == EVT_DISCONNECT) {
++		usb.notes |= event == EVT_RESET ? NOTE_RESET : NOTE_DISCONNECT;
++		usb.configured = 0;
++		usb.dtr = 0;
++		if (usb_end_data()) {
++			return -4;
++		}
++		if (usb.control_state != CTRL_SETUP) {
++			if (usb_end(0) || usb_end(1)) {
++				return -4;
++			}
++		}
++		for (ep = 1; ep < EP_COUNT; ep++) {
++			usb.active[ep] = 0;
++		}
++		dwc_wr(DALEPENA, 3);
++		dwc_wr(DCFG, dwc_rd(DCFG) & ~DCFG_ADDR_MASK);
++		return usb_setup_phase();
++	}
++	if (event == EVT_CONNECT_DONE) {
++		speed = dwc_rd(DSTS) & DSTS_SPEED;
++		if (speed != 0 && speed != 1 && speed != 3) {
++			return -6;
++		}
++		usb.full_speed = speed != 0;
++		usb.packet = usb.full_speed ? 64 : 512;
++		usb.notes |= NOTE_CONNECT | (usb.full_speed ? NOTE_FULL_SPEED : 0);
++		if (usb_configure(0, TYPE_CONTROL, 64, true) || usb_configure(1, TYPE_CONTROL, 64, true)) {
++			return -4;
++		}
++		return usb_setup_phase();
++	}
++	if (event == EVT_OVERFLOW || event == EVT_ERRATIC) {
++		return -7;
++	}
++	return 0;
++}
++
++static int
++usb_event(uint32_t event)
++{
++	unsigned ep, type, status;
++	uint32_t residual, sts;
++
++	if (event & 1U) {
++		if (((event >> 1) & 127U) == 0) {
++			return usb_device_event((event >> 8) & 15U);
++		}
++		return 0;
++	}
++	ep = (event >> 1) & 31U;
++	type = (event >> 6) & 15U;
++	status = (event >> 12) & 15U;
++	if (ep >= EP_COUNT || ep == 2) {
++		return 0;
++	}
++	if (type == EP_COMPLETE) {
++		if (!usb.active[ep]) {
++			return 0;
++		}
++		usb_sync(usb_trb(ep), sizeof(struct usb_trb), false);
++		residual = usb_trb(ep)->size & TRB_SIZE_MASK;
++		sts = TRB_STS(usb_trb(ep)->size);
++		usb.active[ep] = 0;
++		if (status & EP_STATUS_BUSERR) {
++			return -8;
++		}
++		if (ep < 2 && sts == TRBSTS_SETUP_PENDING) {
++			return usb_setup_phase();
++		}
++		if (ep < 2) {
++			return usb_control_complete(ep, residual);
++		}
++		if (ep == EP_IN) {
++			if (sts != 0 || residual > usb.in_length) {
++				return -8;
++			}
++			__atomic_store_n(&usb_ring_tail, usb_ring_tail + usb.in_length - residual, __ATOMIC_RELEASE);
++			usb.sent += usb.in_length - residual;
++		}
++	} else if (type == EP_NOT_READY && ep < 2 && !usb.active[ep]) {
++		return usb_control_not_ready(ep, status);
++	}
++	return 0;
++}
++
++static int
++usb_poll(unsigned budget)
++{
++	uint32_t bytes, event;
++	uint8_t *at;
++	int result;
++	bool zero;
++
++	if (!usb.running || usb.failed) {
++		return -1;
++	}
++	bytes = dwc_rd(GEVNTCOUNT(0)) & EVNTCOUNT_MASK;
++	if (bytes > EVENT_BYTES) {
++		usb.failed = -7;
++		return -7;
++	}
++	while (bytes >= 4 && budget--) {
++		at = usb_dma + usb.event_offset;
++		usb_sync(at, 4, false);
++		event = (uint32_t)at[0] | ((uint32_t)at[1] << 8) | ((uint32_t)at[2] << 16) | ((uint32_t)at[3] << 24);
++		zero = event == 0 && !usb.wrapped;
++		usb.event_offset = (usb.event_offset + 4) % EVENT_BYTES;
++		if (usb.event_offset == 0) {
++			usb.wrapped = true;
++		}
++		usb.events++;
++		usb.last_event = event;
++		result = zero ? -9 : usb_event(event);
++		dwc_wr(GEVNTCOUNT(0), 4);
++		bytes -= 4;
++		if (result) {
++			usb.failed = result;
++			return result;
++		}
++	}
++	result = usb_pump();
++	if (result) {
++		usb.failed = result;
++	}
++	return result;
++}
++
++static int
++usb_halt(bool own)
++{
++	uint64_t deadline, interval;
++	uint32_t ep, count;
++
++	nanoseconds_to_absolutetime(100 * NSEC_PER_MSEC, &interval);
++	deadline = mach_absolute_time() + interval;
++	while (!(dwc_rd(DSTS) & DSTS_HALTED)) {
++		for (ep = 0; own && ep < usb.interrupters; ep++) {
++			count = dwc_rd(GEVNTCOUNT(ep)) & EVNTCOUNT_MASK;
++			if (count) {
++				dwc_wr(GEVNTCOUNT(ep), count);
++			}
++		}
++		if (mach_absolute_time() > deadline) {
++			return -3;
++		}
++		usb_delay_us(100);
++	}
++	return 0;
++}
++
++static void
++usb_events_off(void)
++{
++	uint32_t ep, count;
++
++	for (ep = 0; ep < usb.interrupters; ep++) {
++		dwc_wr(GEVNTSIZ(ep), EVNTSIZ_MASKED);
++		count = dwc_rd(GEVNTCOUNT(ep)) & EVNTCOUNT_MASK;
++		dwc_wr(GEVNTCOUNT(ep), count);
++		dwc_wr(GEVNTADRLO(ep), 0);
++		dwc_wr(GEVNTADRHI(ep), 0);
++	}
++}
++
++static const char *
++usb_quiesce(void)
++{
++	uint32_t ep, general;
++	bool own = usb.running;
++
++	if (own) {
++		(void)usb_end_data();
++		if (usb.control_state != CTRL_SETUP) {
++			(void)usb_end(0);
++			(void)usb_end(1);
++		}
++	}
++	usb.running = false;
++	usb.failed = 0;
++	usb.configured = 0;
++	usb.dtr = 0;
++	usb.full_speed = 0;
++	usb.packet = 512;
++	usb.event_offset = 0;
++	usb.wrapped = false;
++	usb.control_state = CTRL_SETUP;
++	for (ep = 0; ep < EP_COUNT; ep++) {
++		usb.active[ep] = 0;
++		usb.resource[ep] = 0;
++	}
++	dwc_wr(DEVTEN, 0);
++	dwc_wr(DCTL, dwc_rd(DCTL) & ~(DCTL_RUN | DCTL_LINK_REQ));
++	if (usb_halt(own)) {
++		usb.halt_dsts = dwc_rd(DSTS);
++		usb.notes |= NOTE_HALT_LATE;
++	} else {
++		usb_events_off();
++	}
++	general = usb_rd(usb.dwc3, QS_GENERAL_CFG);
++	usb_wr(usb.dwc3, QS_GENERAL_CFG, general | QS_PIPE_UTMI_DIS);
++	usb_delay_us(200);
++	usb_wr(usb.dwc3, QS_GENERAL_CFG, general | QS_PIPE_UTMI_DIS | QS_PIPE_UTMI_SEL | QS_PIPE3_PHYSTATUS_SW);
++	usb_delay_us(200);
++	usb_wr(usb.dwc3, QS_GENERAL_CFG, (general | QS_PIPE_UTMI_SEL | QS_PIPE3_PHYSTATUS_SW) & ~QS_PIPE_UTMI_DIS);
++	usb_wr(usb.dwc3, QS_HS_PHY_CTRL, usb_rd(usb.dwc3, QS_HS_PHY_CTRL) | QS_VBUS_VALID | QS_SESSVLD_SEL);
++	usb_wr(usb.dwc3, QS_SS_PHY_CTRL, usb_rd(usb.dwc3, QS_SS_PHY_CTRL) | QS_LANE0_PWR);
++	dwc_wr(GUSB2PHYCFG, dwc_rd(GUSB2PHYCFG) & ~PHY_SUSPEND);
++	dwc_wr(DCTL, (dwc_rd(DCTL) & ~(DCTL_RUN | DCTL_LINK_REQ)) | DCTL_RESET);
++	if (usb_wait(DCTL, DCTL_RESET, 0, 250000)) {
++		return "the controller soft reset did not finish";
++	}
++	usb_delay_us(50000);
++	dwc_wr(DEVTEN, 0);
++	dwc_wr(DALEPENA, 0);
++	usb_events_off();
++	usb_zero(usb_dma, DMA_BYTES);
++	usb_sync(usb_dma, DMA_BYTES, true);
++	return NULL;
++}
++
++static const char *
++usb_arm(void)
++{
++	dwc_wr(GCTL, (dwc_rd(GCTL) & ~(GCTL_PRTCAP_MASK | GCTL_HIBERNATION)) | GCTL_PRTCAP_DEVICE);
++	dwc_wr(GUSB2PHYCFG, dwc_rd(GUSB2PHYCFG) & ~PHY_SUSPEND);
++	dwc_wr(DCFG, dwc_rd(DCFG) & ~(DCFG_SPEED_MASK | DCFG_ADDR_MASK | DCFG_LPM_CAP));
++	dwc_wr(GEVNTADRLO(0), (uint32_t)usb.dma);
++	dwc_wr(GEVNTADRHI(0), (uint32_t)(usb.dma >> 32));
++	dwc_wr(GEVNTSIZ(0), EVENT_BYTES | EVNTSIZ_MASKED);
++	dwc_wr(GEVNTCOUNT(0), 0);
++	if (dwc_rd(GEVNTADRLO(0)) != (uint32_t)usb.dma || dwc_rd(GEVNTADRHI(0)) != (uint32_t)(usb.dma >> 32)) {
++		return "the event buffer address did not read back";
++	}
++	dwc_wr(DEVTEN, DEVTEN_USED);
++	if (usb_command(0, CMD_STARTCFG, 0, 0, 0) ||
++	    usb_configure(0, TYPE_CONTROL, 64, false) ||
++	    usb_configure(1, TYPE_CONTROL, 64, false)) {
++		dwc_wr(DEVTEN, 0);
++		return "an endpoint command failed";
++	}
++	dwc_wr(DALEPENA, 3);
++	if (usb_setup_phase()) {
++		dwc_wr(DEVTEN, 0);
++		return "the first setup transfer did not start";
++	}
++	return NULL;
++}
++
++static const char *
++usb_connect(void)
++{
++	dwc_wr(DCTL, (dwc_rd(DCTL) & ~DCTL_LINK_REQ) | DCTL_RUN);
++	if (usb_wait(DSTS, DSTS_HALTED, 0, 100000)) {
++		return "the controller did not start";
++	}
++	usb.running = true;
++	return NULL;
++}
++
++static const char *
++usb_controller_start(void)
++{
++	const char *refused = usb_quiesce();
++
++	if (refused == NULL) {
++		refused = usb_arm();
++	}
++	if (refused == NULL) {
++		refused = usb_connect();
++	}
++	return refused;
++}
++
++static bool
++usb_take(bool panic_path)
++{
++	uint32_t spins = 0;
++	uintptr_t self = (uintptr_t)current_thread();
++
++	if (panic_path && __atomic_load_n(&usb_busy, __ATOMIC_ACQUIRE) &&
++	    __atomic_load_n(&usb_busy_owner, __ATOMIC_RELAXED) == self) {
++		return false;
++	}
++	while (__atomic_exchange_n(&usb_busy, 1U, __ATOMIC_ACQUIRE)) {
++		if (!panic_path) {
++			return false;
++		}
++		if (++spins > 50000) {
++			break;
++		}
++		usb_delay_us(1);
++	}
++	__atomic_store_n(&usb_busy_owner, self, __ATOMIC_RELAXED);
++	return true;
++}
++
++static void
++usb_give(void)
++{
++	__atomic_store_n(&usb_busy_owner, (uintptr_t)0, __ATOMIC_RELAXED);
++	__atomic_store_n(&usb_busy, 0U, __ATOMIC_RELEASE);
++}
++
++void
++tb321fu_usb_console_write(const char *bytes, int count)
++{
++	uint64_t daif;
++	uint32_t head, tail, room, n, i, spins = 0;
++
++	if (bytes == NULL || count <= 0 || __atomic_load_n(&usb_ring_off, __ATOMIC_RELAXED)) {
++		return;
++	}
++	__asm__ volatile ("mrs %0, daif\n msr daifset, #3" : "=r" (daif) :: "memory");
++	while (__atomic_exchange_n(&usb_ring_lock, 1U, __ATOMIC_ACQUIRE)) {
++		if (++spins > 100000) {
++			__atomic_fetch_add(&usb_ring_dropped, (uint64_t)count, __ATOMIC_RELAXED);
++			__asm__ volatile ("msr daif, %0" :: "r" (daif) : "memory");
++			return;
++		}
++		__asm__ volatile ("yield" ::: "memory");
++	}
++	head = usb_ring_head;
++	tail = __atomic_load_n(&usb_ring_tail, __ATOMIC_ACQUIRE);
++	room = RING_BYTES - (head - tail);
++	n = (uint32_t)count < room ? (uint32_t)count : room;
++	for (i = 0; i < n; i++) {
++		usb_ring[(head + i) % RING_BYTES] = bytes[i];
++	}
++	__atomic_store_n(&usb_ring_head, head + n, __ATOMIC_RELEASE);
++	if ((uint32_t)count > n) {
++		__atomic_fetch_add(&usb_ring_dropped, (uint64_t)((uint32_t)count - n), __ATOMIC_RELAXED);
++	}
++	__atomic_store_n(&usb_ring_lock, 0U, __ATOMIC_RELEASE);
++	__asm__ volatile ("msr daif, %0" :: "r" (daif) : "memory");
++}
++
++static const char *
++usb_error(int code)
++{
++	switch (code) {
++	case -1:
++		return "the controller is stopped";
++	case -3:
++		return "a register wait timed out";
++	case -4:
++		return "an endpoint command failed";
++	case -5:
++		return "a transfer was still active";
++	case -6:
++		return "the link came up at a speed the console does not take";
++	case -7:
++		return "the event buffer overflowed or the link had an erratic error";
++	case -8:
++		return "a transfer ended with an error";
++	case -9:
++		return "an event word read zero, so event DMA did not land";
++	default:
++		return "unknown";
++	}
++}
++
++static void
++usb_notes(void)
++{
++	uint32_t notes = usb.notes;
++
++	usb.notes = 0;
++	if (notes & NOTE_RESET) {
++		printf("tb321fu usb: the host reset the bus\n");
++	}
++	if (notes & NOTE_CONNECT) {
++		printf("tb321fu usb: connected at %s speed\n", (notes & NOTE_FULL_SPEED) ? "full" : "high");
++	}
++	if (notes & NOTE_CONFIGURED) {
++		printf("tb321fu usb: configured by the host, the log follows once a reader opens the port\n");
++	}
++	if (notes & NOTE_DISCONNECT) {
++		printf("tb321fu usb: disconnected\n");
++	}
++	if (notes & NOTE_READER) {
++		printf("tb321fu usb: a reader opened the port, the log follows from %s\n",
++		    usb.readers == 1 ? "the kernel's first line" : "the first line not sent yet");
++	}
++	if (notes & NOTE_HALT_LATE) {
++		printf("tb321fu usb: the controller did not halt in 100 ms, dsts 0x%08x, soft reset anyway\n", usb.halt_dsts);
++	}
++}
++
++static void
++usb_status(uint64_t started)
++{
++	printf("tb321fu usb: %s%s at %llu s, %u events, %u setups, %llu bytes sent, %u pending, %llu dropped, "
++	    "dsts 0x%08x, event count 0x%x, smmu gfsr 0x%08x, bank fsr 0x%08x\n",
++	    usb.configured ? "configured" : "not configured", usb.dtr ? ", read" : "", (usb_ms() - started) / 1000,
++	    usb.events, usb.setups, usb.sent, __atomic_load_n(&usb_ring_head, __ATOMIC_ACQUIRE) - usb_ring_tail,
++	    __atomic_load_n(&usb_ring_dropped, __ATOMIC_RELAXED), dwc_rd(DSTS), dwc_rd(GEVNTCOUNT(0)),
++	    usb_rd(usb.smmu, SMMU_GFSR), usb.bank_fsr ? usb_rd(usb.smmu, usb.bank_fsr) & CB_FSR_FAULTS : 0U);
++}
++
++static void
++usb_cpus(void)
++{
++	char line[160];
++	int last = ml_get_max_cpu_number(), cpu, used;
++	uint32_t running = 0, step;
++	cpu_data_t *cdp;
++
++	used = snprintf(line, sizeof(line), "tb321fu cpus: %u in the device tree, running", ml_get_cpu_count());
++	for (cpu = 0; cpu <= last && used > 0 && (size_t)used < sizeof(line); cpu++) {
++		cdp = cpu_datap(cpu);
++		if (cdp != NULL && cdp->cpu_running) {
++			running++;
++			used += snprintf(line + used, sizeof(line) - (size_t)used, " 0x%x", cdp->cpu_phys_id);
++		}
++	}
++	printf("%s, %u in all\n", line, running);
++	for (cpu = 1; cpu < 8; cpu++) {
++		step = armcpu_smp_step[cpu];
++		if (step != 0 && step != 7) {
++			printf("tb321fu cpus: cpu %d mpidr 0x%x stopped at start step %u, fail %u, seen 0x%x, psci %d\n",
++			    cpu, armcpu_smp_mpidr[cpu], step, armcpu_smp_fail[cpu], armcpu_smp_seen_mpidr[cpu],
++			    armcpu_smp_psci_rc[cpu]);
++		}
++	}
++}
++
++static bool
++usb_service(void)
++{
++	const char *refused;
++	int result, failed;
++	uint32_t event;
++
++	if (!usb_take(false)) {
++		return true;
++	}
++	result = usb_poll(64);
++	failed = usb.failed;
++	event = usb.last_event;
++	if (result && usb.restarts < RESTARTS_MAX) {
++		usb.restarts++;
++		refused = usb_controller_start();
++		usb_give();
++		usb_notes();
++		printf("tb321fu usb: error %d (%s) after event 0x%08x, restart %u of %u: %s\n", failed, usb_error(failed),
++		    event, usb.restarts, RESTARTS_MAX, refused ? refused : "running");
++		return refused == NULL;
++	}
++	usb_give();
++	usb_notes();
++	if (result) {
++		printf("tb321fu usb: error %d (%s) after event 0x%08x, %u restarts used, the console stops\n", failed,
++		    usb_error(failed), event, usb.restarts);
++		return false;
++	}
++	return true;
++}
++
++static void __dead2
++usb_thread(__unused void *param, __unused wait_result_t wr)
++{
++	uint64_t started = usb_ms();
++	uint64_t next = started + 10000;
++	uint64_t now;
++	const char *refused;
++	bool serving = usb.armed;
++
++	thread_set_thread_name(current_thread(), "tb321fu_usb_console");
++	for (;;) {
++		if (serving && !usb.running && usb_take(false)) {
++			refused = usb_connect();
++			usb_give();
++			if (refused != NULL) {
++				printf("tb321fu usb: refused: %s\n", refused);
++				serving = false;
++			} else {
++				printf("tb321fu usb: running, waiting for the host\n");
++			}
++		}
++		if (serving && usb.running) {
++			serving = usb_service();
++		}
++		now = usb_ms();
++		if (now >= next) {
++			if (serving) {
++				usb_status(started);
++			}
++			usb_cpus();
++			next = now + ((now - started < 60000) ? 10000 : 60000);
++		}
++		if (serving) {
++			delay_for_interval(1, NSEC_PER_MSEC);
++		} else {
++			now = usb_ms();
++			delay_for_interval(next > now ? (uint32_t)(next - now) : 1, NSEC_PER_MSEC);
++		}
++	}
++}
++
++void
++tb321fu_usb_console_panic_drain(void)
++{
++	uint64_t now, until, idle = 0;
++
++	if (!usb.running || __atomic_exchange_n(&usb_draining, 1U, __ATOMIC_ACQUIRE)) {
++		return;
++	}
++	if (!usb_take(true)) {
++		__atomic_store_n(&usb_draining, 0U, __ATOMIC_RELEASE);
++		return;
++	}
++	now = usb_ms();
++	until = now + DRAIN_SECONDS * 1000;
++	while (now < until && usb_poll(64) == 0) {
++		if (usb.configured && !usb.active[EP_IN] &&
++		    __atomic_load_n(&usb_ring_head, __ATOMIC_ACQUIRE) == usb_ring_tail) {
++			if (idle == 0) {
++				idle = now;
++			} else if (now - idle >= 50) {
++				break;
++			}
++		} else {
++			idle = 0;
++		}
++		usb_delay_us(100);
++		now = usb_ms();
++	}
++	usb_give();
++	__atomic_store_n(&usb_draining, 0U, __ATOMIC_RELEASE);
++}
++
++static bool
++usb_dma_pages(void)
++{
++	uint64_t base = kvtophys((vm_offset_t)usb_dma);
++	uint32_t offset;
++
++	if (base == 0 || base != ml_static_vtop((vm_offset_t)usb_dma)) {
++		return false;
++	}
++	for (offset = 0; offset < DMA_BYTES; offset += 4096) {
++		if (kvtophys((vm_offset_t)(usb_dma + offset)) != base + offset ||
++		    kvtophys((vm_offset_t)(usb_dma + offset + 4095)) != base + offset + 4095) {
++			return false;
++		}
++	}
++	usb.dma = base;
++	return true;
++}
++
++static bool
++usb_branch_on(uint32_t cbcr, bool voted)
++{
++	if (!(cbcr & GCC_CLK_OFF)) {
++		return true;
++	}
++	return voted && (GCC_NOC_FSM(cbcr) == GCC_NOC_FSM_ON || (cbcr & GCC_HW_GATED) == GCC_HW_GATED);
++}
++
++static const char *
++usb_route(void)
++{
++	vm_offset_t s = usb.smmu;
++	uint32_t cr0 = usb_rd(s, SMMU_CR0), id0 = usb_rd(s, SMMU_IDR0), id1 = usb_rd(s, SMMU_IDR1);
++	uint32_t groups = id0 & 0xffU, banks = id1 & 0xffU, page, pages, bank, bank_cb, sctlr, cbar, cba2r;
++	uint32_t i, smr, s2cr, matches = 0, found = 0, spare, target, found_s2cr = 0;
++	bool used[SMMU_BANKS_MAX] = { false };
++
++	printf("tb321fu usb: smmu cr0 0x%08x idr0 0x%08x idr1 0x%08x idr2 0x%08x gfsr 0x%08x, %u groups, %u banks\n",
++	    cr0, id0, id1, usb_rd(s, SMMU_IDR2), usb_rd(s, SMMU_GFSR), groups, banks);
++	if (cr0 & CR0_CLIENTPD) {
++		printf("tb321fu usb: sid 0x%x: the smmu passes every stream, adopted\n", USB_SID);
++		return NULL;
++	}
++	if (!(id0 & IDR0_SMS) || groups == 0 || banks == 0) {
++		return "the smmu has no stream matching groups or no context banks";
++	}
++	if (cr0 & CR0_EXIDENABLE) {
++		return "the smmu keeps its stream valid bits in the s2cr words";
++	}
++	if (groups > SMMU_GROUPS_MAX) {
++		groups = SMMU_GROUPS_MAX;
++	}
++	if (banks > SMMU_BANKS_MAX) {
++		banks = SMMU_BANKS_MAX;
++	}
++	page = (id1 & (1U << 31)) ? 0x10000U : 0x1000U;
++	pages = 1U << (((id1 >> 28) & 7U) + 1);
++	if ((uint64_t)(pages + banks) * page > USB_SMMU_BYTES) {
++		return "the smmu context banks lie outside the mapped window";
++	}
++	spare = groups;
++	for (i = 0; i < groups; i++) {
++		smr = usb_rd(s, SMMU_SMR(i));
++		if (!(smr & SMR_VALID)) {
++			spare = i;
++			continue;
++		}
++		s2cr = usb_rd(s, SMMU_S2CR(i));
++		if (S2CR_TYPE(s2cr) == S2CR_TRANSLATE && S2CR_CBNDX(s2cr) < banks) {
++			used[S2CR_CBNDX(s2cr)] = true;
++		}
++		if ((((smr & 0x7fffU) ^ USB_SID) & ~((smr >> 16) & 0x7fffU) & 0x7fffU) == 0) {
++			matches++;
++			found = i;
++			found_s2cr = s2cr;
++		}
++	}
++	if (matches > 1) {
++		printf("tb321fu usb: sid 0x%x matches %u groups\n", USB_SID, matches);
++		return "more than one smmu group takes the usb stream";
++	}
++	if (matches == 1) {
++		smr = usb_rd(s, SMMU_SMR(found));
++		printf("tb321fu usb: sid 0x%x group %u smr 0x%08x s2cr 0x%08x\n", USB_SID, found, smr, found_s2cr);
++		if (S2CR_TYPE(found_s2cr) == S2CR_BYPASS) {
++			printf("tb321fu usb: sid 0x%x bypasses the smmu, adopted\n", USB_SID);
++			return NULL;
++		}
++		if (S2CR_TYPE(found_s2cr) == S2CR_TRANSLATE) {
++			bank = S2CR_CBNDX(found_s2cr);
++			if (bank >= banks) {
++				return "the usb stream names a context bank the smmu does not have";
++			}
++			bank_cb = (pages + bank) * page;
++			printf("tb321fu usb: sid 0x%x context bank %u, reading its sctlr, cbar and cba2r\n", USB_SID, bank);
++			sctlr = usb_rd(s, bank_cb);
++			cbar = usb_rd(s, page + 4U * bank);
++			cba2r = usb_rd(s, page + 0x800U + 4U * bank);
++			printf("tb321fu usb: sid 0x%x context bank %u sctlr 0x%08x cbar 0x%08x cba2r 0x%08x\n",
++			    USB_SID, bank, sctlr, cbar, cba2r);
++			if (!(sctlr & SCTLR_M) && CBAR_TYPE(cbar) == 1U && (cba2r & CBA2R_VA64)) {
++				usb.bank_fsr = bank_cb + CB_FSR;
++				printf("tb321fu usb: sid 0x%x has translation off, adopted\n", USB_SID);
++				return NULL;
++			}
++		}
++		if ((smr & 0x7fffU) != USB_SID || ((smr >> 16) & 0x7fffU) != 0) {
++			return "a masked smmu group translates or faults the usb stream";
++		}
++		target = found;
++	} else if (!(cr0 & CR0_USFCFG)) {
++		printf("tb321fu usb: sid 0x%x matches no group and unmatched streams bypass, adopted\n", USB_SID);
++		return NULL;
++	} else if (spare == groups) {
++		return "no free smmu group for the usb stream";
++	} else {
++		target = spare;
++	}
++	if (!(id0 & IDR0_S1TS)) {
++		return "the smmu has no stage 1 for a bypass context bank";
++	}
++	bank = banks - 1;
++	bank_cb = (pages + bank) * page;
++	printf("tb321fu usb: sid 0x%x group %u to context bank %u, reading its sctlr, cbar and cba2r\n", USB_SID, target,
++	    bank);
++	sctlr = usb_rd(s, bank_cb);
++	cbar = usb_rd(s, page + 4U * bank);
++	cba2r = usb_rd(s, page + 0x800U + 4U * bank);
++	printf("tb321fu usb: context bank %u sctlr 0x%08x cbar 0x%08x cba2r 0x%08x%s\n", bank, sctlr, cbar, cba2r,
++	    used[bank] ? ", in use" : "");
++	if ((sctlr & SCTLR_M) || CBAR_TYPE(cbar) != 1U || !(cba2r & CBA2R_VA64)) {
++		if (used[bank]) {
++			return "the last smmu context bank is in use";
++		}
++		if (sctlr & SCTLR_M) {
++			return "the last smmu context bank translates";
++		}
++		usb_wr(s, bank_cb, 0);
++		usb_wr(s, page + 0x800U + 4U * bank, CBA2R_VA64);
++		usb_wr(s, page + 4U * bank, CBAR_S1_S2_BYPASS);
++		if ((usb_rd(s, bank_cb) & SCTLR_M) || CBAR_TYPE(usb_rd(s, page + 4U * bank)) != 1U ||
++		    !(usb_rd(s, page + 0x800U + 4U * bank) & CBA2R_VA64)) {
++			usb_wr(s, page + 4U * bank, cbar);
++			usb_wr(s, page + 0x800U + 4U * bank, cba2r);
++			usb_wr(s, bank_cb, sctlr);
++			return "the bypass context bank did not read back, its old words are restored";
++		}
++	}
++	usb.bank_fsr = bank_cb + CB_FSR;
++	usb_wr(s, SMMU_S2CR(target), (S2CR_TRANSLATE << 16) | bank);
++	s2cr = usb_rd(s, SMMU_S2CR(target));
++	if (S2CR_TYPE(s2cr) != S2CR_TRANSLATE || S2CR_CBNDX(s2cr) != bank) {
++		printf("tb321fu usb: sid 0x%x group %u s2cr 0x%08x\n", USB_SID, target, s2cr);
++		if (matches == 1) {
++			usb_wr(s, SMMU_S2CR(target), found_s2cr);
++		}
++		return "the smmu group did not take the bypass bank, the old route is restored";
++	}
++	usb_wr(s, SMMU_SMR(target), SMR_VALID | USB_SID);
++	smr = usb_rd(s, SMMU_SMR(target));
++	printf("tb321fu usb: sid 0x%x group %u smr 0x%08x s2cr 0x%08x, through context bank %u\n", USB_SID, target,
++	    smr, s2cr, bank);
++	if (smr != (SMR_VALID | USB_SID)) {
++		if (matches == 1) {
++			usb_wr(s, SMMU_S2CR(target), found_s2cr);
++		} else {
++			usb_wr(s, SMMU_SMR(target), 0);
++		}
++		return "the smmu group did not read back, the old route is restored";
++	}
++	return NULL;
++}
++
++static const char *
++usb_open(void)
++{
++	uint32_t id, gctl, hw0, hw1, hw3, width, eps, ins;
++	uint32_t gdscr, cfg, master, slow, utmi, noc, aggre;
++	uint64_t ctr;
++	const char *refused;
++
++	__asm__ volatile ("mrs %0, ctr_el0" : "=r" (ctr));
++	usb.line = 4ULL << ((ctr >> 16) & 15U);
++	usb.line_coding[1] = 0xc2;
++	usb.line_coding[2] = 0x01;
++	usb.line_coding[6] = 8;
++	usb.gcc = ml_io_map(USB_GCC, 0x1000);
++	usb.tcsr = ml_io_map(USB_TCSR, 0x1000);
++	usb.tlmm = ml_io_map(USB_TLMM, 0x1000);
++	usb.smmu = ml_io_map(USB_SMMU, USB_SMMU_BYTES);
++	gdscr = usb_rd(usb.gcc, GCC_GDSCR);
++	cfg = usb_rd(usb.gcc, GCC_CFG_GDSCR);
++	master = usb_rd(usb.gcc, GCC_MASTER);
++	slow = usb_rd(usb.gcc, GCC_SLEEP);
++	utmi = usb_rd(usb.gcc, GCC_UTMI);
++	noc = usb_rd(usb.gcc, GCC_CFG_NOC);
++	aggre = usb_rd(usb.gcc, GCC_AGGRE);
++	printf("tb321fu usb: gcc gdsc 0x%08x cfg 0x%08x core 0x%08x sleep 0x%08x utmi 0x%08x noc 0x%08x axi 0x%08x\n",
++	    gdscr, cfg, master, slow, utmi, noc, aggre);
++	printf("tb321fu usb: clkref usb2 0x%08x usb3 0x%08x, gpio58 cfg 0x%08x io 0x%08x\n",
++	    usb_rd(usb.tcsr, TCSR_USB2_CLKREF), usb_rd(usb.tcsr, TCSR_USB3_CLKREF), usb_rd(usb.tlmm, 0),
++	    usb_rd(usb.tlmm, 4));
++	if (!(cfg & GCC_POWER_UP) || !usb_branch_on(master, false) || !usb_branch_on(noc, true) ||
++	    !usb_branch_on(aggre, true)) {
++		return "the controller's power or clocks are off, left as the firmware left it";
++	}
++	if (gdscr & GDSC_SW_COLLAPSE) {
++		return "the controller's power domain is set to collapse";
++	}
++	usb.dwc3 = ml_io_map(USB_DWC3, USB_DWC3_BYTES);
++	id = dwc_rd(GSNPSID);
++	gctl = dwc_rd(GCTL);
++	hw0 = dwc_rd(GHWPARAMS0);
++	hw1 = dwc_rd(GHWPARAMS1);
++	hw3 = dwc_rd(GHWPARAMS3);
++	printf("tb321fu usb: dwc3 id 0x%08x gctl 0x%08x dctl 0x%08x dsts 0x%08x dcfg 0x%08x u2phy 0x%08x pipe 0x%08x\n",
++	    id, gctl, dwc_rd(DCTL), dwc_rd(DSTS), dwc_rd(DCFG), dwc_rd(GUSB2PHYCFG), dwc_rd(GUSB3PIPECTL));
++	printf("tb321fu usb: dwc3 hw0 0x%08x hw1 0x%08x hw3 0x%08x, qscratch cfg 0x%08x hs 0x%08x ss 0x%08x\n",
++	    hw0, hw1, hw3, usb_rd(usb.dwc3, QS_GENERAL_CFG), usb_rd(usb.dwc3, QS_HS_PHY_CTRL),
++	    usb_rd(usb.dwc3, QS_SS_PHY_CTRL));
++	printf("tb321fu usb: dwc3 events 0x%08x%08x size 0x%08x count 0x%08x, tx fifos 0x%08x 0x%08x 0x%08x\n",
++	    dwc_rd(GEVNTADRHI(0)), dwc_rd(GEVNTADRLO(0)), dwc_rd(GEVNTSIZ(0)), dwc_rd(GEVNTCOUNT(0)),
++	    dwc_rd(GTXFIFOSIZ(0)), dwc_rd(GTXFIFOSIZ(1)), dwc_rd(GTXFIFOSIZ(2)));
++	if ((id >> 16) != 0x5533U && (id >> 16) != 0x3331U && (id >> 16) != 0x3332U) {
++		return "no dwc3 core id";
++	}
++	if ((gctl & GCTL_PRTCAP_MASK) != GCTL_PRTCAP_DEVICE) {
++		return "the core is not in device mode";
++	}
++	eps = (hw3 >> 12) & 63U;
++	ins = (hw3 >> 18) & 31U;
++	usb.interrupters = (hw1 >> 15) & 63U;
++	width = (hw0 >> 24) & 0xffU;
++	if (eps < EP_COUNT || ins < 3 || ins > eps || eps - ins < 3 || usb.interrupters == 0 ||
++	    usb.interrupters > 32) {
++		printf("tb321fu usb: %u endpoints, %u in, %u interrupters\n", eps, ins, usb.interrupters);
++		return "the core has too few endpoints or no usable interrupter";
++	}
++	if (usb.line < 16 || usb.line > 64 || !usb_dma_pages()) {
++		printf("tb321fu usb: dma 0x%llx static 0x%llx, cache line %llu\n",
++		    (unsigned long long)kvtophys((vm_offset_t)usb_dma),
++		    (unsigned long long)ml_static_vtop((vm_offset_t)usb_dma), usb.line);
++		return "the dma buffer is not contiguous, or the cache line is not 16 to 64 bytes";
++	}
++	if (width < 32 || (width < 64 && ((usb.dma + DMA_BYTES - 1) >> width) != 0)) {
++		printf("tb321fu usb: dma 0x%llx, the core takes %u address bits\n", usb.dma, width);
++		return "the dma buffer is past the core's address bits";
++	}
++	(void)usb_take(false);
++	refused = usb_quiesce();
++	usb_give();
++	if (refused == NULL) {
++		refused = usb_route();
++	}
++	if (refused == NULL) {
++		(void)usb_take(false);
++		refused = usb_arm();
++		usb_give();
++	}
++	usb.armed = refused == NULL;
++	return refused;
++}
++
++__startup_func
++static void
++tb321fu_usb_console_tunable(void)
++{
++	uint32_t enabled = 0;
++
++	if (!PE_parse_boot_argn("usb-console", &enabled, sizeof(enabled)) || enabled != 1) {
++		__atomic_store_n(&usb_ring_off, 1U, __ATOMIC_RELAXED);
++	}
++}
++STARTUP(TUNABLES, STARTUP_RANK_LAST, tb321fu_usb_console_tunable);
++
++__startup_func
++static void
++tb321fu_usb_console_start(void)
++{
++	uint32_t enabled = 0;
++	const char *refused;
++	thread_t thread;
++
++	if (!PE_parse_boot_argn("usb-console", &enabled, sizeof(enabled)) || enabled != 1) {
++		return;
++	}
++	refused = usb_open();
++	usb_notes();
++	if (refused != NULL) {
++		printf("tb321fu usb: refused: %s\n", refused);
++		if (usb.bank_fsr != 0) {
++			printf("tb321fu usb: context bank fsr 0x%08x\n",
++			    usb_rd(usb.smmu, usb.bank_fsr) & CB_FSR_FAULTS);
++		}
++	} else {
++		printf("tb321fu usb: armed, %04x:%04x serial %s, dma 0x%llx, the service thread connects it\n", USB_VID,
++		    USB_PID, usb_strings[2], usb.dma);
++	}
++	if (kernel_thread_start_priority(usb_thread, NULL, MAXPRI_KERNEL, &thread) != KERN_SUCCESS) {
++		printf("tb321fu usb: no service thread\n");
++		return;
++	}
++	thread_deallocate(thread);
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_SECOND, tb321fu_usb_console_start);
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index b8ed728..a4d6c7a 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -1,4 +1,5 @@
+ # Changed by UniXNU-tb321fu on 2026-12-07: osfmk/arm64/tb321fu_watchdog.c is listed.
++# Changed by UniXNU-tb321fu on 2026-12-08: osfmk/arm64/tb321fu_usb_console.c is listed.
+ OPTIONS/config_ecc_logging	optional config_ecc_logging
+ OPTIONS/fb			optional fb
+ 
+@@ -123,6 +124,7 @@ osfmk/arm64/static_if.c	standard
+ osfmk/arm64/corecrypto/sha256_compress_arm64.s	standard
+ osfmk/arm64/x86_64_compat.c	standard
+ osfmk/arm64/tb321fu_watchdog.c	standard
++osfmk/arm64/tb321fu_usb_console.c	standard
+ 
+ osfmk/arm/counter.c	standard
+ 
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index 7aae936..e33c322 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -26,6 +26,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-08: every console byte is copied to the USB console ring. */
+ 
+ #ifdef __x86_64__
+ #include <i386/mp.h>
+@@ -51,6 +52,7 @@
+ #if __arm64__
+ #include <machine/machine_routines.h>
+ #include <arm/cpu_data_internal.h>
++extern void tb321fu_usb_console_write(const char *bytes, int count);
+ #endif
+ 
+ #ifdef CONFIG_XNUPOST
+@@ -532,6 +534,9 @@ console_resume()
+ void
+ console_write(char *str, int size)
+ {
++#if __arm64__
++	tb321fu_usb_console_write(str, size);
++#endif
+ 	if (disableConsoleOutput) {
+ 		return;
+ 	}
+@@ -617,6 +622,9 @@ console_write(char *str, int size)
+ void
+ console_write_unbuffered(char c)
+ {
++#if __arm64__
++	tb321fu_usb_console_write(&c, 1);
++#endif
+ 	if (disableConsoleOutput) {
+ 		return;
+ 	}
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index c3b6ac2..41273f0 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-08: a panic drains the USB console before the system resets or stops. */
+ /*
+  * @OSF_COPYRIGHT@
+  */
+@@ -155,6 +156,9 @@ extern int vsnprintf(char *, size_t, const char *, va_list);
+ extern int IODTGetLoaderInfo( const char *key, void **infoAddr, int *infosize );
+ extern void IODTFreeLoaderInfo( const char *key, void *infoAddr, int infoSize );
+ extern unsigned int debug_boot_arg;
++#if defined(__arm64__)
++extern void tb321fu_usb_console_panic_drain(void);
++#endif
+ 
+ unsigned int    halt_in_debugger = 0;
+ unsigned int    current_debugger = 0;
+@@ -1532,6 +1536,9 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+ 		 * hooked up for embedded
+ 		 */
+ 		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
++#if defined(__arm64__)
++		tb321fu_usb_console_panic_drain();
++#endif
+ 
+ #if DEVELOPMENT || DEBUG
+ 		INJECT_NESTED_PANIC_IF_REQUESTED(PANIC_TEST_CASE_RECURPANIC_POSTLOG);
+@@ -1696,6 +1703,9 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+ 
+ #endif /* CONFIG_KDP_INTERACTIVE_DEBUGGING */
+ 
++#if defined(__arm64__)
++	tb321fu_usb_console_panic_drain();
++#endif
+ 	if (!panicDebugging) {
+ 		kdp_machine_reboot_type(kPEPanicRestartCPU, debugger_panic_options);
+ 	}
