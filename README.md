@@ -118,14 +118,18 @@ The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramd
 hands the packed file to the kernel, where a dense copy would take the volume's 237 GiB. `check-tb321fu-payload.py`
 refuses a DBRDISK1 seed without that record.
 
+The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
+iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
+
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the `data.dbr` of about
 20 MiB and the trust cache. The 136 MiB plain kernel does not fit the ABL budget.
 
-`scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives
-the kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the
-live `/memory` ranges with no live reserved region inside, the DarwinBoot window is `owned_memory_size` of
-`board.toml` (2 GiB) and fits in it, no writable UEFI region overlaps a live no-map region, and the cores, their cluster
-types, the boot core, the timebase and the PSCI method are the tablet's.
+`scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
+kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live
+`/memory` ranges with no live reserved region inside, the DarwinBoot window is `owned_memory_size` of `board.toml`
+(2 GiB) and fits in it, no writable UEFI region overlaps a live no-map region, `/chosen` carries
+`kernel-ctrr-to-be-enabled` as 0, and the cores, their cluster types, the boot core, the timebase and the PSCI method
+are the tablet's.
 
 ## Stages
 

@@ -87,3 +87,6 @@ chip_id = "0x6050"
 owned_memory_size = "0x80000000"
 unique_chip_id = "required"
 packed_data_ramdisk = true
+
+[adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0

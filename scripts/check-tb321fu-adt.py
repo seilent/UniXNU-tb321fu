@@ -86,6 +86,10 @@ def check(root, live, board, regions):
         failures.append(f'the ADT window {window:#x} is not board.toml owned_memory_size {wanted}')
     if not DEFAULT_WINDOW <= window <= min(WINDOW_MAX, dram_size) or window % WINDOW_STEP:
         failures.append(f'the DarwinBoot window {window:#x} is outside 256 MiB to 8 GiB in 2 MiB steps or the DRAM')
+    ctrr = chosen.get('kernel-ctrr-to-be-enabled')
+    if ctrr != struct.pack('<I', 0):
+        failures.append(f'/chosen kernel-ctrr-to-be-enabled is {ctrr.hex() if ctrr is not None else "missing"}, '
+                        'where this SoC without CTRR needs a u32 0')
     high = next((r for r in regions if r.name == 'RAM_High'), None)
     ranges = memory_ranges(live)
     runs = contiguous_runs(ranges)
@@ -141,6 +145,7 @@ def check(root, live, board, regions):
                    'live_runs_over_1gib': [[hex(b), hex(s)] for b, s in runs if s >= GIB],
                    'live_reserved_regions': len(reserved), 'live_no_map_regions': sum(1 for r in reserved if r.no_map),
                    'adt_dram_gib': round(dram_size / GIB, 2), 'window_gib': round(window / GIB, 2)},
+        'chosen': {'kernel_ctrr_to_be_enabled': ctrr.hex() if ctrr is not None else None},
         'cpus': {'adt': [{**cpu, 'reg': hex(cpu['reg'])} for cpu in adt],
                  'live': [{'reg': hex(cpu['reg']), 'capacity_dmips_mhz': cpu['capacity'], 'status': cpu['status']} for cpu in tablet],
                  'live_timer_hz': timer, 'adt_psci': method, 'live_psci': tablet_psci},
