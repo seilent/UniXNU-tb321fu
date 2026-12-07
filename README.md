@@ -93,8 +93,8 @@ The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `ker
 
 Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
-menu choice adds arguments at boot. Its arguments are `-v`, the dead man arguments `uefi-watchdog=1` and `autoreset=` (1
-to 2400 s) on every stage but `routine`, and the storage arguments of its stage, nothing else.
+menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
+`autoreset=` (1 to 2400 s) on every stage but `routine`, and the storage arguments of its stage, nothing else.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|

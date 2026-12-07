@@ -40,11 +40,13 @@ def argument_failures(arguments, stage):
         name, _, value = argument.partition('=')
         values.setdefault(name, []).append(value)
     wanted = expected(stage)
-    allowed = {'-v', *wanted} | (set() if stage == 'routine' else {'autoreset'})
+    allowed = {'-v', 'vc-text', *wanted} | (set() if stage == 'routine' else {'autoreset'})
     failures = [f'{name} given {len(found)} times' for name, found in values.items() if len(found) > 1]
     failures += [f'{name} is not an argument of stage {stage}' for name in values if name not in allowed]
     failures += [f'{name}={values.get(name, [None])[0]} where stage {stage} needs {want}'
                  for name, want in wanted.items() if values.get(name, [None])[0] != want]
+    if values.get('vc-text', ['1'])[0] != '1':
+        failures.append(f'vc-text={values["vc-text"][0]} where only vc-text=1 is known')
     autoreset = values.get('autoreset', [None])[0]
     if stage != 'routine' and (autoreset is None or not (autoreset.isascii() and autoreset.isdecimal()) or
                                not 0 < int(autoreset) <= AUTORESET_MAX):
