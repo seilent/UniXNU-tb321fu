@@ -1,7 +1,16 @@
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index 36e3594..ad7e1f1 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
-@@ -1606,11 +1606,13 @@
+@@ -26,6 +26,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-07: the exit trace call compiles out unless XNU_TB321FU_EXIT_TRACE is set. */
+ /* Copyright (c) 1995, 1997 Apple Computer, Inc. All Rights Reserved */
+ /*
+  * Copyright (c) 1982, 1986, 1989, 1991, 1993
+@@ -1606,11 +1607,13 @@ __attribute__((noreturn))
  void
  exit(proc_t p, struct exit_args *uap, int *retval)
  {

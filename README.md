@@ -168,11 +168,15 @@ ramdisk past the ABL budget of 87547904 bytes.
 GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their own license, with the texts in
 [LICENSES](LICENSES):
 
+- APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685, with its
+  BSD-2-Clause-Patent notice), `tb321fu-prelink-text-hint.patch`, `tb321fu-owner-root-open-gate.patch` and
+  `tb321fu-exit-trace-gate.patch`, and the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`: changes to
+  Apple's XNU, each with a dated notice line in every file it changes.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows` (UniXNU),
-  `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685), `scripts/tb321fu_symbols.py` (the
-  symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the kernel's own fileset entry), and
-  `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under its license.
+  `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
+  kernel's own fileset entry), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
+  under its license.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, from
   limingerf/UniXNU-tb710fu and bmk-keyeast/UniXNU-tb710fu@23235249, and
   `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from Mu-Silicium.

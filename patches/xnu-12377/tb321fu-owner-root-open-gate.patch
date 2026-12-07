@@ -1,7 +1,16 @@
 diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 79947ec..587c95b 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -5390,7 +5390,7 @@
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-07: the owner root open fallback compiles out unless XNU_TB321FU_OWNER_ROOT is set. */
+ /*
+  * Copyright (c) 1989, 1993
+  *	The Regents of the University of California.  All rights reserved.
+@@ -5390,7 +5391,7 @@ openat_dprotected_internal(vfs_context_t ctx, user_addr_t path, int flags, int m
  	return error;
  }
  
@@ -10,7 +19,7 @@ diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
  /*
   * An authenticated open (openat_authenticated_np, kernelmanagerd realizing a driver extension, among others) asks the file system to
   * prove the file comes from a sealed volume (FSIOC_AUTH_FS); APFS answers EAUTH for the owner-verified root, which has no Apple seal.
-@@ -5445,7 +5445,7 @@
+@@ -5445,7 +5446,7 @@ openat_dprotected_np(__unused proc_t p, struct openat_dprotected_np_args *uap, i
  
  	int error = openat_dprotected_internal(vfs_context_current(), uap->path, uap->flags, uap->mode,
  	    uap->class, uap->dpflags, uap->fd, uap->authfd, UIO_USERSPACE, retval);
