@@ -71,8 +71,10 @@ lba_bytes = 4096
 volume = "UNIXNU"
 loader = "firmware"
 title = "macOS"
+size_mib = 56
 kernel_args = ["-v", "uefi-watchdog=1", "autoreset=2400"]
 
 [payload.adt]
 chip_id = "0x6050"
 unique_chip_id = "required"
+packed_data_ramdisk = true
