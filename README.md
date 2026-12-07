@@ -101,32 +101,31 @@ cpus:` line, a refused console included.
 
 ## Payload
 
-From the UniXNU checkout, with the three artifacts:
+From the UniXNU checkout, with the three artifacts. The kernel arguments of `board.toml` carry `usb-console=1`, so a
+payload built from them fits stages 4, 4-smp and 4b only (Stages); a `--kernel-arg` replaces the board argument of the
+same name.
 
-```
-UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payload -D ../UniXNU-tb321fu \
-  --os macos-27.3-26C5035r --kernel kernel.lzma --trust-cache trustcache.bin --data-ramdisk data.dbr
-../UniXNU-tb321fu/scripts/check-tb321fu-payload.py out/tb321fu/macos-27.3-26C5035r/tb321fu_macos/payload/payload.img \
-  --stage 2 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id
-```
-
-At stage 3 the kernel carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before the
-MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain `kernel.macho`:
-UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel arguments, then the LZMA
-pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it. `unixnu build payload` then
-takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py --prepared` takes its report
-(`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what was sealed. At stage 3 it
-also refuses a kernel probed with anything but the bars alone (`--no-reset`):
+The kernel of stages 3 to 5c carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
+the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
+`kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel
+arguments, then the LZMA pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it.
+`unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
+--prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
+was sealed. Stages 3, 4, 4-smp, 4b, 5a and 5c need the report, and the check refuses a kernel probed with anything but
+the bars alone (`--no-reset`). From stage 6a `unixnu build payload` runs `llvm-nm` on the kernel file, which needs the
+plain kernel, so those stages take no report. Stage 4:
 
 ```
 ../UniXNU-tb321fu/scripts/prepare-tb321fu-kernel.py kernel.macho kernel-probe.lzma --unixnu . --uefi ../uefi-sheng \
-  --kernel-arg autoreset=120
+  --kernel-arg autoreset=180
 UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payload -D ../UniXNU-tb321fu \
   --os macos-27.3-26C5035r --kernel kernel-probe.lzma --trust-cache trustcache.bin --data-ramdisk data.dbr \
-  --kernel-arg autoreset=120
+  --kernel-arg autoreset=180
 ../UniXNU-tb321fu/scripts/check-tb321fu-payload.py out/tb321fu/macos-27.3-26C5035r/tb321fu_macos/payload/payload.img \
-  --stage 3 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id --prepared kernel-probe.lzma.json
+  --stage 4 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id --prepared kernel-probe.lzma.json
 ```
+
+Stage 4-smp takes `--kernel-arg smp=1` in both argument lists and `--stage 4-smp`.
 
 `unique-chip-id` is a random 64 bit value made once for this tablet and kept outside every checkout. The keychain key
 derives from it. It is in no repository and no CI run, and the payload and the boot image that carry it are not
@@ -155,8 +154,8 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
-only, and the storage arguments of its stage, nothing else. The numbers are decimals with no leading zero: XNU reads a
-leading 0 as octal.
+only, `usb-console=1` on stages 4, 4-smp and 4b, `smp=1` on stage 4-smp only, and the storage arguments of its stage,
+nothing else. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -164,6 +163,7 @@ leading 0 as octal.
 | `2` | the payload from RAM | none |
 | `3` | kernel entry | none |
 | `4` | USB console | none |
+| `4-smp` | USB console, all eight cores (`smp=1`) | none |
 | `4b` | slot a, from RAM | none |
 | `5a` | probe of the userdata bounds | `native-ufs-probe=10` |
 | `5c` | probe of the storage windows, after the root image write | `native-ufs-probe=11` |

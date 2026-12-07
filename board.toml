@@ -80,7 +80,7 @@ volume = "UNIXNU"
 loader = "firmware"
 title = "macOS"
 size_mib = 56
-kernel_args = ["-v", "vc-text=1", "uefi-watchdog=1", "autoreset=2400"]
+kernel_args = ["-v", "vc-text=1", "uefi-watchdog=1", "autoreset=2400", "usb-console=1"]
 
 [payload.adt]
 chip_id = "0x6050"

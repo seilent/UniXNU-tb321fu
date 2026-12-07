@@ -12,8 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
-STAGE3_PROBE = ['--no-reset']
-STAGES = ('2', '3', '4', '4b', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
+PREPARED_PROBE = ['--no-reset']
+PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a', '5c')
+STAGES = ('2', '3', '4', '4-smp', '4b', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
 AUTORESET_MAX = 2400
 PING_PERIOD = 10
 INPUTS = {'kernel': 'kernel.macho', 'trust_cache': 'kernel.macho.trustcache', 'data_ramdisk': 'scratch-data.img'}
@@ -24,6 +25,10 @@ RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []
 def expected(stage):
     at = STAGES.index(stage)
     wanted = {} if stage == 'routine' else {'uefi-watchdog': '1'}
+    if stage in ('4', '4-smp', '4b'):
+        wanted['usb-console'] = '1'
+    if stage == '4-smp':
+        wanted['smp'] = '1'
     if stage in ('5a', '5c'):
         wanted['native-ufs-probe'] = {'5a': '10', '5c': '11'}[stage]
     if at >= STAGES.index('6a'):
@@ -77,10 +82,12 @@ def main():
     parser.add_argument('--unique-chip-id-file', required=True, type=Path)
     for key in INPUTS:
         parser.add_argument(f'--{key.replace("_", "-")}', type=Path)
-    parser.add_argument('--prepared', type=Path, help='the report of prepare-tb321fu-kernel.py; stage 3 needs it')
+    parser.add_argument('--prepared', type=Path,
+                        help=f'the report of prepare-tb321fu-kernel.py; stages {", ".join(PREPARED_STAGES)} need it')
     args = parser.parse_args()
-    if args.stage == '3' and not args.prepared:
-        raise SystemExit('stage 3 takes the kernel of prepare-tb321fu-kernel.py: pass its report with --prepared')
+    if args.stage in PREPARED_STAGES and not args.prepared:
+        raise SystemExit(f'stage {args.stage} takes the kernel of prepare-tb321fu-kernel.py: '
+                         'pass its report with --prepared')
     prepared = json.loads(args.prepared.read_text()) if args.prepared else None
     try:
         seed = int(args.unique_chip_id_file.read_text().strip(), 16)
@@ -159,9 +166,9 @@ def main():
                  if getattr(args, key) and not state['equal']]
     if prepared and not prepared_kernel:
         failures.append(f'the carried kernel is not the prepared kernel {prepared["lzma_sha256"]}')
-    if args.stage == '3' and prepared.get('probe') != STAGE3_PROBE:
+    if args.stage in PREPARED_STAGES and prepared.get('probe') != PREPARED_PROBE:
         failures.append(f'the kernel was prepared with the probe options {prepared.get("probe")}, '
-                        f'where stage 3 takes {STAGE3_PROBE}')
+                        f'where stage {args.stage} takes {PREPARED_PROBE}')
     report = {'payload': str(args.payload), 'payload_sha256': sha256(args.payload), 'stage': args.stage,
               'entries': entries, 'inputs': inputs, 'result': 'FAIL' if failures else 'PASS', 'failures': failures}
     text = json.dumps(report, indent=2)
