@@ -3,13 +3,13 @@
 import argparse
 import hashlib
 import json
-import os
 import struct
-import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tb321fu_maps import adt_child, adt_node, payload_efi
 
 STAGES = ('2', '3', '4', '4b', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
 AUTORESET_MAX = 2400
@@ -54,30 +54,6 @@ def argument_failures(arguments, stage):
     return failures
 
 
-def adt_node(blob, at=0):
-    count, children = struct.unpack_from('<II', blob, at)
-    at += 8
-    properties = {}
-    for _ in range(count):
-        name, size = struct.unpack_from('<32sI', blob, at)
-        at += 36
-        size &= 0x7fffffff
-        properties[name.rstrip(b'\0').decode()] = blob[at:at + size]
-        at += size + (-size % 4)
-    nodes = []
-    for _ in range(children):
-        child, at = adt_node(blob, at)
-        nodes.append(child)
-    return (properties, nodes), at
-
-
-def adt_child(node, name):
-    found = [child for child in node[1] if child[0].get('name', b'').rstrip(b'\0') == name.encode()]
-    if len(found) != 1:
-        raise SystemExit(f'the ADT has {len(found)} {name} nodes')
-    return found[0]
-
-
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -97,12 +73,7 @@ def main():
     marks = {f'{seed:x}', f'{seed:016x}', str(seed)}
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-payload-', dir=args.payload.parent) as scratch:
-        copied = subprocess.run(['mcopy', '-i', str(args.payload), '-s', '::/EFI', scratch], capture_output=True, text=True,
-                                env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
-        if copied.returncode != 0:
-            raise SystemExit(f'mcopy of {args.payload} failed ({copied.returncode}): {copied.stderr.strip()}')
-        unixnu = Path(scratch) / 'EFI/UniXNU'
-        config = tomllib.loads((unixnu / 'unixnu.toml').read_text())
+        unixnu, config = payload_efi(args.payload, scratch)
         entries = []
         for index, entry in enumerate(config.get('entry', [])):
             if entry.get('type') != 'xnu':

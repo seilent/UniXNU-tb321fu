@@ -99,6 +99,12 @@ refuses a DBRDISK1 seed without that record.
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the `data.dbr` of about
 20 MiB and the trust cache. The 136 MiB plain kernel does not fit the ABL budget.
 
+`scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives
+the kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the
+live `/memory` ranges with no live reserved region inside, the DarwinBoot window is `owned_memory_size` of
+`board.toml` (2 GiB) and fits in it, no writable UEFI region overlaps a live no-map region, and the cores, their cluster
+types, the boot core, the timebase and the PSCI method are the tablet's.
+
 ## Stages
 
 Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
