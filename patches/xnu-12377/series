@@ -5,3 +5,4 @@ tb321fu-exit-trace-gate.patch
 tb321fu-uefi-watchdog.patch
 tb321fu-prelink-text-hint.patch
 tb321fu-usb-console.patch
+tb321fu-cpu-start-ttep.patch

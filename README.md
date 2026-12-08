@@ -82,6 +82,9 @@ minute and one a minute after it, and the deadline or the hang each print a `tb3
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
 
+`tb321fu-cpu-start-ttep.patch` cleans `cpu_ttep` to memory in `cpu_start` before each core starts: the core loads its
+kernel page table from it with the MMU off, and the boot core wrote it with the caches on.
+
 `tb321fu-usb-console.patch` puts the kernel console on the USB cable as a CDC ACM serial port when the boot arguments
 carry `usb-console=1`. Every byte `console_write` and `console_write_unbuffered` take goes into a 512 KiB ring, from the
 first line and with the screen muted too. The ring keeps the first 512 KiB not yet sent and counts the bytes past it as
@@ -210,10 +213,11 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 [LICENSES](LICENSES):
 
 - APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685, with its
-  BSD-2-Clause-Patent notice), `tb321fu-prelink-text-hint.patch`, `tb321fu-owner-root-open-gate.patch` and
-  `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
-  `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
-  `tb321fu-usb-console.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
+  BSD-2-Clause-Patent notice), `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
+  `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
+  `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
+  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`: changes to Apple's XNU, each with a dated notice line in
+  every file it changes.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
