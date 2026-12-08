@@ -1,0 +1,8 @@
+diff --git a/RootQueue.h b/RootQueue.h
+--- a/RootQueue.h
++++ b/RootQueue.h
+@@ -16,3 +16,4 @@ static bool hostStopQueue (const char **why)
+   // Confirm the firmware has no active transfer/task before changing its
+   // request list or the storage stream's SMMU routing.
++  hostWrite (0x24, 0);
+   if (!(read32 (gHost.hc, 0x34) & 1) || (read32 (gHost.hc, 0x30) & 0x0f) != 0x0f) {

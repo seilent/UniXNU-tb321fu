@@ -1,0 +1,9 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -1326,4 +1326,4 @@ extern "C" int native_ufs_store_write (uint64_t rel, uint32_t blocks, const void *src)
+     uint32_t chunk = blocks > kDataMax / 4096 ? static_cast<uint32_t> (kDataMax / 4096) : blocks;
+     // Forced unit access: the block is on the medium when the command completes, so the overlay needs no cache flush.
+-    if (hostWrite4k (0, gStoreRegionFirst + rel, chunk, src, true) != kIOReturnSuccess) return 0;
++    if (hostWrite4k (0, gStoreRegionFirst + rel - 1, chunk, src, true) != kIOReturnSuccess) return 0;
+     src = static_cast<const uint8_t *> (src) + chunk * 4096ULL;

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+import argparse
+import hashlib
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
+           '_native_ufs_store_open', '_native_source_root_policies_load')
+ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
+WINDOWS = ('OS', 'SystemOS', 'App')
+
+
+def tool(name):
+    found = shutil.which(name) or f'/opt/homebrew/opt/llvm/bin/{name}'
+    if not Path(found).is_file():
+        raise SystemExit(f'{name} not found')
+    return found
+
+
+def symbols(kernel):
+    table = {}
+    for line in subprocess.run([tool('llvm-nm'), '-m', '--defined-only', str(kernel)], check=True, text=True,
+                               stdout=subprocess.PIPE).stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[1].startswith('('):
+            table.setdefault(parts[-1], []).append((int(parts[0], 16), 'weak' in parts[2:-1]))
+    return table
+
+
+def segments(data, base=0):
+    if struct.unpack_from('<I', data, base)[0] != 0xfeedfacf:
+        raise SystemExit(f'no 64 bit Mach-O at {base:#x}')
+    at = base + 32
+    for _ in range(struct.unpack_from('<I', data, base + 16)[0]):
+        command, size = struct.unpack_from('<II', data, at)
+        if command == 0x19:
+            yield struct.unpack_from('<QQQQ', data, at + 24)
+        elif command == 0x80000035:
+            yield from segments(data, struct.unpack_from('<Q', data, at + 16)[0])
+        at += size
+
+
+def offset(data, address, length):
+    for start, size, fileoff, filesize in segments(data):
+        if start <= address and address + length <= start + filesize:
+            return fileoff + address - start
+    raise SystemExit(f'{address:#x}+{length} lies in no file backed segment')
+
+
+def policies(directory):
+    keys = {(directory / name / 'trusted-key.bin').read_bytes() for name in WINDOWS}
+    if len(keys) != 1:
+        raise SystemExit(f'{directory}: the windows carry {len(keys)} anchors, not one')
+    return keys.pop(), {name: (directory / name / 'manifest.header.bin').read_bytes() for name in WINDOWS}
+
+
+def failures(data, table, key, headers):
+    found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
+    found += [f'{name} is in the kernel' for name in ABSENT if name in table]
+    found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
+    builtin = table.get('_PE_builtin_boot_args', [])
+    if len(builtin) != 1 or not builtin[0][1]:
+        found.append(f'_PE_builtin_boot_args: {len(builtin)} definitions, not the one weak default of the profile')
+    elif data[offset(data, builtin[0][0], 1)]:
+        found.append('_PE_builtin_boot_args is not empty: the kernel carries built in arguments')
+    anchor = table.get('_verified_root_key', [])
+    if len(anchor) == 1:
+        at = offset(data, anchor[0][0], len(key))
+        linked = bytes(data[at:at + len(key)])
+        if linked != key:
+            found.append('the kernel links another _verified_root_key than trusted-key.bin')
+        found += [f'{name}: manifest.header.bin signs anchor {header[120:152].hex()[:16]}, the kernel links '
+                  f'{hashlib.sha256(linked).hexdigest()[:16]}' for name, header in headers.items()
+                  if header[120:152] != hashlib.sha256(linked).digest()]
+    elif '_verified_root_key' in table:
+        found.append(f'_verified_root_key: {len(anchor)} definitions')
+    return found
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='check-tb321fu-kernel.py')
+    parser.add_argument('kernel', type=Path)
+    parser.add_argument('--policies', type=Path, required=True)
+    args = parser.parse_args()
+    data = bytearray(args.kernel.read_bytes())
+    table = symbols(args.kernel)
+    key, headers = policies(args.policies)
+    found = failures(data, table, key, headers)
+    if found:
+        raise SystemExit(f'{args.kernel}:\n' + '\n'.join(found))
+    for name, flip in (('_verified_root_key', 1), ('_PE_builtin_boot_args', 0x20)):
+        at = offset(data, table[name][0][0], 1)
+        data[at] ^= flip
+        red = failures(data, table, key, headers)
+        data[at] ^= flip
+        if not red:
+            raise SystemExit(f'the check takes a kernel with a changed {name}')
+    print('symbols: ' + ', '.join(DEFINED) + ' defined; ' + ', '.join(ABSENT) + ' and _boot_reset_* absent')
+    print('_PE_builtin_boot_args: the one weak default, an empty string, so the kernel carries no built in arguments; '
+          'a changed first byte refused')
+    print(f'anchor: the kernel links trusted-key.bin, sha256 {hashlib.sha256(key).hexdigest()[:16]}, which all '
+          f'{len(headers)} headers sign; a changed byte refused')
+    print('PASS')
+
+
+if __name__ == '__main__':
+    main()

@@ -58,6 +58,7 @@ jobs:
           set -euo pipefail
           ./unixnu defconfig tb321fu_macos_defconfig -D ../device --os "$OS_PROFILE"
           ./unixnu fetch -D ../device --os "$OS_PROFILE"
+          ./unixnu fetch ShengUfsPort -D ../device --os "$OS_PROFILE"
       - name: trust cache
         working-directory: UniXNU
         run: |
@@ -92,6 +93,8 @@ jobs:
           work=$(./unixnu status --json -D ../device --os "$OS_PROFILE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["output"])')
           mkdir -p ../out/kernel
           cp "$work/kernel/kernel.macho" "$work/kernel/kernel.json" ../out/kernel/
+          python3 ../device/scripts/check-tb321fu-kernel.py ../out/kernel/kernel.macho \
+            --policies "../device/scripts/policies/${OS_PROFILE##*-}" | tee "$work/logs/check-tb321fu-kernel.log"
           python3 ../device/scripts/pack-tb321fu-kernel.py ../out/kernel/kernel.macho ../out/kernel/kernel.lzma \
             | tee ../out/kernel/kernel-lzma.json
           cd ../out/kernel
