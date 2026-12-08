@@ -189,14 +189,16 @@ def host_cases(staged, device, out):
                              stdout=subprocess.PIPE).stdout.strip()
     passed = [host([sys.executable, str(staged / 'tests/check_root_path_host.py'), '--output', str(out / 'root-path'),
                     '--openssl-prefix', openssl], out / 'root-path.log', env)]
-    cases = [(staged / f'tests/{name}.cpp', []) for name in SHENG_CASES]
-    cases += [(device / 'scripts/ufs-cases/TakeoverCheck.cpp', ['-I', str(staged)]),
-              (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')])]
-    for source, includes in cases:
+    cases = [(staged / f'tests/{name}.cpp', [], []) for name in SHENG_CASES]
+    cases += [(device / 'scripts/ufs-cases/TakeoverCheck.cpp', ['-I', str(staged)], []),
+              (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')], []),
+              (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
+               [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')])]
+    for source, includes, arguments in cases:
         binary = out / source.stem
         host(['xcrun', 'clang++', *HOST, *includes, str(source), '-o', str(binary)], out / f'{source.stem}.build.log',
              env)
-        passed.append(host([str(binary)], out / f'{source.stem}.log', env))
+        passed.append(host([str(binary), *arguments], out / f'{source.stem}.log', env))
     literal = re.search(r'constexpr uint32_t kProbeDmaBytes = (\d+);', (staged / 'NativeUfs.cpp').read_text())
     if not literal:
         raise SystemExit('NativeUfs.cpp: probe 7 names no kProbeDmaBytes')

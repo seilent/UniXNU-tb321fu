@@ -1,0 +1,16 @@
+SourceStorage: classes registered below IOStorageFamily, base size 144
+panic(cpu 0 caller 0xfffffff00c250cbc): NATIVE_UFS smmu plan
+scr0=002d0406 idr0=4c017e6b idr1=60000047 idr2=00005111 gfsr=00000000
+groups=107 banks=71 pages=128 dma=8cbbc5000 bytes=22000
+plan slot=105 bank=69 reuse=0 smr=00000000 s2cr=00000000 error=none
+3:80021c00/00000003 106:80000040/00000046 
+valid=2
+cb63 cbar=00000000 cba2r=00000000 sctlr=3e47651a
+cb64 cbar=00000000 cba2r=00000000 sctlr=1b55e318
+cb65 cbar=00000000 cba2r=00000000 sctlr=368da500
+cb66 cbar=00000000 cba2r=00000000 sctlr=0e7f610c
+cb67 cbar=00000000 cba2r=00000000 sctlr=12ba6502
+cb68 cbar=00000000 cba2r=00000000 sctlr=3dd5870a
+cb69 cbar=00000000 cba2r=00000000 sctlr=1ffec51e
+cb70 cbar=00010000 cba2r=00000001 sctlr=00000000
+ @NativeUfs.cpp:886
