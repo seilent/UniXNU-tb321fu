@@ -66,6 +66,9 @@ the machine that builds the boot images. `.github/age-recipients` holds their pu
 Actions > package builds on a macOS runner. Each of its three artifacts holds `.age` files and a `SHA256SUMS` of them:
 
 - `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`.
+  `scripts/check-tb321fu-kernel.py` reads the linked kernel's symbols: the source storage entry points are defined, the
+  RPMB, cached store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
+  string, and the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`.
   `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: the Data seed `data.dbr`, a packed image of the 237 GiB Data volume, about 20 MiB, with no account
   and no automatic login. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py` mounts the
@@ -91,8 +94,9 @@ report and those headers, and mounts each disk image read only to refuse an acco
 The run's `sign` input signs the three headers with a key the run makes and drops. After the build each disk image is
 copied out of the image one at a time, checked against its whole signed table by VerifiedRoot's C verifier, and
 removed. `root-policies` holds each header, its verification record and the public key, and the run refuses to upload
-any other file or a private key. These files go in `scripts/policies/26C5035r`. Signing again changes the headers and
-the key, never the image.
+any other file or a private key. The record leaves out the key's sha256: every check reads it from the key file and
+compares it with the one the header signs. These files go in `scripts/policies/26C5035r`. Signing again changes the
+headers and the key, never the image.
 
 ## Kernel
 
@@ -127,6 +131,37 @@ with no reader the watchdog bite can cut the second. Each step prints a `tb321fu
 thread prints its counters every 10 s for a minute, then every minute, and with them the running cores as a `tb321fu
 cpus:` line, a refused console included.
 
+`tb321fu-source-storage-start.patch` calls `native_source_storage_start` right after `vfsinit`. That function is in the
+source storage archive that `scripts/build-tb321fu-source-storage.py` builds into the kernel. It returns at once when
+none of `native-ufs-probe`, `native-ufs-root` and `native-source-storage` is set. It starts ShengUfs, the UFS driver of
+`feeds.toml`, for `native-ufs-probe` of 2, 7, 10 or 11 alone, or for `native-ufs-root=1` and `native-source-storage=1`
+together. Any other value or mix stops the boot with a panic that names it, and so does `sheng-wifi`, `sheng-dpu` or
+`sheng-dpu-scanout` beside them. Before the driver starts it loads IOStorageFamily, checks that the loaded
+`IOBlockStorageDevice` has the size of the one it compiled, and registers its classes below it, which prints a
+`SourceStorage: classes registered` line.
+
+The build exports ShengUfs at its pin and applies each patch of `patches/ufs/series` alone to it, then all of them. It
+refuses a patch that changes a line outside the ranges the recipe lists for that patch by name, and three fixture
+patches at every build: a change to `RootLayout.h` line 108, a line added inside `hostStopQueue`, and a change to the
+store write at `NativeUfs.cpp` line 1328.
+
+- `0001-tb321fu-mmio-single-access.patch`: every register read is one `ldr` and every write one `str` of a register,
+  at a register offset with no writeback. At stage 4 a load with writeback from an SMMU register faulted.
+- `0002-tb321fu-host-checks.patch`: before the driver reads the UFS host, it runs the power and clock test of probe 2
+  on the UFS_PHY power domain and the AXI and AHB clock branches and refuses to go on when one is off, then refuses a
+  host in MCQ mode (`MEM_CFG` bit 0), since the driver rings the single legacy doorbell. Its lines in `RootQueue.h` go
+  after line 2 and nowhere else. Probe 2 also prints `MEM_CFG`, the auto hibernate timer, both doorbells and the
+  capability bits 24 and 29.
+- `0003-tb321fu-probe-readout.patch`: probe 7 plans the UFS stream's SMMU route for a DMA buffer of the size the root
+  path takes, writes nothing, and prints the plan, every valid stream group and context banks 63 to 70. Probe 10
+  prints the group and bank its route took, and probe 11 every window and data object of the root image.
+
+The build then runs ShengUfs's host checks and its own (`scripts/ufs-cases`) with AddressSanitizer and
+UndefinedBehaviorSanitizer, disassembles the two register accessors, checks the archive's symbols, and exports and
+patches the pin again to compare every file with the stage it compiled `NativeUfs.cpp` from. The archive carries the
+public key of `scripts/policies/26C5035r`. Each header there must name its profile volume's UUID and image sha256 and
+cover the size its verification record checked.
+
 ## Payload
 
 From the UniXNU checkout, with the files of the three artifacts decrypted, each with
@@ -139,9 +174,9 @@ the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py
 arguments, then the LZMA pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it.
 `unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
 --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
-was sealed. Stages 3, 4, 4-smp, 4b, 5a and 5c need the report, and the check refuses a kernel probed with anything but
-the bars alone (`--no-reset`). From stage 6a `unixnu build payload` runs `llvm-nm` on the kernel file, which needs the
-plain kernel, so those stages take no report. Stage 4:
+was sealed. Stages 3, 4, 4-smp, 4b, 5a-hc, 5a-smmu, 5a and 5c need the report, and the check refuses a kernel probed
+with anything but the bars alone (`--no-reset`). From stage 6a `unixnu build payload` runs `llvm-nm` on the kernel file,
+which needs the plain kernel, so those stages take no report. Stage 4:
 
 ```
 ../UniXNU-tb321fu/scripts/prepare-tb321fu-kernel.py kernel.macho kernel-probe.lzma --unixnu . --uefi ../uefi-sheng \
@@ -182,8 +217,9 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
-only, `usb-console=1` on stages 4 to 6c, `smp=1` on stage 4-smp only, and the storage arguments of its stage, nothing
-else. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
+only, `usb-console=1` on stages 4 to 6c, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
+`native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist`, and the storage arguments of its stage,
+nothing else. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -193,6 +229,8 @@ else. The numbers are decimals with no leading zero: XNU reads a leading 0 as oc
 | `4` | USB console | none |
 | `4-smp` | USB console, all eight cores (`smp=1`) | none |
 | `4b` | slot a, from RAM | none |
+| `5a-hc` | read of the UFS host, its clocks and its power | `native-ufs-probe=2` |
+| `5a-smmu` | read of the SMMU and the plan of the UFS route | `native-ufs-probe=7` |
 | `5a` | probe of the userdata bounds | `native-ufs-probe=10` |
 | `5c` | probe of the storage windows, after the root image write | `native-ufs-probe=11` |
 | `6a` | root on userdata, no writes | `native-ufs-root=1 native-source-storage=1` |
@@ -248,13 +286,19 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   BSD-2-Clause-Patent notice), `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
   `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
   `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
-  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`: changes to Apple's XNU, each with a dated notice line in
-  every file it changes.
+  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, and `tb321fu-source-storage-start.patch`: changes to
+  Apple's XNU, each with a dated notice line in every file it changes. The `IOBlockStorageDevice.cpp` that
+  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
   kernel's own fileset entry), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
-  under its license.
+  under its license. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
+  `NativeUfs.cpp`, `RootQueue.h` and `RootLayout.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name
+  BSD-2-Clause-Patent, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
+  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, and
+  `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
+  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, from
   limingerf/UniXNU-tb710fu and bmk-keyeast/UniXNU-tb710fu@23235249, and
   `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from Mu-Silicium.
