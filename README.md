@@ -59,7 +59,11 @@ repository.
 
 ## CI
 
-Actions > package builds on a macOS runner, each artifact with a `SHA256SUMS`:
+Every artifact file that holds Apple's code or data is encrypted with `age` to two keys, one on the tablet and one on
+the machine that builds the boot images. `.github/age-recipients` holds their public keys. The workflows pin `age`
+1.4.0 and `ipsw` 3.1.758 by sha256. Nothing from the tablet goes into a run or its artifacts.
+
+Actions > package builds on a macOS runner. Each of its three artifacts holds `.age` files and a `SHA256SUMS` of them:
 
 - `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`.
   `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
@@ -69,14 +73,15 @@ Actions > package builds on a macOS runner, each artifact with a `SHA256SUMS`:
   `com.apple.SetupAssistant.managed.plist`.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle.
 
-The workflow pins `ipsw` 3.1.758 by sha256. Nothing from the tablet goes into the run or its artifacts.
+The build logs go up in the clear as `kernel-logs`.
 
 Actions > userdata builds the root image for `userdata` with `unixnu build userdata`. `userdata-root.img` holds the OS,
 SystemOS and App disk images of the IPSW, byte for byte, behind UniXNU's `SHNGROOT` manifest, and `userdata-root.json`
 lists their offsets, sizes and hashes. The Data volume is the Data seed's. `scripts/check-tb321fu-userdata.py` checks
 the manifest and every window against the image and its report, and mounts each window read only to refuse an account,
-a home, automatic login, `kcpassword` and the Setup Assistant markers. The report goes up as `userdata-report`. The
-image goes up with its report as `userdata-root` only when the run's `upload` input is set. Both are kept 3 days.
+a home, automatic login, `kcpassword` and the Setup Assistant markers. The report goes up in the clear as
+`userdata-report`. When the run's `upload` input is set, `userdata-root` holds `userdata-root.img.age` and
+`userdata-root.json`. Both are kept 3 days.
 
 ## Kernel
 
@@ -113,8 +118,9 @@ cpus:` line, a refused console included.
 
 ## Payload
 
-From the UniXNU checkout, with the three artifacts. The kernel arguments of `board.toml` carry `usb-console=1`, so a
-payload built from them fits stages 4 to 6c (Stages); a `--kernel-arg` replaces the board argument of the same name.
+From the UniXNU checkout, with the files of the three artifacts decrypted, each with
+`age -d -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built
+from them fits stages 4 to 6c (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
 The kernel of stages 3 to 5c carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
 the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
