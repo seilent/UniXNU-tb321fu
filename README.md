@@ -71,6 +71,13 @@ Actions > package builds on a macOS runner, each artifact with a `SHA256SUMS`:
 
 The workflow pins `ipsw` 3.1.758 by sha256. Nothing from the tablet goes into the run or its artifacts.
 
+Actions > userdata builds the root image for `userdata` with `unixnu build userdata`. `userdata-root.img` holds the OS,
+SystemOS and App disk images of the IPSW, byte for byte, behind UniXNU's `SHNGROOT` manifest, and `userdata-root.json`
+lists their offsets, sizes and hashes. The Data volume is the Data seed's. `scripts/check-tb321fu-userdata.py` checks
+the manifest and every window against the image and its report, and mounts each window read only to refuse an account,
+a home, automatic login, `kcpassword` and the Setup Assistant markers. The report goes up as `userdata-report`. The
+image goes up with its report as `userdata-root` only when the run's `upload` input is set. Both are kept 3 days.
+
 ## Kernel
 
 `patches/xnu-12377/series` runs after UniXNU's series and the SoC patches. `tb321fu-uefi-watchdog.patch` is the kernel
@@ -227,7 +234,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`: changes to Apple's XNU, each with a dated notice line in
   every file it changes.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
-  `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), both workflows in `.github/workflows` (UniXNU),
+  `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
   kernel's own fileset entry), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
   under its license.

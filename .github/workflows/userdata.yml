@@ -1,0 +1,119 @@
+# Copyright (c) 2026, UniXNU contributors. All rights reserved.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+name: userdata
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload userdata-root.img with its report for the writer on the tablet
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: userdata-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  OS_PROFILE: macos-27.3-26C5035r
+
+jobs:
+  userdata:
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: device
+          persist-credentials: false
+      - name: UniXNU
+        run: |
+          set -euo pipefail
+          commit=$(python3 -c 'import tomllib; print(tomllib.load(open("device/upstream.toml", "rb"))["unixnu"]["commit"])')
+          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
+          git -C UniXNU checkout "$commit"
+      - name: tools
+        env:
+          IPSW_VERSION: 3.1.758
+          IPSW_SHA256: f72b28f75208f72a2771c089a4110998a860ef5facf62835eaac545cae3e98d9
+        run: |
+          set -euo pipefail
+          archive=ipsw_${IPSW_VERSION}_macOS_arm64_extras.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/blacktop/ipsw/releases/download/v$IPSW_VERSION/$archive"
+          echo "$IPSW_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/ipsw"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ipsw"
+          echo "$RUNNER_TEMP/ipsw" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ipsw/ipsw" version
+          df -h "$GITHUB_WORKSPACE"
+      - name: age
+        env:
+          AGE_VERSION: 1.4.0
+          AGE_SHA256: 4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876
+        run: |
+          set -euo pipefail
+          archive=age-v${AGE_VERSION}-darwin-arm64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
+          echo "$AGE_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age/age" --version
+      - name: SoC sources
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./unixnu fetch sm8650 -D ../device --os "$OS_PROFILE"
+      - name: dry run
+        working-directory: UniXNU
+        run: ./unixnu build userdata -D ../device --os "$OS_PROFILE" --dry-run
+      - name: root image
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          ./unixnu build userdata -D ../device --os "$OS_PROFILE"
+          work=$(./unixnu status --json -D ../device --os "$OS_PROFILE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["output"])')
+          mkdir -p ../out/userdata
+          mv "$work/userdata/userdata-root.img" "$work/userdata/userdata-root.json" ../out/userdata/
+          df -h "$GITHUB_WORKSPACE"
+      - name: check
+        run: |
+          set -euo pipefail
+          py=$(command -v python3)
+          sudo "$py" device/scripts/check-tb321fu-userdata.py out/userdata/userdata-root.img out/userdata/userdata-root.json \
+            | tee out/userdata/userdata-check.json
+          cd out/userdata
+          shasum -a 256 userdata-root.json userdata-check.json > SHA256SUMS
+          cat SHA256SUMS userdata-root.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: userdata-report
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            out/userdata/userdata-root.json
+            out/userdata/userdata-check.json
+            out/userdata/SHA256SUMS
+      - name: encrypt
+        if: inputs.upload
+        run: |
+          set -euo pipefail
+          rm -rf "${GITHUB_WORKSPACE:?}/UniXNU/out/ipsw"
+          df -h "$GITHUB_WORKSPACE"
+          cd out/userdata
+          age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o userdata-root.img.age userdata-root.img
+          ls -l userdata-root.img userdata-root.img.age
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.upload
+        with:
+          name: userdata-root
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/userdata/userdata-root.img.age
+            out/userdata/userdata-root.json
