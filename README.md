@@ -70,9 +70,9 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   `scripts/check-tb321fu-kernel.py` reads the linked kernel's symbols: the source storage entry points are defined,
   `_native_owner_root_authenticated_opens` is defined, so the owner root open gate is compiled in, the RPMB, cached
   store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
-  string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, and `load_init_program`
-  calls the launchd job policy. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with
-  `kernel.macho` before it writes it.
+  string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program`
+  calls the launchd job policy, and `_pmap_user_va_bits` returns 47. `scripts/pack-tb321fu-kernel.py` expands the
+  stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: the Data seed `data.dbr`, a packed image of the 237 GiB Data volume, about 20 MiB, with no account
   and no automatic login. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py` mounts the
   seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
@@ -116,6 +116,12 @@ minute and one a minute after it, and the deadline or the hang each print a `tb3
 
 `tb321fu-cpu-start-ttep.patch` cleans `cpu_ttep` to memory in `cpu_start` before each core starts: the core loads its
 kernel page table from it with the MMU off, and the boot core wrote it with the caches on.
+
+`sheng-user-va-47bit.patch` gives user address spaces 47 bits. The 4 KiB kernel of UniXNU's BCM2837 target maps 38
+bits with TTBR0, and the macOS user address space reaches 0x7FFFFE000000 (`macos-user-address-space.patch`), so a user
+mapping above 256 GiB passed the VM and panicked at its first fault. User pmaps take a four-level 4 KiB layout with
+T0SZ 17. Each core sets that TCR once it runs at kernel addresses, with TTBR0 walks off until TTBR0 holds a user table,
+and TTBR1 keeps the kernel's 38 bits. The patch is the `T0SZ_USER` part of UniXNU-sheng's iPadOS bring-up patch.
 
 `tb321fu-usb-console.patch` puts the kernel console on the USB cable as a CDC ACM serial port when the boot arguments
 carry `usb-console=1`. Every byte `console_write` and `console_write_unbuffered` take goes into a 512 KiB ring, from the
@@ -333,8 +339,9 @@ ramdisk past the ABL budget of 87547904 bytes.
 GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their own license, with the texts in
 [LICENSES](LICENSES):
 
-- APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685, with its
-  BSD-2-Clause-Patent notice), `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
+- APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685) and
+  `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65), each with its BSD-2-Clause-Patent notice,
+  `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
   `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
   `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
   `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch` and

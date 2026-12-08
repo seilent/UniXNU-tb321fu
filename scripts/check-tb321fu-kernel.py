@@ -13,6 +13,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLER, CALLEE = '_load_init_program', '_sheng_boot_watchdog_policy'
+USER_VA, USER_VA_BITS = '_pmap_user_va_bits', 47
+MOVZ_W0, RETURNS = 0x52800000, (0xd65f03c0, 0xd65f0fff)
 
 
 def tool(name):
@@ -68,6 +70,20 @@ def call_sites(data, table, function, callee):
     return sites
 
 
+def user_va_bits(data, table):
+    rows = table.get(USER_VA, [])
+    if len(rows) != 1:
+        return None, None
+    at = offset(data, rows[0][0], 16)
+    for index in range(0, 16, 4):
+        word = struct.unpack_from('<I', data, at + index)[0]
+        if word & 0xffe0001f == MOVZ_W0:
+            return (word >> 5) & 0xffff, at + index
+        if word in RETURNS:
+            break
+    return None, None
+
+
 def policies(directory):
     keys = {(directory / name / 'trusted-key.bin').read_bytes() for name in WINDOWS}
     if len(keys) != 1:
@@ -100,6 +116,9 @@ def failures(data, table, key, headers):
         found.append(f'{CALLER} and {CALLEE} are not one definition each')
     elif not sites:
         found.append(f'{CALLER} makes no call to {CALLEE}')
+    bits, _ = user_va_bits(data, table)
+    if bits != USER_VA_BITS:
+        found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
     return found
 
 
@@ -121,6 +140,13 @@ def main():
         data[at] ^= flip
         if not red:
             raise SystemExit(f'the check takes a kernel with a changed {name}')
+    _, at = user_va_bits(data, table)
+    word = struct.unpack_from('<I', data, at)[0]
+    struct.pack_into('<I', data, at, MOVZ_W0 | 38 << 5)
+    red = failures(data, table, key, headers)
+    struct.pack_into('<I', data, at, word)
+    if not any(line.startswith(f'{USER_VA} returns 38') for line in red):
+        raise SystemExit(f'the check takes a kernel whose {USER_VA} returns 38')
     for at in call_sites(data, table, CALLER, CALLEE):
         struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] + 1)
     red = failures(data, table, key, headers)
@@ -132,6 +158,7 @@ def main():
     print(f'anchor: the kernel links trusted-key.bin, sha256 {hashlib.sha256(key).hexdigest()[:16]}, which all '
           f'{len(headers)} headers sign; a changed byte refused')
     print(f'{CALLER}: calls {CALLEE}; a call moved by one instruction refused')
+    print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of 38 refused')
     print('PASS')
 
 
