@@ -9,7 +9,7 @@ from pathlib import Path
 
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
            '_native_ufs_store_open', '_native_source_root_policies_load', '_native_ram_block_volume_seed',
-           '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy')
+           '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLER, CALLEE = '_load_init_program', '_sheng_boot_watchdog_policy'

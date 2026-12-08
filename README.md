@@ -151,6 +151,12 @@ together. Any other value or mix stops the boot with a panic that names it, and 
 public key it compiled and loads APFS. After the driver it starts NativeRamBlock on the Data seed and prints
 `SourceStorage: Data disk started`, and a root boot without a seed stops with a panic.
 
+With `sheng-log=1` the root also starts the log writer of `package/BootLog.c` in the window ShengUfs opens over the
+last 32 MiB of `userdata`. Every 2 s it writes a text slot, the kernel message buffer, then the version 2 `SHLOG001`
+header that MicroOS's `microos-unixnu-log` reads. A slot holds the uptime, the root window reads and, once the Data
+store is open, its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:` line
+when the GPT changed or after 3 write errors in a row.
+
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's
 `disabled.plist` and prints a `tb321fu watchdogd:` line. A failure is printed and the boot goes on. The kernel's own
@@ -345,4 +351,5 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code
   comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
   (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c`
-  of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy.
+  of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
+  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row.

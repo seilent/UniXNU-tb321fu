@@ -25,7 +25,7 @@ FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.
             ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'))
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
-           '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy')
+           '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy', '_boot_log_start')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 SHENG_CASES = ('SmmuTakeover', 'TransferPoll')
 HOST = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-g']
@@ -374,7 +374,8 @@ def main():
              '-DNATIVE_VERIFIED_POLICY_HANDOFF=1', '-include', str(macos)]
     sources = [base, staged / 'NativeUfs.cpp', ram, unpatched, device / 'package/SourceStorage.cpp',
                device / 'package/SourceRootPolicies.cpp', device / 'package/SourceRootBinding.cpp',
-               device / 'package/BootWatchdogPolicy.c', unixnu / 'kits/VerifiedRoot/src/verified_root.c',
+               device / 'package/BootWatchdogPolicy.c', device / 'package/BootLog.c',
+               unixnu / 'kits/VerifiedRoot/src/verified_root.c',
                unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c', anchor]
     objcopy, objdump, nm = tool('llvm-objcopy'), tool('llvm-objdump'), tool('llvm-nm')
     objects, inputs = [], {}

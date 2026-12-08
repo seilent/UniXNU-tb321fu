@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+#include <kern/startup.h>
+#include <kern/thread.h>
+#include <kern/clock.h>
+#include <mach/mach_time.h>
+#include <machine/machine_routines.h>
+#include <string.h>
+#include <pexpert/pexpert.h>
+#include <kern/misc_protos.h>
+#include <IOKit/IOLib.h>
+
+extern int native_ufs_log_open(uint64_t *, uint64_t *, const char **);
+extern int native_ufs_log_write(uint64_t, uint32_t, const void *);
+extern int native_ufs_log_sync(void);
+extern unsigned native_ufs_store_gpt_check(void);
+extern volatile uint32_t native_ufs_blocks_published;
+extern volatile uint64_t native_ufs_block_reads, native_ufs_block_failures;
+extern volatile uint32_t native_data_persist_state, native_data_persist_header, native_data_persist_gpt,
+  native_data_persist_gpt_after;
+extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, native_data_persist_writes,
+  native_data_persist_syncs, native_data_persist_errors, native_data_persist_first_lba, native_data_persist_present;
+
+struct boot_log_msgbuf {int msg_magic, msg_size, msg_bufx, msg_bufr; char *msg_bufc;};
+extern struct boot_log_msgbuf *msgbufp;
+
+enum {LogBlock = 4096, LogMsgFirst = 1, LogMsgBlocks = 32, LogSlotFirst = 33, LogSlotBlocks = 16, LogPeriodMs = 2000,
+      LogMaxErrors = 3};
+
+struct boot_log_header {
+  char magic[8];
+  uint32_t version, header_bytes;
+  uint64_t boot_id;
+  uint64_t first_lba;
+  uint32_t window_blocks, msg_first, msg_blocks, msg_bytes, slot_first, slot_blocks, slot_count, slots_written;
+  uint32_t uptime_s, rounds, write_errors, gpt_open, gpt_last, state;
+  char tag[32];
+};
+_Static_assert(sizeof(struct boot_log_header) == 120, "the version 2 SHLOG001 header");
+
+void boot_log_start(void);
+
+volatile uint32_t boot_log_state, boot_log_rounds, boot_log_errors;
+static int boot_log_started;
+static uint8_t *boot_log_buffer;
+
+static uint64_t log_ticks(void) {uint64_t v; __asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r"(v)); return v;}
+
+static size_t put(char *out, size_t at, size_t cap, const char *text, size_t max) {
+  size_t n = strnlen(text, max);
+  while (n && (text[n - 1] == ' ' || text[n - 1] == 0)) --n;
+  for (size_t i = 0; i < n && at + 2 < cap; ++i) {char c = text[i]; out[at++] = (c >= 32 && c < 127) ? c : '?';}
+  if (at + 1 < cap) out[at++] = '\n';
+  return at;
+}
+
+static uint32_t copy_msgbuf(uint8_t *out) {
+  memset(out, 0, LogMsgBlocks * LogBlock);
+  struct boot_log_msgbuf *m = msgbufp;
+  if (!m || !m->msg_bufc || m->msg_size <= 0) return 0;
+  int size = m->msg_size, x = m->msg_bufx;
+  if (x < 0 || x >= size) x = 0;
+  uint32_t n = 0;
+  int i = size > (int)(LogMsgBlocks * LogBlock) ? size - (int)(LogMsgBlocks * LogBlock) : 0;
+  for (; i < size && n < LogMsgBlocks * LogBlock; ++i) {
+    char c = m->msg_bufc[(x + i) % size];
+    if (c) out[n++] = (uint8_t)c;
+  }
+  return n;
+}
+
+static size_t compose(char *out, size_t cap, const struct boot_log_header *h, unsigned now) {
+  char row[400];
+  size_t at = 0;
+  snprintf(row, sizeof row, "#slot %u t=%us tag=%s", h->slots_written, now, h->tag);
+  at = put(out, at, cap, row, sizeof row);
+  snprintf(row, sizeof row, "[root] published=%u reads=%llu failures=%llu", native_ufs_blocks_published,
+           (unsigned long long)native_ufs_block_reads, (unsigned long long)native_ufs_block_failures);
+  at = put(out, at, cap, row, sizeof row);
+  if (native_data_persist_state) {
+    snprintf(row, sizeof row, "D st=%u hdr=%u gpt=%x/%x lba=%llx pres=%llu ld=%llu wr=%llu cm=%llu er=%llu pages=%llu",
+             native_data_persist_state, native_data_persist_header, native_data_persist_gpt,
+             native_data_persist_gpt_after,
+             (unsigned long long)native_data_persist_first_lba, (unsigned long long)native_data_persist_present,
+             (unsigned long long)native_data_persist_loaded, (unsigned long long)native_data_persist_writes,
+             (unsigned long long)native_data_persist_syncs, (unsigned long long)native_data_persist_errors,
+             (unsigned long long)native_data_persist_pages);
+    at = put(out, at, cap, "[data]", 8);
+    at = put(out, at, cap, row, sizeof row);
+  }
+  snprintf(row, sizeof row, "[log] rounds=%u errors=%u gpt=%x/%x", h->rounds, h->write_errors, h->gpt_open,
+           h->gpt_last);
+  return put(out, at, cap, row, sizeof row);
+}
+
+static void writer(void *arg, wait_result_t result) {
+  (void)arg; (void)result;
+  thread_set_thread_name(current_thread(), "boot_log");
+  uint64_t first = 0, blocks = 0;
+  const char *why = "";
+  boot_log_state = 1;
+  while (!native_ufs_log_open(&first, &blocks, &why)) {
+    if (strcmp(why, "no root layout")) {
+      boot_log_state = 3;
+      printf("tb321fu log: window refused: %s\n", why);
+      return;
+    }
+    IOSleep(1000);
+  }
+  static struct boot_log_header h;
+  memset(&h, 0, sizeof h);
+  memcpy(h.magic, "SHLOG001", 8);
+  h.version = 2; h.header_bytes = sizeof h;
+  h.boot_id = log_ticks(); h.first_lba = first; h.window_blocks = (uint32_t)blocks;
+  h.msg_first = LogMsgFirst; h.msg_blocks = LogMsgBlocks; h.slot_first = LogSlotFirst; h.slot_blocks = LogSlotBlocks;
+  h.slot_count = (uint32_t)((blocks - LogSlotFirst) / LogSlotBlocks);
+  h.gpt_open = h.gpt_last = native_ufs_store_gpt_check();
+  strlcpy(h.tag, "tb321fu", sizeof h.tag);
+  uint64_t f = 0; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); if (!f) f = 19200000;
+  const uint64_t start = log_ticks();
+  uint32_t errors = 0;
+  boot_log_state = 2;
+  printf("tb321fu log: window at LBA %llu, %llu blocks, boot %llx, gpt %x\n", (unsigned long long)first,
+         (unsigned long long)blocks, (unsigned long long)h.boot_id, h.gpt_open);
+  for (;;) {
+    const unsigned now = (unsigned)((log_ticks() - start) / f);
+    int ok = 1;
+    memset(boot_log_buffer, 0, LogSlotBlocks * LogBlock);
+    const size_t text = compose((char *)boot_log_buffer, LogSlotBlocks * LogBlock, &h, now);
+    uint32_t used = (uint32_t)(text / LogBlock + 1);
+    if (used > LogSlotBlocks) used = LogSlotBlocks;
+    ok &= native_ufs_log_write(LogSlotFirst + (uint64_t)(h.slots_written % h.slot_count) * LogSlotBlocks, used,
+                               boot_log_buffer);
+    h.msg_bytes = copy_msgbuf(boot_log_buffer);
+    ok &= native_ufs_log_write(LogMsgFirst, LogMsgBlocks, boot_log_buffer);
+    if (ok) ++h.slots_written;
+    else ++h.write_errors;
+    h.uptime_s = now; h.rounds = ++boot_log_rounds; h.state = boot_log_state;
+    if (!(h.rounds % 30)) h.gpt_last = native_ufs_store_gpt_check();
+    memset(boot_log_buffer, 0, LogBlock);
+    memcpy(boot_log_buffer, &h, sizeof h);
+    ok &= native_ufs_log_write(0, 1, boot_log_buffer);
+    ok &= native_ufs_log_sync();
+    if (!ok) boot_log_errors = ++errors;
+    else errors = 0;
+    if (errors >= LogMaxErrors) {
+      boot_log_state = 3;
+      printf("tb321fu log: stopped after %u write errors in a row, round %u\n", errors, h.rounds);
+      return;
+    }
+    if (h.gpt_last != h.gpt_open) {
+      boot_log_state = 4;
+      printf("tb321fu log: stopped, the GPT check reads %x, %x at the open\n", h.gpt_last, h.gpt_open);
+      return;
+    }
+    IOSleep(LogPeriodMs);
+  }
+}
+
+void boot_log_start(void) {
+  if (boot_log_started) return;
+  boot_log_started = 1;
+  uint32_t mode = 0;
+  if (!PE_parse_boot_argn("sheng-log", &mode, sizeof mode) || mode != 1) return;
+  boot_log_buffer = (uint8_t *)IOMallocAligned(LogMsgBlocks * LogBlock, LogBlock);
+  thread_t thread;
+  if (!boot_log_buffer) printf("tb321fu log: not started, no buffer\n");
+  else if (kernel_thread_start_priority(writer, 0, BASEPRI_KERNEL, &thread) != KERN_SUCCESS)
+    printf("tb321fu log: not started, no thread\n");
+  else thread_deallocate(thread);
+}
