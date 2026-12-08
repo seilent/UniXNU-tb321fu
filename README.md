@@ -5,7 +5,9 @@ macOS on the Lenovo Legion Y700 (2025, TB321FU) through UniXNU, beside MicroOS.
 The UEFI, its `fastboot boot` image and the macOS payload build here. On the tablet the a97c57c UEFI images draw the
 UniXNU menu and every watchdog bite lands in fastboot. The stage 2 image (boot image sha256 a5b03f08) boots the payload
 to DarwinBoot's hand-off to the kernel, and the stage 3 images (boot image sha256 d22b338c and 0a8ff0a6) run the kernel
-to its wait for the root device (2026-12-07).
+to its wait for the root device (2026-12-07). The stage 4 image (boot image sha256 038d5e92) puts the kernel console on
+the USB cable, the stage 4-smp image (1bb845b6) runs all eight cores to the deadline, and the stage 4b image (f6d9e8e7)
+reaches the same deadline with slot a active (2026-12-08).
 
 ## Build
 
@@ -180,6 +182,13 @@ At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APF
 (2026-12-07). It takes the watchdog over 492 ms after its first ping and pings it every 10 s. With `autoreset=120` the
 pings stop 120 s after the takeover, and the bite lands in fastboot 163 s after `fastboot boot`. With
 `uefi-watchdog-hang=60` they stop 60 s after the takeover, and the bite lands in fastboot 104 s after `fastboot boot`.
+
+At stage 4 the kernel console reaches the host over the USB cable from the kernel's first line, 186 lines up to the
+deadline line (2026-12-08). With `autoreset=180` the pings stop 180 s after the takeover, and the bite lands in fastboot
+222 s after `fastboot boot`. At stage 4-smp all eight cores run from the first `tb321fu cpus:` line at 10 s to the
+deadline, and the bite lands in fastboot 223 s after `fastboot boot`. At stage 4b the ABL applies its stock `dtbo_a`
+overlay to the image's device tree, the kernel reaches the same deadline with slot a active, and the bite lands in
+fastboot 224 s after `fastboot boot`.
 
 ## USB console
 
