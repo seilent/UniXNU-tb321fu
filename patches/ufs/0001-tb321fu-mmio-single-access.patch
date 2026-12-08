@@ -1,0 +1,25 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index af2f933..9f54e51 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -89,14 +89,16 @@ public:
+ 
+ OSDefineMetaClassAndStructors (NativeUfs, IOService)
+ 
+-static uint32_t read32 (uintptr_t base, unsigned offset)
++static __attribute__((noinline)) uint32_t read32 (uintptr_t base, uintptr_t offset)
+ {
+-  return *reinterpret_cast<volatile uint32_t *> (base + offset);
++  uint32_t value;
++  __asm__ volatile ("ldr %w0, [%1, %2]" : "=r" (value) : "r" (base), "r" (offset) : "memory");
++  return value;
+ }
+ 
+-static void write32 (uintptr_t base, unsigned offset, uint32_t value)
++static __attribute__((noinline)) void write32 (uintptr_t base, uintptr_t offset, uint32_t value)
+ {
+-  *reinterpret_cast<volatile uint32_t *> (base + offset) = value;
++  __asm__ volatile ("str %w2, [%0, %1]" :: "r" (base), "r" (offset), "r" (value) : "memory");
+ }
+ 
+ static bool contains (const char *data, size_t length, const char *needle)

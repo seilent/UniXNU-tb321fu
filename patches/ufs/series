@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+0001-tb321fu-mmio-single-access.patch
+0002-tb321fu-host-checks.patch
+0003-tb321fu-probe-readout.patch

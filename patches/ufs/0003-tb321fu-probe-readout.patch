@@ -1,0 +1,160 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index df88e32..22ee1bb 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -839,39 +839,51 @@ void NativeUfs::dumpFirmwareList (void)
+ // IDR0 0x20, sGFSR 0x48, SMR(n) 0x800+4n, S2CR(n) 0xc00+4n. Nothing is written.
+ void NativeUfs::inspectSmmu (void)
+ {
++  constexpr uint32_t kProbeDmaBytes = 139264;
+   OSSharedPtr<IOMemoryMap> map;
+-  uintptr_t smmu = mapPhys (0x15000000ULL, 0x1000, map);
++  uintptr_t smmu = mapPhys (0x15000000ULL, 0xd0000, map);
+   if (!smmu) {
+     panic ("NATIVE_UFS smmu: map failed");
+   }
+-  uint32_t scr0 = read32 (smmu, 0x00), idr0 = read32 (smmu, 0x20), idr1 = read32 (smmu, 0x24);
+-  uint32_t gfsr = read32 (smmu, 0x48);
+-  unsigned count = idr0 & 0xff;
+-  if (count > 128) {
+-    count = 128;
+-  }
+-  unsigned match = 0xffff, valid = 0, typeCount[4] = { 0, 0, 0, 0 };
+-  uint32_t matchSmr = 0, matchS2cr = 0;
+-  for (unsigned index = 0; index < count; index++) {
+-    uint32_t smr = read32 (smmu, 0x800 + 4 * index);
+-    uint32_t s2cr = read32 (smmu, 0xc00 + 4 * index);
+-    if (smr & 0x80000000U) {
+-      valid++;
+-      typeCount[(s2cr >> 16) & 3]++;
+-      uint32_t mask = (smr >> 16) & 0x7fff;
+-      if (match == 0xffff && (((smr ^ 0x60U) & 0x7fffU) & ~mask) == 0) {
+-        match = index;
+-        matchSmr = smr;
+-        matchS2cr = s2cr;
+-      }
++  IOBufferMemoryDescriptor *dma = IOBufferMemoryDescriptor::inTaskWithOptions (
++    kernel_task, static_cast<IOOptionBits> (kIODirectionInOut) | static_cast<IOOptionBits> (kIOMemoryPhysicallyContiguous) |
++    static_cast<IOOptionBits> (kIOMemoryMapperNone),
++    kProbeDmaBytes, 4096);
++  IOByteCount contiguous = 0;
++  uint64_t phys = dma ? dma->getPhysicalSegment (0, &contiguous, kIOMemoryMapperNone) : 0;
++  if (!phys || (phys & 4095) || contiguous < kProbeDmaBytes) {
++    panic ("NATIVE_UFS smmu: dma buffer phys=%llx contiguous=%llx", phys, static_cast<uint64_t> (contiguous));
++  }
++  auto smmuRead = [smmu] (unsigned offset) { return read32 (smmu, offset); };
++  UfsSmmuPlan plan = planUfsSmmu (0x60, phys, kProbeDmaBytes, smmuRead);
++  uint32_t idr0 = smmuRead (0x20), idr1 = smmuRead (0x24);
++  unsigned groups = (idr0 & 255) > 128 ? 128 : (idr0 & 255), banks = idr1 & 255;
++  unsigned pages = 1U << (((idr1 >> 28) & 7) + 1);
++  static char text[4096];
++  int used = snprintf (text, sizeof (text),
++                       "NATIVE_UFS smmu plan\n"
++                       "scr0=%08x idr0=%08x idr1=%08x idr2=%08x gfsr=%08x\n"
++                       "groups=%u banks=%u pages=%u dma=%llx bytes=%x\n"
++                       "plan slot=%u bank=%u reuse=%u smr=%08x s2cr=%08x error=%s\n",
++                       smmuRead (0x00), idr0, idr1, smmuRead (0x28), smmuRead (0x48), groups, banks, pages, phys, kProbeDmaBytes,
++                       plan.slot, plan.bank, plan.reuse ? 1U : 0U, plan.smr, plan.s2cr, plan.error ? plan.error : "none");
++  unsigned valid = 0;
++  for (unsigned index = 0; index < groups && used < int (sizeof (text)) - 400; index++) {
++    uint32_t smr = smmuRead (0x800 + 4 * index);
++    if (!(smr & 0x80000000U)) {
++      continue;
+     }
++    valid++;
++    used += snprintf (text + used, sizeof (text) - used, "%u:%08x/%08x%s", index, smr, smmuRead (0xc00 + 4 * index),
++                      valid % 4 ? " " : "\n");
+   }
+-  panic ("NATIVE_UFS smmu\n"
+-         "scr0=%08x idr0=%08x idr1=%08x gfsr=%08x\n"
+-         "nsmr=%u valid=%u types t0=%u t1=%u t2=%u\n"
+-         "sid0x60 match=%x smr=%08x s2cr=%08x",
+-         scr0, idr0, idr1, gfsr, count, valid, typeCount[0], typeCount[1], typeCount[2],
+-         match, matchSmr, matchS2cr);
++  used += snprintf (text + used, sizeof (text) - used, "\nvalid=%u\n", valid);
++  for (unsigned bank = 63; bank <= 70 && bank < banks && (pages + banks) * 4096 <= 0xd0000 && used < int (sizeof (text)) - 64;
++       bank++) {
++    used += snprintf (text + used, sizeof (text) - used, "cb%u cbar=%08x cba2r=%08x sctlr=%08x\n", bank,
++                      smmuRead (0x1000 + 4 * bank), smmuRead (0x1800 + 4 * bank), smmuRead ((pages + bank) * 4096));
++  }
++  panic ("%s", text);
+ }
+ 
+ // Read-only context-bank survey (native-ufs-probe=8): CBAR/CBA2R in gr1 and SCTLR/TTBR0 in the
+@@ -2185,7 +2197,6 @@ bool NativeUfs::start (IOService *provider)
+     adoptAndRead (probe);
+   }
+   if (probe == 10) {
+-    // Read-only check before anything is flashed: LUN 0 GPT -> "userdata" -> its first block.
+     const char *why = "";
+     if (!hostBringUp (&why)) {
+       panic ("NATIVE_UFS root check: bring-up failed: %s", why);
+@@ -2197,13 +2208,13 @@ bool NativeUfs::start (IOService *provider)
+     panic ("NATIVE_UFS root check\n"
+            "userdata first=%llx last=%llx\n"
+            "block0 magic %08x %08x ext4magic=%04x ext4blocks=%u\n"
+-           "manifest status=%u windows=%u",
++           "manifest status=%u windows=%u objects=%u\n"
++           "smmu group=%u bank=%u",
+            layout->userdataFirst, layout->userdataLast, layout->magic0, layout->magic1,
+-           layout->ext4Magic, layout->ext4Blocks, layout->manifestStatus, layout->windows);
++           layout->ext4Magic, layout->ext4Blocks, layout->manifestStatus, layout->windows, layout->objects,
++           gRootDiagnostic.smmuSlot, gRootDiagnostic.s2cr & 255);
+   }
+   if (probe == 11) {
+-    // After the root image is flashed: manifest, then each window's own GPT (sector 1 of the
+-    // attached dmg disk image carries "EFI PART"). Read-only.
+     const char *why = "";
+     if (!hostBringUp (&why)) {
+       panic ("NATIVE_UFS root windows: bring-up failed: %s", why);
+@@ -2212,27 +2223,32 @@ bool NativeUfs::start (IOService *provider)
+     if (!layout || !findRootLayout (layout, &why)) {
+       panic ("NATIVE_UFS root windows: %s", why);
+     }
+-    uint32_t sig[4][2] = {};
+-    uint32_t seen[4] = {};
++    static char text[4096];
++    int used = snprintf (text, sizeof (text),
++                         "NATIVE_UFS root windows\n"
++                         "userdata first=%llx last=%llx manifest status=%u windows=%u objects=%u\n",
++                         layout->userdataFirst, layout->userdataLast, layout->manifestStatus, layout->windows,
++                         layout->objects);
+     for (uint32_t index = 0; index < layout->windows && index < 4; index++) {
+-      uint64_t absolute = layout->userdataFirst * 4096ULL + layout->window[index].offset;
+-      if (hostRead4k (0, absolute / 4096, 1, gScratch) == kIOReturnSuccess) {
+-        seen[index] = 1;
+-        sig[index][0] = le32 (gScratch + 512);
+-        sig[index][1] = le32 (gScratch + 516);
++      const RootWindow &window = layout->window[index];
++      uint32_t sig0 = 0, sig1 = 0, seen = 0;
++      if (hostRead4k (0, (layout->userdataFirst * 4096ULL + window.offset) / 4096, 1, gScratch) == kIOReturnSuccess) {
++        seen = 1;
++        sig0 = le32 (gScratch + 512);
++        sig1 = le32 (gScratch + 516);
+       }
++      used += snprintf (text + used, sizeof (text) - used,
++                        "w%u %s off=%llx size=%llx gpt=%08x %08x read=%u sha %08x %08x %08x %08x\n",
++                        index, window.name, window.offset, window.size, sig0, sig1, seen, be32w (window.sha256),
++                        be32w (window.sha256 + 4), be32w (window.sha256 + 8), be32w (window.sha256 + 12));
+     }
+-    panic ("NATIVE_UFS root windows\n"
+-           "userdata first=%llx last=%llx manifest status=%u windows=%u\n"
+-           "w0 %s off=%llx size=%llx gpt=%08x %08x read=%u\n"
+-           "w1 %s off=%llx size=%llx gpt=%08x %08x read=%u\n"
+-           "w0 sha %08x %08x %08x %08x\n"
+-           "w1 sha %08x %08x %08x %08x",
+-           layout->userdataFirst, layout->userdataLast, layout->manifestStatus, layout->windows,
+-           layout->window[0].name, layout->window[0].offset, layout->window[0].size, sig[0][0], sig[0][1], seen[0],
+-           layout->window[1].name, layout->window[1].offset, layout->window[1].size, sig[1][0], sig[1][1], seen[1],
+-           be32w (layout->window[0].sha256), be32w (layout->window[0].sha256 + 4), be32w (layout->window[0].sha256 + 8), be32w (layout->window[0].sha256 + 12),
+-           be32w (layout->window[1].sha256), be32w (layout->window[1].sha256 + 4), be32w (layout->window[1].sha256 + 8), be32w (layout->window[1].sha256 + 12));
++    for (uint32_t index = 0; index < layout->objects && index < 4; index++) {
++      const RootWindow &object = layout->object[index];
++      used += snprintf (text + used, sizeof (text) - used, "o%u %s off=%llx size=%llx sha %08x %08x %08x %08x\n",
++                        index, object.name, object.offset, object.size, be32w (object.sha256),
++                        be32w (object.sha256 + 4), be32w (object.sha256 + 8), be32w (object.sha256 + 12));
++    }
++    panic ("%s", text);
+   }
+   if (probe == 14) {
+     // Immediate memory snapshot at root-device start, before the userspace that triggers jetsam.
