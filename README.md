@@ -157,8 +157,9 @@ store write at `NativeUfs.cpp` line 1328.
   prints the group and bank its route took, and probe 11 every window and data object of the root image.
 
 The build then runs ShengUfs's host checks and its own (`scripts/ufs-cases`) with AddressSanitizer and
-UndefinedBehaviorSanitizer, disassembles the two register accessors, checks the archive's symbols, and exports and
-patches the pin again to compare every file with the stage it compiled `NativeUfs.cpp` from. The archive carries the
+UndefinedBehaviorSanitizer, plans the UFS stream's SMMU route from the stage 5a-smmu readout in
+`scripts/ufs-cases/smmu-5a-smmu.txt`, disassembles the two register accessors, checks the archive's symbols, and exports
+and patches the pin again to compare every file with the stage it compiled `NativeUfs.cpp` from. The archive carries the
 public key of `scripts/policies/26C5035r`. Each header there must name its profile volume's UUID and image sha256 and
 cover the size its verification record checked.
 
