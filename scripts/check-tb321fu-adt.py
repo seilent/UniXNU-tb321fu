@@ -54,11 +54,23 @@ def live_cpus(text):
     return sorted(cpus, key=lambda cpu: cpu['reg'])
 
 
+def depth(line):
+    return len(line) - len(line.lstrip('\t'))
+
+
 def live_timer(text):
-    match = re.search(r'compatible = "arm,armv8-timer";\n\t+clock-frequency = <([^>]*)>;', text)
-    if not match:
+    lines, found = text.split('\n'), []
+    for at, line in enumerate(lines):
+        if line.strip() != 'compatible = "arm,armv8-timer";':
+            continue
+        level = depth(line)
+        start = next((n for n in range(at - 1, -1, -1) if depth(lines[n]) < level), -1)
+        end = next((n for n in range(at + 1, len(lines)) if depth(lines[n]) < level), len(lines))
+        found += [match.group(1) for match in (re.fullmatch(r'\t{%d}clock-frequency = <([^>]*)>;' % level, entry)
+                                               for entry in lines[start + 1:end]) if match]
+    if len(found) != 1:
         raise SystemExit('the live device tree has no arm,armv8-timer clock-frequency')
-    return cells(match.group(1))[0]
+    return cells(found[0])[0]
 
 
 def live_psci(text):
