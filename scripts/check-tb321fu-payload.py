@@ -13,8 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
-PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a', '5c')
-STAGES = ('2', '3', '4', '4-smp', '4b', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
+PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c')
+STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
+PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
+ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
 PING_PERIOD = 10
 INPUTS = {'kernel': 'kernel.macho', 'trust_cache': 'kernel.macho.trustcache', 'data_ramdisk': 'scratch-data.img'}
@@ -29,8 +31,8 @@ def expected(stage):
         wanted['usb-console'] = '1'
     if stage == '4-smp':
         wanted['smp'] = '1'
-    if stage in ('5a', '5c'):
-        wanted['native-ufs-probe'] = {'5a': '10', '5c': '11'}[stage]
+    if stage in PROBES:
+        wanted['native-ufs-probe'] = PROBES[stage]
     if at >= STAGES.index('6a'):
         wanted.update({'native-ufs-root': '1', 'native-source-storage': '1'})
     if at >= STAGES.index('6b'):
@@ -54,6 +56,8 @@ def argument_failures(arguments, stage):
     failures += [f'{name} is not an argument of stage {stage}' for name in values if name not in allowed]
     failures += [f'{name}={values.get(name, [None])[0]} where stage {stage} needs {want}'
                  for name, want in wanted.items() if values.get(name, [None])[0] != want]
+    failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
+                 for name in ONE_CORE if name in values and 'smp' in values]
     if values.get('vc-text', ['1'])[0] != '1':
         failures.append(f'vc-text={values["vc-text"][0]} where only vc-text=1 is known')
     autoreset = values.get('autoreset', [None])[0]
