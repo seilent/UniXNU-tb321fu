@@ -1,0 +1,82 @@
+diff --git a/NativeRamBlock.cpp b/NativeRamBlock.cpp
+index 7b4dfa3..f1bf902 100644
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -20,6 +20,7 @@
+ #include "SparseDisk.h"
+ #include "PersistOverlay.h"
+ #include "DirectDisk.h"
++#include "PersistStop.h"
+ 
+ extern "C" {
+ extern unsigned long gPhysBase, gPhysSize;
+@@ -91,6 +92,7 @@ class NativeRamBlock : public IOBlockStorageDevice {
+   struct PageRange { uint64_t first, last; bool used; } ranges[kRanges] = {};
+   uint32_t inflight = 0;   // direct requests running without the gate (gate held to change it)
+   bool storeAttached = false;
++  unsigned storeMode = 0;
+   // Direct mode (the store is open read-write): changed pages live in the store window only, never in RAM; reads of them go to the
+   // window. A failed store write stops all further writes (a page the system was told is written must be on the medium).
+   bool direct = false, directFailed = false;
+@@ -200,7 +202,10 @@ class NativeRamBlock : public IOBlockStorageDevice {
+     }
+   };
+   IOReturn directReadWrite(IOMemoryDescriptor *buffer, uint64_t offset, uint64_t bytes, uint64_t *actual, uint64_t *waited);
+-  void persistFailed() { overlay.active = false; native_data_persist_state = 5; __atomic_fetch_add(&native_data_persist_errors, 1, __ATOMIC_RELAXED); }
++  void persistFailed() {
++    overlay.active = false; native_data_persist_state = 5; __atomic_fetch_add(&native_data_persist_errors, 1, __ATOMIC_RELAXED);
++    if (const char *stop = persist::storeStop(storeMode, 5)) panic("NativeRamBlock: persistent store state 5, %s", stop);
++  }
+ public:
+   // Called once, before the Data volume is mounted (native_ram_block_volume_seed): open the store window, put the pages that
+   // earlier boots changed back into the sparse disk, and from then on write changed pages through. The seed identity
+@@ -215,6 +220,8 @@ public:
+     if (storeAttached) { IOLockUnlock(gate); return; }
+     storeAttached = true;
+     unsigned mode = &native_ufs_store_mode ? native_ufs_store_mode() : 0;
++    storeMode = mode;
++    const char *refusal = "";
+     if (mode && (sparse.pages || isBig) && &native_ufs_store_open && &native_ufs_store_read && &native_ufs_store_write &&
+         &native_ufs_store_sync && &native_ufs_store_gpt_check) {
+       uint64_t pages = (isBig ? big.bytes : sparse.bytes) / 4096, first = 0;
+@@ -223,6 +230,7 @@ public:
+       native_data_persist_gpt = native_ufs_store_gpt_check();
+       if (!native_ufs_store_open(persist::windowBlocks(pages), &first, &why)) {
+         native_data_persist_state = 4;
++        refusal = why;
+         IOLog("NativeRamBlock: persistent store refused: %s\n", why);
+       } else {
+         native_data_persist_first_lba = first;
+@@ -290,6 +298,9 @@ public:
+         native_data_persist_gpt_after = native_ufs_store_gpt_check();
+       }
+     }
++    if (const char *stop = persist::storeStop(mode, native_data_persist_state))
++      panic("NativeRamBlock: persistent store state %u, %s (refusal \"%s\", header %d)", native_data_persist_state, stop,
++            refusal, static_cast<int>(overlay.header));
+     IOLockUnlock(gate);
+   }
+ 
+diff --git a/PersistStop.h b/PersistStop.h
+new file mode 100644
+index 0000000..6b754f6
+--- /dev/null
++++ b/PersistStop.h
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++#include <stdint.h>
++
++namespace persist {
++inline const char *storeStop(unsigned mode, uint32_t state)
++{
++  if (mode != 2) return nullptr;
++  switch (state) {
++  case 0: return "the store was not opened";
++  case 4: return "the store was refused or did not open";
++  case 5: return "a store write or read failed";
++  case 7: return "the store holds no Data of this seed and no reset was asked";
++  default: return nullptr;
++  }
++}
++}

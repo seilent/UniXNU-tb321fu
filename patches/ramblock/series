@@ -1,2 +1,3 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 0001-tb321fu-store-write-through.patch
+0002-tb321fu-store-stops-the-boot.patch

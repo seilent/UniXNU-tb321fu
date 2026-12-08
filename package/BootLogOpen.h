@@ -1,6 +1,7 @@
 // Copyright (c) 2026, UniXNU contributors. All rights reserved.
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <stdint.h>
 
 enum {LogWindowBlocks = 8192};
 

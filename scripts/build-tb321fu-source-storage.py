@@ -192,7 +192,7 @@ def host(command, log, env):
     return result.stdout
 
 
-def host_cases(staged, device, out):
+def host_cases(staged, device, out, ram):
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PATH='/usr/bin:' + os.environ.get('PATH', ''))
     openssl = subprocess.run(['brew', '--prefix', 'openssl@3'], check=True, text=True,
@@ -203,6 +203,7 @@ def host_cases(staged, device, out):
     cases += [(device / 'scripts/ufs-cases/TakeoverCheck.cpp', ['-I', str(staged)], []),
               (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
+              (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
                [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')])]
     for source, includes, arguments in cases:
@@ -332,7 +333,15 @@ def main():
 
     passed(f'allowlist: each of {len(patches)} patches inside its own ranges, the series inside them all, the '
            'RootLayout.h:108, RootQueue.h hostStopQueue and NativeUfs.cpp:1328 store write fixtures refused')
-    for line in host_cases(staged, device, out / 'host'):
+    ram_patches = series(device / 'patches/ramblock')
+    ram = ram_block(unixnu, ram_patches, out / 'RamBlock')
+    unpatched = ram_block(unixnu, [], out / 'RamBlockPin')
+    stops = (ram.read_text().count('persist::storeStop('), unpatched.read_text().count('persist::storeStop('))
+    if stops != (2, 0):
+        raise SystemExit(f'NativeRamBlock.cpp: {stops[0]} store stops with patches/ramblock, {stops[1]} without, '
+                         'not 2 and 0')
+    passed('ramblock: patches/ramblock stops the boot at the store open and on a store error, 2 places, none without')
+    for line in host_cases(staged, device, out / 'host', ram.parent):
         passed(line)
     header_report = headers.prepare((tree / 'refer/IOStorageFamily').resolve(), storage_commit, out / 'headers')
     expected = {}
@@ -366,9 +375,6 @@ def main():
     cpp = json.loads((obj / 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
     c = json.loads((obj / 'osfmk/DEVELOPMENT/startup.o.json').read_text().strip().rstrip(','))
     bsd = json.loads((obj / 'bsd/DEVELOPMENT/kern_exec.o.json').read_text().strip().rstrip(','))
-    ram_patches = series(device / 'patches/ramblock')
-    ram = ram_block(unixnu, ram_patches, out / 'RamBlock')
-    unpatched = ram_block(unixnu, [], out / 'RamBlockPin')
     includes = ['-I', str(out / 'headers/include'), '-I', str(unixnu / 'kits/VerifiedRoot/include'),
                 '-I', str(unixnu / 'drivers/VirtioMmioBlock'), '-I', str(tree / '.cache/xnu-work/osfmk')]
     flags = ['-DNATIVE_UFS_SOURCE_API=1', '-DNATIVE_VERIFIED_BLOCK=1', '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1',

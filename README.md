@@ -183,10 +183,15 @@ store write at `NativeUfs.cpp` line 1328.
   path takes, writes nothing, and prints the plan, every valid stream group and context banks 63 to 70. Probe 10
   prints the group and bank its route took, and probe 11 every window and data object of the root image.
 
-The archive also holds UniXNU's NativeRamBlock with `patches/ramblock/0001-tb321fu-store-write-through.patch`.
-ShengUfs at its pin has no cached store write, so the patch takes out that import and the write back path, and the
-Data store always writes through. The build also compiles the file without the patch, and the symbol check refuses
-it.
+The archive also holds UniXNU's NativeRamBlock with the two patches of `patches/ramblock`:
+
+- `0001-tb321fu-store-write-through.patch`: ShengUfs at its pin has no cached store write, so the patch takes out that
+  import and the write back path, and the Data store always writes through. The build also compiles the file without
+  the patches, and the symbol check refuses it.
+- `0002-tb321fu-store-stops-the-boot.patch`: with `sheng-data-persist=2` the boot stops with a `NativeRamBlock:
+  persistent store state <n>` panic when the store was not opened (0), was refused or did not open (4), holds no Data
+  of this seed and no reset was asked (7), or failed a write or read (5). Without it NativeRamBlock runs Data from the
+  seed alone in those cases. `scripts/ufs-cases/PersistStop.cpp` checks the rule at every build.
 
 The build then runs ShengUfs's host checks and its own (`scripts/ufs-cases`) with AddressSanitizer and
 UndefinedBehaviorSanitizer, plans the UFS stream's SMMU route from the stage 5a-smmu readout in
@@ -340,7 +345,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   kernel's own fileset entry), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
   under its license. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
   `NativeUfs.cpp`, `RootQueue.h` and `RootLayout.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name
-  BSD-2-Clause-Patent, the patch in `patches/ramblock`, a change to `drivers/RamBlock/NativeRamBlock.cpp` of
+  BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of
   UniXNU@0c1bac3d, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
   `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, and
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
