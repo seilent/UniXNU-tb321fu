@@ -7,19 +7,23 @@ import re
 import struct
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
-PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c')
+PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
 PING_PERIOD = 10
-INPUTS = {'kernel': 'kernel.macho', 'trust_cache': 'kernel.macho.trustcache', 'data_ramdisk': 'scratch-data.img'}
+INPUTS = {'kernel': 'kernel.macho', 'trust_cache': 'kernel.macho.trustcache', 'data_ramdisk': 'scratch-data.img',
+          'root_policies': 'kernel.macho.vroot'}
+DEVICE = Path(__file__).resolve().parents[1]
+WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 
@@ -34,11 +38,12 @@ def expected(stage):
     if stage in PROBES:
         wanted['native-ufs-probe'] = PROBES[stage]
     if at >= STAGES.index('6a'):
-        wanted.update({'native-ufs-root': '1', 'native-source-storage': '1'})
+        wanted.update({'native-ufs-root': '1', 'native-source-storage': '1', 'disable-watchdogd': '1',
+                       'sched_preemption_disable_debug_mode': '0', 'interrupt-masked-debug-mode': '0'})
     if at >= STAGES.index('6b'):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
-        wanted.update({'sheng-data-persist': '2', 'data-persist': '2'})
+        wanted['sheng-data-persist'] = '2'
     if stage == '6c-first':
         wanted['data-reset'] = '1'
     return wanted
@@ -71,6 +76,32 @@ def argument_failures(arguments, stage):
     return failures
 
 
+def policy_failures(bundle, report):
+    build = tomllib.loads((DEVICE / 'board.toml').read_text())['board']['os_profile'].rsplit('-', 1)[1]
+    committed = [(DEVICE / 'scripts/policies' / build / name / 'manifest.header.bin').read_bytes() for name in WINDOWS]
+    keys = {hashlib.sha256((DEVICE / 'scripts/policies' / build / name / 'trusted-key.bin').read_bytes()).digest()
+            for name in WINDOWS}
+    failures = []
+    if hashlib.sha256(bundle).hexdigest() != report.get('policy_bundle_sha256'):
+        failures.append('the carried root policies are not the bundle of the source storage report')
+    if len(bundle) < 32 or bundle[:8] != b'VROOTB01':
+        return failures + ['the carried root policies are no VROOTB01 bundle']
+    version, count, total = struct.unpack_from('<QQQ', bundle, 8)
+    if version != 1 or count != len(WINDOWS) or total != len(bundle) or len(bundle) < 32 + 16 * count:
+        return failures + [f'the root policy bundle holds version {version}, {count} headers, {total} bytes']
+    anchor = bytes.fromhex(report.get('trusted_key_sha256', ''))
+    if len(keys) != 1 or anchor not in keys:
+        failures.append('the report\'s trusted_key_sha256 is not the committed anchor')
+    for index, name in enumerate(WINDOWS):
+        at, size = struct.unpack_from('<QQ', bundle, 32 + 16 * index)
+        header = bundle[at:at + size]
+        if header != committed[index]:
+            failures.append(f'{name}: the bundle header is not the committed manifest.header.bin')
+        if header[120:152] != anchor:
+            failures.append(f'{name}: the header signs anchor {header[120:152].hex()[:16]}, not the report\'s')
+    return failures
+
+
 def decimal(value):
     return int(value) if value is not None and re.fullmatch(r'[1-9][0-9]{0,8}', value) else None
 
@@ -86,6 +117,8 @@ def main():
     parser.add_argument('--unique-chip-id-file', required=True, type=Path)
     for key in INPUTS:
         parser.add_argument(f'--{key.replace("_", "-")}', type=Path)
+    parser.add_argument('--storage-report', type=Path,
+                        help='the report.json of build-tb321fu-source-storage.py; stages 6a and later need it')
     parser.add_argument('--prepared', type=Path,
                         help=f'the report of prepare-tb321fu-kernel.py; stages {", ".join(PREPARED_STAGES)} need it')
     args = parser.parse_args()
@@ -93,6 +126,9 @@ def main():
         raise SystemExit(f'stage {args.stage} takes the kernel of prepare-tb321fu-kernel.py: '
                          'pass its report with --prepared')
     prepared = json.loads(args.prepared.read_text()) if args.prepared else None
+    root = STAGES.index(args.stage) >= STAGES.index('6a')
+    if root and not (args.storage_report and args.root_policies):
+        raise SystemExit(f'stage {args.stage} carries the root policies: pass --root-policies and --storage-report')
     try:
         seed = int(args.unique_chip_id_file.read_text().strip(), 16)
     except ValueError:
@@ -123,7 +159,7 @@ def main():
                 else:
                     failures.append(f'initrd {entry["initrd"]} is not in the payload')
                     initrd = 'missing'
-            records, chip, read = None, None, False
+            records, chip, read, vmm = None, None, False, None
             if not entry.get('path'):
                 failures.append('the xnu entry has no path')
             elif not (unixnu / f'{entry["path"]}.adt').is_file():
@@ -132,12 +168,19 @@ def main():
                 try:
                     chosen = adt_child(adt_node((unixnu / f'{entry["path"]}.adt').read_bytes())[0], 'chosen')
                     chip = chosen[0].get('unique-chip-id')
-                    records = sorted({'RAMDisk', 'PackedRAMDisk'} & set(adt_child(chosen, 'memory-map')[0]))
+                    memory = set(adt_child(chosen, 'memory-map')[0])
+                    records = sorted({'RAMDisk', 'PackedRAMDisk'} & memory)
+                    if root and 'RootPolicies' not in memory:
+                        failures.append('/chosen/memory-map has no RootPolicies record')
+                    vmm = adt_child(adt_node((unixnu / f'{entry["path"]}.adt').read_bytes())[0], 'defaults')[0].get(
+                        'vmm-present')
                     read = True
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0
             chip_equal = chip_set and struct.unpack('<Q', chip)[0] == seed
+            if read and root and vmm != struct.pack('<I', 1):
+                failures.append('/defaults vmm-present is not 1, so AMFI waits for a PMGR')
             if read and not chip_equal:
                 failures.append('/chosen unique-chip-id is not the value of --unique-chip-id-file')
             if initrd in RAMDISK_RECORDS and records is not None and records != RAMDISK_RECORDS[initrd]:
@@ -154,6 +197,11 @@ def main():
                 if entry['args'] != prepared['kernel_args']:
                     entry['failures'].append('args differ from the line the kernel was sealed with: '
                                              f'{prepared["kernel_args"]}')
+        policies = []
+        if root:
+            carried = unixnu / 'Payloads' / INPUTS['root_policies']
+            policies = (policy_failures(carried.read_bytes(), json.loads(args.storage_report.read_text()))
+                        if carried.is_file() else ['the payload carries no root policies'])
         inputs = {}
         for key, name in INPUTS.items():
             given = getattr(args, key)
@@ -162,6 +210,7 @@ def main():
                            'equal': bool(given) and carried.is_file() and sha256(carried) == sha256(given)}
 
     failures = [f'entry {entry["id"]}: {failure}' for entry in entries for failure in entry['failures']]
+    failures += policies
     if not entries:
         failures.append('no xnu entry in unixnu.toml')
     if len({entry['id'] for entry in entries}) != len(entries):

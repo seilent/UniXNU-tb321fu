@@ -24,7 +24,8 @@ ALLOWED = {
 FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.patch', 'RootQueue.h:18:'),
             ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'))
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
-DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key')
+DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
+           '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 SHENG_CASES = ('SmmuTakeover', 'TransferPoll')
 HOST = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-g']
@@ -60,14 +61,23 @@ def tool(name):
     return found
 
 
-def series(device):
-    folder = device / 'patches/ufs'
+def series(folder, allowed=None):
     names = [line.strip() for line in (folder / 'series').read_text().splitlines()
              if line.strip() and not line.startswith('#')]
-    unnamed = [name for name in names if name not in ALLOWED]
+    unnamed = [name for name in names if allowed is not None and name not in allowed]
     if unnamed:
         raise SystemExit(f'patches/ufs/series: {", ".join(unnamed)} not named in the patch allowlist')
     return [folder / name for name in names]
+
+
+def ram_block(unixnu, patches, out):
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(unixnu / 'drivers/RamBlock', out, ignore=shutil.ignore_patterns('Test', '.git'))
+    subprocess.run(['git', 'init', '-q', str(out)], check=True)
+    for patch in patches:
+        subprocess.run(['git', '-C', str(out), 'apply', str(patch)], check=True)
+    return out / 'NativeRamBlock.cpp'
 
 
 def stage(refer, commit, out, patches):
@@ -295,7 +305,7 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    patches = series(device)
+    patches = series(device / 'patches/ufs', ALLOWED)
     for patch in patches:
         failures = allowlist_failures(stage(refer, pin, out / 'alone', [patch]), ALLOWED[patch.name])
         if failures:
@@ -354,29 +364,39 @@ def main():
     obj = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
     cpp = json.loads((obj / 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
     c = json.loads((obj / 'osfmk/DEVELOPMENT/startup.o.json').read_text().strip().rstrip(','))
+    bsd = json.loads((obj / 'bsd/DEVELOPMENT/kern_exec.o.json').read_text().strip().rstrip(','))
+    ram_patches = series(device / 'patches/ramblock')
+    ram = ram_block(unixnu, ram_patches, out / 'RamBlock')
+    unpatched = ram_block(unixnu, [], out / 'RamBlockPin')
     includes = ['-I', str(out / 'headers/include'), '-I', str(unixnu / 'kits/VerifiedRoot/include'),
                 '-I', str(unixnu / 'drivers/VirtioMmioBlock'), '-I', str(tree / '.cache/xnu-work/osfmk')]
     flags = ['-DNATIVE_UFS_SOURCE_API=1', '-DNATIVE_VERIFIED_BLOCK=1', '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1',
              '-DNATIVE_VERIFIED_POLICY_HANDOFF=1', '-include', str(macos)]
-    sources = [base, staged / 'NativeUfs.cpp', device / 'package/SourceStorage.cpp',
+    sources = [base, staged / 'NativeUfs.cpp', ram, unpatched, device / 'package/SourceStorage.cpp',
                device / 'package/SourceRootPolicies.cpp', device / 'package/SourceRootBinding.cpp',
-               unixnu / 'kits/VerifiedRoot/src/verified_root.c', unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c',
-               anchor]
+               device / 'package/BootWatchdogPolicy.c', unixnu / 'kits/VerifiedRoot/src/verified_root.c',
+               unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c', anchor]
     objcopy, objdump, nm = tool('llvm-objcopy'), tool('llvm-objdump'), tool('llvm-nm')
     objects, inputs = [], {}
     for source in sources:
-        record = c if source.suffix == '.c' else cpp
-        output = out / (source.stem + '.o')
+        record = (bsd if source.name == 'BootWatchdogPolicy.c' else c) if source.suffix == '.c' else cpp
+        output = out / ((source.parent.name if source == unpatched else '') + source.stem + '.o')
         command = build.compile_command(record, source, output, includes, flags)
         if source == base:
             command.append('-Wno-error')
         result = subprocess.run(command, cwd=record['directory'], text=True, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT)
-        (out / (source.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
-        (out / (source.stem + '.log')).write_text(result.stdout)
+        (out / (output.stem + '.command.json')).write_text(json.dumps(command, indent=2) + '\n')
+        (out / (output.stem + '.log')).write_text(result.stdout)
         if result.returncode:
             raise SystemExit(result.stdout[-6000:])
         target.check_object(output.read_bytes(), source.name)
+        if source == unpatched:
+            if '_native_ufs_store_write_cached is in the archive' not in symbol_failures(nm, output):
+                raise SystemExit('the symbol check takes NativeRamBlock.cpp without patches/ramblock')
+            passed('ramblock: NativeRamBlock.cpp without patches/ramblock imports _native_ufs_store_write_cached and '
+                   'is refused; the patched one writes the store through')
+            continue
         if source.name == 'NativeUfs.cpp':
             failures = accessor_failures(objdump, output)
             if failures:
@@ -389,7 +409,7 @@ def main():
                     raise SystemExit(f'the accessor check takes the {fixture} fixture')
             passed('accessors: one ldr and one str at a register offset, '
                           'the post-index and wzr fixtures refused')
-        if source.name in ('IOBlockStorageDevice.cpp', 'NativeUfs.cpp'):
+        if source.name in ('IOBlockStorageDevice.cpp', 'NativeUfs.cpp', 'NativeRamBlock.cpp'):
             late = output.with_suffix('.late.o')
             subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func',
                             f'--globalize-symbol=__GLOBAL__sub_I_{source.name}', output, late], check=True)
@@ -415,7 +435,8 @@ def main():
     shutil.rmtree(out / 'recheck')
     passed(f'export: a second export of {pin[:8]} with patches/ufs equals the stage NativeUfs.cpp was compiled from')
     report = dict(archive=str(archive), archive_sha256=sha(archive), ufs_commit=pin,
-                  patches={patch.name: sha(patch) for patch in patches}, stage_sha256=staged_files, sources=inputs,
+                  patches={patch.name: sha(patch) for patch in patches + ram_patches}, stage_sha256=staged_files,
+                  sources=inputs,
                   headers=header_report, target=target.TRIPLE, policy_bundle_sha256=sha(out / 'root-policies.bin'),
                   trusted_key_sha256=hashlib.sha256(key).hexdigest(), checks=checks)
     (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')

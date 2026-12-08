@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <libkern/OSKextLib.h>
 #include <mach/kmod.h>
@@ -13,6 +14,7 @@
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void source_storage_base_init(void) __asm__("__GLOBAL__sub_I_IOBlockStorageDevice.cpp");
 extern "C" void source_storage_ufs_init(void) __asm__("__GLOBAL__sub_I_NativeUfs.cpp");
+extern "C" void source_storage_ram_init(void) __asm__("__GLOBAL__sub_I_NativeRamBlock.cpp");
 extern "C" IOService *native_ufs_source_create(void);
 extern "C" bool native_source_root_policies_load(void);
 extern "C" volatile uint32_t native_ufs_root_step;
@@ -42,6 +44,19 @@ static SourceStorageStart start_mode(const char **why)
     arguments.dpu = PE_parse_boot_argn("sheng-dpu", &value, sizeof(value));
     arguments.scanout = PE_parse_boot_argn("sheng-dpu-scanout", &value, sizeof(value));
     return source_storage_gate(arguments, why);
+}
+
+static void start_data_disk(IOService *provider)
+{
+    IORegistryEntry *map = IORegistryEntry::fromPath("/chosen/memory-map", gIODTPlane);
+    const bool seed = map && (map->getProperty("PackedRAMDisk") || map->getProperty("RAMDisk"));
+    OSSafeReleaseNULL(map);
+    if (!seed) panic("SourceStorage: no Data seed in /chosen/memory-map");
+    IOService *disk = OSDynamicCast(IOService, OSMetaClass::allocClassWithName("NativeRamBlock"));
+    if (!disk) panic("SourceStorage: cannot allocate the Data disk");
+    const char *step = !disk->init() ? "init" : !disk->attach(provider) ? "attach" : !disk->start(provider) ? "start" : nullptr;
+    if (step) panic("SourceStorage: Data disk %s failed", step);
+    printf("SourceStorage: Data disk started\n");
 }
 
 static void load_family(const char *identifier)
@@ -75,6 +90,7 @@ extern "C" void native_source_storage_start(void)
     if (!handle) panic("SourceStorage: cannot begin class registration");
     source_storage_base_init();
     source_storage_ufs_init();
+    if (mode == SourceStorageStart::Root) source_storage_ram_init();
     OSReturn status = OSMetaClass::postModLoad(handle);
     if (status != kOSReturnSuccess)
         panic("SourceStorage: class registration failed %x", status);
@@ -90,4 +106,5 @@ extern "C" void native_source_storage_start(void)
         panic("SourceStorage: UFS %s failed (root step %u: %s)", step, native_ufs_root_step,
               native_ufs_root_failure ? native_ufs_root_failure : "no reason recorded");
     printf("SourceStorage: UFS started through public IOStorageFamily interface\n");
+    if (mode == SourceStorageStart::Root) start_data_disk(provider);
 }

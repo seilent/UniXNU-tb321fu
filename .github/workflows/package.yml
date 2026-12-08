@@ -93,14 +93,17 @@ jobs:
           work=$(./unixnu status --json -D ../device --os "$OS_PROFILE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["output"])')
           mkdir -p ../out/kernel
           cp "$work/kernel/kernel.macho" "$work/kernel/kernel.json" ../out/kernel/
+          cp "$work/tree/build/tb321fu-source-storage/root-policies.bin" ../out/kernel/root-policies.bin
+          cp "$work/tree/build/tb321fu-source-storage/report.json" ../out/kernel/source-storage.json
           python3 ../device/scripts/check-tb321fu-kernel.py ../out/kernel/kernel.macho \
             --policies "../device/scripts/policies/${OS_PROFILE##*-}" | tee "$work/logs/check-tb321fu-kernel.log"
           python3 ../device/scripts/pack-tb321fu-kernel.py ../out/kernel/kernel.macho ../out/kernel/kernel.lzma \
             | tee ../out/kernel/kernel-lzma.json
           cd ../out/kernel
-          shasum -a 256 kernel.macho kernel.lzma kernel.json kernel-lzma.json
-          for f in kernel.macho kernel.lzma kernel.json kernel-lzma.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
-          shasum -a 256 kernel.macho.age kernel.lzma.age kernel.json.age kernel-lzma.json.age > SHA256SUMS
+          shasum -a 256 kernel.macho kernel.lzma kernel.json kernel-lzma.json root-policies.bin source-storage.json
+          for f in kernel.macho kernel.lzma kernel.json kernel-lzma.json root-policies.bin source-storage.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
+          shasum -a 256 kernel.macho.age kernel.lzma.age kernel.json.age kernel-lzma.json.age root-policies.bin.age \
+            source-storage.json.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -112,6 +115,8 @@ jobs:
             out/kernel/kernel.lzma.age
             out/kernel/kernel.json.age
             out/kernel/kernel-lzma.json.age
+            out/kernel/root-policies.bin.age
+            out/kernel/source-storage.json.age
             out/kernel/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

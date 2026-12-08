@@ -81,6 +81,7 @@ loader = "firmware"
 title = "macOS"
 size_mib = 56
 kernel_args = ["-v", "vc-text=1", "uefi-watchdog=1", "autoreset=2400", "usb-console=1"]
+root_policies = "{tree}/build/tb321fu-source-storage/root-policies.bin"
 
 [payload.adt]
 chip_id = "0x6050"
@@ -90,3 +91,6 @@ packed_data_ramdisk = true
 
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0
+
+[adt.defaults.u32]
+vmm-present = 1

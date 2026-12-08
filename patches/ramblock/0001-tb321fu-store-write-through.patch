@@ -1,0 +1,45 @@
+diff --git a/NativeRamBlock.cpp b/NativeRamBlock.cpp
+index 070c60b..7b4dfa3 100644
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -42,8 +42,6 @@ unsigned native_ufs_store_mode(void) __attribute__((weak_import));
+ int native_ufs_store_open(uint64_t, uint64_t *, const char **) __attribute__((weak_import));
+ int native_ufs_store_read(uint64_t, uint32_t, void *) __attribute__((weak_import));
+ int native_ufs_store_write(uint64_t, uint32_t, const void *) __attribute__((weak_import));
+-// Write without forced unit access (the device's write cache may hold it until native_ufs_store_sync). Present: write back.
+-int native_ufs_store_write_cached(uint64_t, uint32_t, const void *) __attribute__((weak_import));
+ int native_ufs_store_sync(void) __attribute__((weak_import));
+ unsigned native_ufs_store_gpt_check(void) __attribute__((weak_import));
+ // Diagnostics. state: 0 off, 1 blank (read-only probe), 2 resumed, 3 fresh (Install and boot), 4 refused/failed, 5 degraded after an I/O
+@@ -107,7 +105,7 @@ class NativeRamBlock : public IOBlockStorageDevice {
+   struct StoreOps {
+     bool cached = false;
+     bool read(uint64_t b, uint32_t n, void *d) { __atomic_fetch_add(&native_data_persist_loaded, n, __ATOMIC_RELAXED); return native_ufs_store_read(b, n, d); }
+-    bool write(uint64_t b, uint32_t n, const void *s) { return cached ? native_ufs_store_write_cached(b, n, s) : native_ufs_store_write(b, n, s); }
++    bool write(uint64_t b, uint32_t n, const void *s) { return native_ufs_store_write(b, n, s); }
+     bool sync() { return native_ufs_store_sync(); }
+   };
+   static bool fuaRequested() { uint32_t v = 0; return PE_parse_boot_argn("data-fua", &v, sizeof v) && v == 1; }
+@@ -278,22 +276,6 @@ public:
+             overlay.active = false;
+           }
+         }
+-        // Direct and read-write: write back when the store offers cached writes and data-fua=1 does not ask for write through.
+-        if (direct && overlay.active && !overlay.readOnly && &native_ufs_store_write_cached && !fuaRequested()) {
+-          dirtyBytes = persist::bitmapBlocks(pages);
+-          dirtyBits = static_cast<uint8_t *>(IOMallocZero(dirtyBytes));
+-          flushCall = dirtyBits ? thread_call_allocate(flushTimer, this) : nullptr;
+-          if (dirtyBits && flushCall) {
+-            overlay.dirty = dirtyBits;
+-            overlay.dirtyBlocks = 0;
+-            writeBack = true;
+-            native_data_write_back = 1;
+-          } else {
+-            if (dirtyBits) IOFree(dirtyBits, dirtyBytes);
+-            dirtyBits = nullptr; dirtyBytes = 0;
+-            if (flushCall) { thread_call_free(flushCall); flushCall = nullptr; }
+-          }
+-        }
+         // Direct mode: the staging pool (see stagePool); at least the open's own buffer.
+         if (direct) {
+           stagePool[0] = stage; stageCount = 1;

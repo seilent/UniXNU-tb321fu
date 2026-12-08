@@ -8,9 +8,11 @@ import subprocess
 from pathlib import Path
 
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
-           '_native_ufs_store_open', '_native_source_root_policies_load')
+           '_native_ufs_store_open', '_native_source_root_policies_load', '_native_ram_block_volume_seed',
+           '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 WINDOWS = ('OS', 'SystemOS', 'App')
+CALLER, CALLEE = '_load_init_program', '_sheng_boot_watchdog_policy'
 
 
 def tool(name):
@@ -50,6 +52,22 @@ def offset(data, address, length):
     raise SystemExit(f'{address:#x}+{length} lies in no file backed segment')
 
 
+def call_sites(data, table, function, callee):
+    if len(table.get(function, [])) != 1 or len(table.get(callee, [])) != 1:
+        return None
+    start, target = table[function][0][0], table[callee][0][0]
+    end = min((address for rows in table.values() for address, _ in rows if address > start), default=start)
+    at = offset(data, start, end - start)
+    sites = []
+    for index in range(0, end - start, 4):
+        word = struct.unpack_from('<I', data, at + index)[0]
+        if word & 0xfc000000 == 0x94000000:
+            imm = word & 0x3ffffff
+            if start + index + (imm - (imm & 0x2000000) * 2) * 4 == target:
+                sites.append(at + index)
+    return sites
+
+
 def policies(directory):
     keys = {(directory / name / 'trusted-key.bin').read_bytes() for name in WINDOWS}
     if len(keys) != 1:
@@ -77,6 +95,11 @@ def failures(data, table, key, headers):
                   if header[120:152] != hashlib.sha256(linked).digest()]
     elif '_verified_root_key' in table:
         found.append(f'_verified_root_key: {len(anchor)} definitions')
+    sites = call_sites(data, table, CALLER, CALLEE)
+    if sites is None:
+        found.append(f'{CALLER} and {CALLEE} are not one definition each')
+    elif not sites:
+        found.append(f'{CALLER} makes no call to {CALLEE}')
     return found
 
 
@@ -98,11 +121,17 @@ def main():
         data[at] ^= flip
         if not red:
             raise SystemExit(f'the check takes a kernel with a changed {name}')
+    for at in call_sites(data, table, CALLER, CALLEE):
+        struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] + 1)
+    red = failures(data, table, key, headers)
+    if f'{CALLER} makes no call to {CALLEE}' not in red:
+        raise SystemExit(f'the check takes a kernel whose {CALLER} calls past {CALLEE}')
     print('symbols: ' + ', '.join(DEFINED) + ' defined; ' + ', '.join(ABSENT) + ' and _boot_reset_* absent')
     print('_PE_builtin_boot_args: the one weak default, an empty string, so the kernel carries no built in arguments; '
           'a changed first byte refused')
     print(f'anchor: the kernel links trusted-key.bin, sha256 {hashlib.sha256(key).hexdigest()[:16]}, which all '
           f'{len(headers)} headers sign; a changed byte refused')
+    print(f'{CALLER}: calls {CALLEE}; a call moved by one instruction refused')
     print('PASS')
 
 
