@@ -62,10 +62,12 @@ def manifest(header, size, report, policies):
         failures.append(f'data objects {[o["name"] for o in objects]}, where each window needs its <window>.vroot '
                         'table in window order')
     for window, table in zip(windows, objects):
-        signed = policies.get(window['name'])
+        signed, key = policies.get(window['name'], (None, None))
         if signed is None or len(signed) != POLICY_HEADER:
             failures.append(f'window {window["name"]} has no committed policy header')
             continue
+        if key is None or hashlib.sha256(key).digest() != signed[120:152]:
+            failures.append(f'window {window["name"]}: trusted-key.bin is not the anchor its header signs')
         signed_bytes, blocks = struct.unpack_from('<QQ', signed, 24)
         if signed_bytes != window['size'] or signed[56:88].hex() != window['sha256']:
             failures.append(f'window {window["name"]} differs from its committed policy header')
@@ -146,7 +148,9 @@ def main():
     parser.add_argument('--policies', required=True, type=Path)
     args = parser.parse_args()
     report = json.loads(args.report.read_text())
-    policies = {path.parent.name: path.read_bytes() for path in args.policies.glob('*/manifest.header.bin')}
+    policies = {path.parent.name: (path.read_bytes(), (path.parent / 'trusted-key.bin').read_bytes()
+                                   if (path.parent / 'trusted-key.bin').is_file() else None)
+                for path in args.policies.glob('*/manifest.header.bin')}
     size = args.image.stat().st_size
     limit = capacity()
     with args.image.open('rb') as handle:

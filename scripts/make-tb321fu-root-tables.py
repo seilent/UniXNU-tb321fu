@@ -15,6 +15,7 @@ HEADER = 544
 GENERATION = 1
 CHUNK = 8 << 20
 UPLOAD = {'manifest.header.bin', 'trusted-key.bin', 'verification.json'}
+DERIVED = 'trusted_key_sha256'
 
 
 def module(name, path):
@@ -41,10 +42,12 @@ class Stream:
         return bytes(out)
 
 
-def header_failures(name, header, size, image_sha256, table_sha256):
+def header_failures(name, header, key, size, image_sha256, table_sha256):
     if header is None:
         return [f'{name}: no committed manifest.header.bin']
     failures = []
+    if key is None or hashlib.sha256(key).digest() != header[120:152]:
+        failures.append(f'{name}: trusted-key.bin is not the anchor the committed header signs')
     if len(header) != HEADER:
         failures.append(f'{name}: committed header is {len(header)} bytes, not {HEADER}')
     if int.from_bytes(header[24:32], 'little') != size:
@@ -66,6 +69,14 @@ def upload_failures(directory):
             failures.append(f'{path.relative_to(directory)}: not a policy file')
         if b'PRIVATE KEY' in path.read_bytes():
             failures.append(f'{path.relative_to(directory)}: holds a private key')
+        if path.name == 'verification.json':
+            try:
+                record = json.loads(path.read_text())
+            except ValueError:
+                record = None
+            if not isinstance(record, dict) or DERIVED in record:
+                failures.append(f'{path.relative_to(directory)}: not a verification record, or one with {DERIVED}, '
+                                'the sha256 of trusted-key.bin')
     return failures
 
 
@@ -107,9 +118,10 @@ def tables(args):
                                  GENERATION, work)
         if record['image_sha256'] != pin:
             failures.append(f'{name}: window sha256 {record["image_sha256"]}, the OS profile pins {pin}')
-        header = policies / name / 'manifest.header.bin'
+        header, key = policies / name / 'manifest.header.bin', policies / name / 'trusted-key.bin'
         if header.is_file() or not args.sign:
-            failures += header_failures(name, header.read_bytes() if header.is_file() else None, size,
+            failures += header_failures(name, header.read_bytes() if header.is_file() else None,
+                                        key.read_bytes() if key.is_file() else None, size,
                                         record['image_sha256'], record['hash_table_sha256'])
         if not args.sign:
             for leftover in ('header.bin', 'signature.bin', 'manifest.bin', 'trusted-key.bin', 'manifest.json'):
@@ -158,16 +170,19 @@ def sign(args):
         verification = json.loads((destination / 'verification.json').read_text())
         with (work / 'manifest.bin').open('rb') as envelope:
             header = envelope.read(HEADER)
+        anchor = hashlib.sha256((work / 'trusted-key.bin').read_bytes())
         if (verification['image_sha256'] != window['sha256'] or header[56:88].hex() != window['sha256'] or
-                (work / 'manifest.bin').stat().st_size != HEADER + 32 * verification['blocks_verified']):
-            raise SystemExit(f'{name}: the signed manifest does not describe the window of the image')
+                (work / 'manifest.bin').stat().st_size != HEADER + 32 * verification['blocks_verified'] or
+                verification.pop(DERIVED) != anchor.hexdigest() or header[120:152] != anchor.digest()):
+            raise SystemExit(f'{name}: the signed manifest does not describe the window of the image and its anchor')
+        (destination / 'verification.json').write_text(json.dumps(verification, indent=2) + '\n')
         (destination / 'manifest.header.bin').write_bytes(header)
         shutil.copyfile(work / 'trusted-key.bin', destination / 'trusted-key.bin')
-        anchors.add(hashlib.sha256((destination / 'trusted-key.bin').read_bytes()).hexdigest())
+        anchors.add(anchor.hexdigest())
     shutil.rmtree(host / 'keys')
     if len(anchors) != 1:
         raise SystemExit(f'the windows carry {len(anchors)} anchors, not one')
-    print(json.dumps({'policies': str(args.out), 'trusted_key_sha256': anchors.pop(),
+    print(json.dumps({'policies': str(args.out), 'anchor_sha256': anchors.pop(),
                       'windows': [w['name'] for w in report['windows']]}))
 
 
