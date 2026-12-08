@@ -202,6 +202,7 @@ def host_cases(staged, device, out):
     cases = [(staged / f'tests/{name}.cpp', [], []) for name in SHENG_CASES]
     cases += [(device / 'scripts/ufs-cases/TakeoverCheck.cpp', ['-I', str(staged)], []),
               (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')], []),
+              (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
                [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')])]
     for source, includes, arguments in cases:

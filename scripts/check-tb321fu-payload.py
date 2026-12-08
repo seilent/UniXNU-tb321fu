@@ -89,7 +89,10 @@ def policy_failures(bundle, report):
     version, count, total = struct.unpack_from('<QQQ', bundle, 8)
     if version != 1 or count != len(WINDOWS) or total != len(bundle) or len(bundle) < 32 + 16 * count:
         return failures + [f'the root policy bundle holds version {version}, {count} headers, {total} bytes']
-    anchor = bytes.fromhex(report.get('trusted_key_sha256', ''))
+    try:
+        anchor = bytes.fromhex(report.get('trusted_key_sha256', ''))
+    except (TypeError, ValueError):
+        anchor = b''
     if len(keys) != 1 or anchor not in keys:
         failures.append('the report\'s trusted_key_sha256 is not the committed anchor')
     for index, name in enumerate(WINDOWS):
@@ -99,6 +102,20 @@ def policy_failures(bundle, report):
             failures.append(f'{name}: the bundle header is not the committed manifest.header.bin')
         if header[120:152] != anchor:
             failures.append(f'{name}: the header signs anchor {header[120:152].hex()[:16]}, not the report\'s')
+    return failures
+
+
+def adt_facts(blob):
+    root = adt_node(blob)[0]
+    chosen = adt_child(root, 'chosen')
+    return (chosen[0].get('unique-chip-id'), set(adt_child(chosen, 'memory-map')[0]),
+            adt_child(root, 'defaults')[0].get('vmm-present'))
+
+
+def root_record_failures(memory, vmm):
+    failures = [] if 'RootPolicies' in memory else ['/chosen/memory-map has no RootPolicies record']
+    if vmm != struct.pack('<I', 1):
+        failures.append('/defaults vmm-present is not 1, so AMFI waits for a PMGR')
     return failures
 
 
@@ -159,28 +176,22 @@ def main():
                 else:
                     failures.append(f'initrd {entry["initrd"]} is not in the payload')
                     initrd = 'missing'
-            records, chip, read, vmm = None, None, False, None
+            records, chip, read = None, None, False
             if not entry.get('path'):
                 failures.append('the xnu entry has no path')
             elif not (unixnu / f'{entry["path"]}.adt').is_file():
                 failures.append(f'{entry["path"]}.adt is not in the payload')
             else:
                 try:
-                    chosen = adt_child(adt_node((unixnu / f'{entry["path"]}.adt').read_bytes())[0], 'chosen')
-                    chip = chosen[0].get('unique-chip-id')
-                    memory = set(adt_child(chosen, 'memory-map')[0])
+                    chip, memory, vmm = adt_facts((unixnu / f'{entry["path"]}.adt').read_bytes())
                     records = sorted({'RAMDisk', 'PackedRAMDisk'} & memory)
-                    if root and 'RootPolicies' not in memory:
-                        failures.append('/chosen/memory-map has no RootPolicies record')
-                    vmm = adt_child(adt_node((unixnu / f'{entry["path"]}.adt').read_bytes())[0], 'defaults')[0].get(
-                        'vmm-present')
+                    if root:
+                        failures += root_record_failures(memory, vmm)
                     read = True
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0
             chip_equal = chip_set and struct.unpack('<Q', chip)[0] == seed
-            if read and root and vmm != struct.pack('<I', 1):
-                failures.append('/defaults vmm-present is not 1, so AMFI waits for a PMGR')
             if read and not chip_equal:
                 failures.append('/chosen unique-chip-id is not the value of --unique-chip-id-file')
             if initrd in RAMDISK_RECORDS and records is not None and records != RAMDISK_RECORDS[initrd]:

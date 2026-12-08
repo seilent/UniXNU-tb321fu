@@ -1,3 +1,4 @@
+// Copyright (c) 2026, UniXNU contributors. All rights reserved.
 // SPDX-License-Identifier: MIT
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -18,6 +19,7 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch);
 int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
  proc_t p=process;
  int enabled=0,error=0,fd=-1;int32_t result=0;
+ const char *step="disabled.plist";
  if(!PE_parse_boot_argn("disable-watchdogd",&enabled,sizeof(enabled)) || enabled!=1)return 0;
  const char *directory="/private/var/db/com.apple.xpc.launchd";
  const char *path="/private/var/db/com.apple.xpc.launchd/disabled.plist";
@@ -47,6 +49,7 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
  done:
  if(fd>=0){struct close_args cl={.fd=fd};int e=sys_close(p,&cl,&result);if(!error)error=e;}
  if(!error) {
+  step="disabled.migrated";
   const char *marker="/private/var/db/com.apple.xpc.launchd/disabled.migrated";
   error=copyout(marker,scratch,strlen(marker)+1);
   if(!error) {
@@ -56,6 +59,7 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
    else if(error==EEXIST)error=0;
   }
  }
- printf("tb321fu watchdogd: launch policy %s, error %d\n",error?"not written":"written",error);
+ if(error)printf("tb321fu watchdogd: %s not written, error %d\n",step,error);
+ else printf("tb321fu watchdogd: launch policy written, error 0\n");
  return error;
 }

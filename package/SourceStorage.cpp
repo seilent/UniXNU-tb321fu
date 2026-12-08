@@ -55,7 +55,8 @@ static void start_data_disk(IOService *provider)
     if (!seed) panic("SourceStorage: no Data seed in /chosen/memory-map");
     IOService *disk = OSDynamicCast(IOService, OSMetaClass::allocClassWithName("NativeRamBlock"));
     if (!disk) panic("SourceStorage: cannot allocate the Data disk");
-    const char *step = !disk->init() ? "init" : !disk->attach(provider) ? "attach" : !disk->start(provider) ? "start" : nullptr;
+    const char *step = !disk->init() ? "init" : !disk->attach(provider) ? "attach" :
+                       !disk->start(provider) ? "start" : nullptr;
     if (step) panic("SourceStorage: Data disk %s failed", step);
     printf("SourceStorage: Data disk started\n");
 }

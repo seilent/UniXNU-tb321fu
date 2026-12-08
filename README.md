@@ -67,8 +67,9 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
 
 - `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`, with the
   root policies `root-policies.bin` and the source storage report `source-storage.json`.
-  `scripts/check-tb321fu-kernel.py` reads the linked kernel's symbols: the source storage entry points are defined, the
-  RPMB, cached store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
+  `scripts/check-tb321fu-kernel.py` reads the linked kernel's symbols: the source storage entry points are defined,
+  `_native_owner_root_authenticated_opens` is defined, so the owner root open gate is compiled in, the RPMB, cached
+  store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
   string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, and `load_init_program`
   calls the launchd job policy. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with
   `kernel.macho` before it writes it.
@@ -152,10 +153,14 @@ public key it compiled and loads APFS. After the driver it starts NativeRamBlock
 `SourceStorage: Data disk started`, and a root boot without a seed stops with a panic.
 
 With `sheng-log=1` the root also starts the log writer of `package/BootLog.c` in the window ShengUfs opens over the
-last 32 MiB of `userdata`. Every 2 s it writes a text slot, the kernel message buffer, then the version 2 `SHLOG001`
-header that MicroOS's `microos-unixnu-log` reads. A slot holds the uptime, the root window reads and, once the Data
-store is open, its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:` line
-when the GPT changed or after 3 write errors in a row.
+last 32 MiB of `userdata`. Until the driver has read the root layout it waits, with one `tb321fu log: waiting for the
+root layout` line. Any other refusal of the window stops it with `tb321fu log: window refused: <reason>`. Before its
+first write it refuses a window other than 8192 blocks and a GPT check other than 0 (`package/BootLogOpen.h`), with
+`tb321fu log: not started, <reason>`. Every 2 s it writes a text slot, the kernel message buffer, then the version 2
+`SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The header counts the message bytes of a round only when
+their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has tried the store,
+its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:` line when the GPT
+changed or after 3 write errors in a row.
 
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's
@@ -352,4 +357,5 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
   (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c`
   of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
-  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row.
+  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row,
+  with its open rule in `package/BootLogOpen.h`.

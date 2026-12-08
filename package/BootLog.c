@@ -1,3 +1,4 @@
+// Copyright (c) 2026, UniXNU contributors. All rights reserved.
 // SPDX-License-Identifier: MIT
 #include <kern/startup.h>
 #include <kern/thread.h>
@@ -8,6 +9,7 @@
 #include <pexpert/pexpert.h>
 #include <kern/misc_protos.h>
 #include <IOKit/IOLib.h>
+#include "BootLogOpen.h"
 
 extern int native_ufs_log_open(uint64_t *, uint64_t *, const char **);
 extern int native_ufs_log_write(uint64_t, uint32_t, const void *);
@@ -97,6 +99,7 @@ static void writer(void *arg, wait_result_t result) {
   thread_set_thread_name(current_thread(), "boot_log");
   uint64_t first = 0, blocks = 0;
   const char *why = "";
+  int waited = 0;
   boot_log_state = 1;
   while (!native_ufs_log_open(&first, &blocks, &why)) {
     if (strcmp(why, "no root layout")) {
@@ -104,7 +107,15 @@ static void writer(void *arg, wait_result_t result) {
       printf("tb321fu log: window refused: %s\n", why);
       return;
     }
+    if (!waited++) printf("tb321fu log: waiting for the root layout\n");
     IOSleep(1000);
+  }
+  const uint32_t gpt = native_ufs_store_gpt_check();
+  const char *refusal = boot_log_open_refusal(blocks, gpt);
+  if (refusal) {
+    boot_log_state = gpt ? 4 : 3;
+    printf("tb321fu log: not started, %s (%llu blocks, gpt %x)\n", refusal, (unsigned long long)blocks, gpt);
+    return;
   }
   static struct boot_log_header h;
   memset(&h, 0, sizeof h);
@@ -113,7 +124,7 @@ static void writer(void *arg, wait_result_t result) {
   h.boot_id = log_ticks(); h.first_lba = first; h.window_blocks = (uint32_t)blocks;
   h.msg_first = LogMsgFirst; h.msg_blocks = LogMsgBlocks; h.slot_first = LogSlotFirst; h.slot_blocks = LogSlotBlocks;
   h.slot_count = (uint32_t)((blocks - LogSlotFirst) / LogSlotBlocks);
-  h.gpt_open = h.gpt_last = native_ufs_store_gpt_check();
+  h.gpt_open = h.gpt_last = gpt;
   strlcpy(h.tag, "tb321fu", sizeof h.tag);
   uint64_t f = 0; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); if (!f) f = 19200000;
   const uint64_t start = log_ticks();
@@ -123,15 +134,16 @@ static void writer(void *arg, wait_result_t result) {
          (unsigned long long)blocks, (unsigned long long)h.boot_id, h.gpt_open);
   for (;;) {
     const unsigned now = (unsigned)((log_ticks() - start) / f);
-    int ok = 1;
     memset(boot_log_buffer, 0, LogSlotBlocks * LogBlock);
     const size_t text = compose((char *)boot_log_buffer, LogSlotBlocks * LogBlock, &h, now);
     uint32_t used = (uint32_t)(text / LogBlock + 1);
     if (used > LogSlotBlocks) used = LogSlotBlocks;
-    ok &= native_ufs_log_write(LogSlotFirst + (uint64_t)(h.slots_written % h.slot_count) * LogSlotBlocks, used,
-                               boot_log_buffer);
-    h.msg_bytes = copy_msgbuf(boot_log_buffer);
-    ok &= native_ufs_log_write(LogMsgFirst, LogMsgBlocks, boot_log_buffer);
+    int ok = native_ufs_log_write(LogSlotFirst + (uint64_t)(h.slots_written % h.slot_count) * LogSlotBlocks, used,
+                                  boot_log_buffer);
+    const uint32_t bytes = copy_msgbuf(boot_log_buffer);
+    const int message = native_ufs_log_write(LogMsgFirst, LogMsgBlocks, boot_log_buffer);
+    if (message) h.msg_bytes = bytes;
+    ok &= message;
     if (ok) ++h.slots_written;
     else ++h.write_errors;
     h.uptime_s = now; h.rounds = ++boot_log_rounds; h.state = boot_log_state;
