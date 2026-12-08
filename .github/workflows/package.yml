@@ -38,6 +38,18 @@ jobs:
           set -euo pipefail
           brew install dtc llvm lld cmake mtools
           brew list --versions dtc llvm lld cmake mtools
+      - name: age
+        env:
+          AGE_VERSION: 1.4.0
+          AGE_SHA256: 4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876
+        run: |
+          set -euo pipefail
+          archive=age-v${AGE_VERSION}-darwin-arm64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
+          echo "$AGE_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age/age" --version
       - name: sources
         working-directory: UniXNU
         env:
@@ -56,16 +68,19 @@ jobs:
             | grep -v '^== ' > "$out/members.txt"
           tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/trustcache.bin"
           cd "$out"
-          shasum -a 256 trustcache.bin trustcache.bin.json > SHA256SUMS
-          cat SHA256SUMS trustcache.bin.json
+          shasum -a 256 trustcache.bin trustcache.bin.json
+          cat trustcache.bin.json
+          for f in trustcache.bin trustcache.bin.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
+          shasum -a 256 trustcache.bin.age trustcache.bin.json.age > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: trustcache
           retention-days: 3
           if-no-files-found: error
           path: |
-            out/trustcache/trustcache.bin
-            out/trustcache/trustcache.bin.json
+            out/trustcache/trustcache.bin.age
+            out/trustcache/trustcache.bin.json.age
             out/trustcache/SHA256SUMS
       - name: kernel
         working-directory: UniXNU
@@ -80,7 +95,9 @@ jobs:
           python3 ../device/scripts/pack-tb321fu-kernel.py ../out/kernel/kernel.macho ../out/kernel/kernel.lzma \
             | tee ../out/kernel/kernel-lzma.json
           cd ../out/kernel
-          shasum -a 256 kernel.macho kernel.lzma kernel.json kernel-lzma.json > SHA256SUMS
+          shasum -a 256 kernel.macho kernel.lzma kernel.json kernel-lzma.json
+          for f in kernel.macho kernel.lzma kernel.json kernel-lzma.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
+          shasum -a 256 kernel.macho.age kernel.lzma.age kernel.json.age kernel-lzma.json.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -88,10 +105,10 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           path: |
-            out/kernel/kernel.macho
-            out/kernel/kernel.lzma
-            out/kernel/kernel.json
-            out/kernel/kernel-lzma.json
+            out/kernel/kernel.macho.age
+            out/kernel/kernel.lzma.age
+            out/kernel/kernel.json.age
+            out/kernel/kernel-lzma.json.age
             out/kernel/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -131,6 +148,18 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ipsw"
           echo "$RUNNER_TEMP/ipsw" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/ipsw/ipsw" version
+      - name: age
+        env:
+          AGE_VERSION: 1.4.0
+          AGE_SHA256: 4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876
+        run: |
+          set -euo pipefail
+          archive=age-v${AGE_VERSION}-darwin-arm64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
+          echo "$AGE_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age/age" --version
       - name: SoC sources
         working-directory: UniXNU
         env:
@@ -155,7 +184,9 @@ jobs:
           sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$out/data.dbr" --gib "$DATA_GIB" --volume-uuid "$uuid"
           sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$out/data.dbr" | tee "$out/seed-check.json"
           cd "$out"
-          shasum -a 256 data.dbr seed-check.json > SHA256SUMS
+          shasum -a 256 data.dbr seed-check.json
+          for f in data.dbr seed-check.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
+          shasum -a 256 data.dbr.age seed-check.json.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -163,6 +194,6 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           path: |
-            out/data-seed/data.dbr
-            out/data-seed/seed-check.json
+            out/data-seed/data.dbr.age
+            out/data-seed/seed-check.json.age
             out/data-seed/SHA256SUMS
