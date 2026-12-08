@@ -9,6 +9,10 @@ on:
         description: Upload userdata-root.img with its report for the writer on the tablet
         type: boolean
         default: false
+      sign:
+        description: Sign the root policy headers with a key made in this run and upload them with the public anchor
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +53,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ipsw"
           echo "$RUNNER_TEMP/ipsw" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/ipsw/ipsw" version
+          openssl version
+          brew list --versions openssl@3
           df -h "$GITHUB_WORKSPACE"
       - name: age
         env:
@@ -70,21 +76,44 @@ jobs:
       - name: dry run
         working-directory: UniXNU
         run: ./unixnu build userdata -D ../device --os "$OS_PROFILE" --dry-run
+      - name: policy tables
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          python3 ../device/scripts/make-tb321fu-root-tables.py tables --unixnu . -D ../device --os "$OS_PROFILE" \
+            --out ../out/tables ${{ inputs.sign && '--sign' || '' }}
+          cat ../out/tables/objects.txt
+          df -h "$GITHUB_WORKSPACE"
       - name: root image
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu build userdata -D ../device --os "$OS_PROFILE"
+          set --
+          while IFS= read -r object; do set -- "$@" "$object"; done < ../out/tables/objects.txt
+          ./unixnu build userdata -D ../device --os "$OS_PROFILE" "$@"
           work=$(./unixnu status --json -D ../device --os "$OS_PROFILE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["output"])')
           mkdir -p ../out/userdata
           mv "$work/userdata/userdata-root.img" "$work/userdata/userdata-root.json" ../out/userdata/
           df -h "$GITHUB_WORKSPACE"
+      - name: sign
+        if: inputs.sign
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          rm -rf "${GITHUB_WORKSPACE:?}/UniXNU/out/ipsw"
+          df -h "$GITHUB_WORKSPACE"
+          python3 ../device/scripts/make-tb321fu-root-tables.py sign --unixnu . --tables ../out/tables \
+            --image ../out/userdata/userdata-root.img --report ../out/userdata/userdata-root.json \
+            --out ../out/root-policies
+          find ../out/root-policies -type f -exec shasum -a 256 {} +
       - name: check
         run: |
           set -euo pipefail
           py=$(command -v python3)
+          policies=device/scripts/policies/${OS_PROFILE##*-}
+          if [ "${{ inputs.sign }}" = true ]; then policies=out/root-policies; fi
           sudo "$py" device/scripts/check-tb321fu-userdata.py out/userdata/userdata-root.img out/userdata/userdata-root.json \
-            | tee out/userdata/userdata-check.json
+            --policies "$policies" | tee out/userdata/userdata-check.json
           cd out/userdata
           shasum -a 256 userdata-root.json userdata-check.json > SHA256SUMS
           cat SHA256SUMS userdata-root.json
@@ -98,6 +127,16 @@ jobs:
             out/userdata/userdata-root.json
             out/userdata/userdata-check.json
             out/userdata/SHA256SUMS
+      - name: policy guard
+        if: inputs.sign
+        run: python3 device/scripts/make-tb321fu-root-tables.py guard out/root-policies
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.sign
+        with:
+          name: root-policies
+          retention-days: 3
+          if-no-files-found: error
+          path: out/root-policies/
       - name: encrypt
         if: inputs.upload
         run: |

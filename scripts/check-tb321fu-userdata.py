@@ -19,6 +19,7 @@ SECTOR = 512
 MIB = 1 << 20
 CHUNK = 8 * MIB
 HEADER = 4096
+POLICY_HEADER = 544
 ENTRY = struct.Struct('<32sQQII32s40s')
 
 
@@ -34,11 +35,11 @@ def capacity():
     return (spec['last_lba'] - spec['first_lba'] + 1) * spec['lba_bytes']
 
 
-def manifest(header, size, report):
+def manifest(header, size, report, policies):
     failures = []
     magic, (version, count, image_bytes) = header[:8], struct.unpack_from('<IIQ', header, 8)
-    if magic != b'SHNGROOT' or version not in (1, 2):
-        failures.append(f'manifest magic {magic!r} version {version}')
+    if magic != b'SHNGROOT' or version != 2:
+        failures.append(f'manifest magic {magic!r} version {version}, where the policy tables need version 2')
     if image_bytes != size or image_bytes != report.get('image_bytes'):
         failures.append(f'manifest image_bytes {image_bytes}, file {size}, report {report.get("image_bytes")}')
     if hashlib.sha256(header[:4064]).digest() != header[4064:HEADER]:
@@ -51,19 +52,34 @@ def manifest(header, size, report):
         entries.append({'name': name.rstrip(b'\0').decode(), 'offset': offset, 'size': length, 'block': block,
                         'flags': flags, 'sha256': digest.hex()})
     windows = [e for e in entries if (e['block'], e['flags']) == (SECTOR, 1)]
-    if count > 8 or len(windows) != len(entries):
-        failures.append(f'{count} manifest entries, {len(windows)} of them read only windows')
-    listed = [{k: w[k] for k in ('name', 'offset', 'size', 'sha256')} for w in windows]
-    if listed != report.get('windows') or report.get('objects'):
-        failures.append('manifest windows differ from the report, or the report lists data objects')
+    objects = [e for e in entries if (e['block'], e['flags']) == (BLOCK, 3)]
+    if count > 8 or entries != windows + objects:
+        failures.append(f'{count} manifest entries, {len(windows)} windows then {len(objects)} data objects')
+    for key, listed in (('windows', windows), ('objects', objects)):
+        if [{k: e[k] for k in ('name', 'offset', 'size', 'sha256')} for e in listed] != report.get(key):
+            failures.append(f'manifest {key} differ from the report')
+    if [o['name'] for o in objects] != [f'{w["name"]}.vroot' for w in windows]:
+        failures.append(f'data objects {[o["name"] for o in objects]}, where each window needs its <window>.vroot '
+                        'table in window order')
+    for window, table in zip(windows, objects):
+        signed = policies.get(window['name'])
+        if signed is None or len(signed) != POLICY_HEADER:
+            failures.append(f'window {window["name"]} has no committed policy header')
+            continue
+        signed_bytes, blocks = struct.unpack_from('<QQ', signed, 24)
+        if signed_bytes != window['size'] or signed[56:88].hex() != window['sha256']:
+            failures.append(f'window {window["name"]} differs from its committed policy header')
+        if table['size'] != 32 * blocks or table['sha256'] != signed[88:120].hex():
+            failures.append(f'object {table["name"]} differs from the committed table digest {signed[88:120].hex()}')
     end = MIB
-    for w in windows:
-        if w['offset'] % MIB or w['offset'] < end or w['size'] % SECTOR or w['offset'] + w['size'] > size:
-            failures.append(f'window {w["name"]} at {w["offset"]:#x} + {w["size"]:#x} is out of order or bounds')
-        end = w['offset'] + (w['size'] + MIB - 1) // MIB * MIB
+    for e in windows + objects:
+        if (e['offset'] % MIB or e['offset'] < end or e['block'] == SECTOR and e['size'] % SECTOR or
+                e['offset'] + e['size'] > size):
+            failures.append(f'{e["name"]} at {e["offset"]:#x} + {e["size"]:#x} is out of order or bounds')
+        end = e['offset'] + (e['size'] + MIB - 1) // MIB * MIB
     if end != size:
-        failures.append(f'the last window ends at {end:#x}, the image at {size:#x}')
-    return windows, failures
+        failures.append(f'the last entry ends at {end:#x}, the image at {size:#x}')
+    return windows, objects, failures
 
 
 def contents(image, windows, size):
@@ -127,21 +143,24 @@ def main():
     parser = argparse.ArgumentParser(prog='check-tb321fu-userdata.py')
     parser.add_argument('image', type=Path)
     parser.add_argument('report', type=Path)
+    parser.add_argument('--policies', required=True, type=Path)
     args = parser.parse_args()
     report = json.loads(args.report.read_text())
+    policies = {path.parent.name: path.read_bytes() for path in args.policies.glob('*/manifest.header.bin')}
     size = args.image.stat().st_size
     limit = capacity()
     with args.image.open('rb') as handle:
         header = handle.read(HEADER)
-    windows, failures = manifest(header, size, report)
+    windows, objects, failures = manifest(header, size, report, policies)
     if size % BLOCK or size > limit or report.get('userdata_bytes') != limit:
         failures.append(f'image {size} bytes, userdata {limit} bytes, report userdata_bytes {report.get("userdata_bytes")}')
-    whole, hashes, nonzero, read = contents(args.image, windows, size)
+    whole, hashes, nonzero, read = contents(args.image, windows + objects, size)
     if read != size or whole != report.get('image_sha256'):
         failures.append('the image differs from the report image_sha256')
-    failures += [f'window {w["name"]} differs from its manifest SHA-256' for w, h in zip(windows, hashes) if h != w['sha256']]
+    failures += [f'{e["name"]} differs from its manifest SHA-256' for e, h in zip(windows + objects, hashes)
+                 if h != e['sha256']]
     if nonzero:
-        failures.append(f'{nonzero} nonzero bytes outside the manifest and the windows')
+        failures.append(f'{nonzero} nonzero bytes outside the manifest, the windows and the data objects')
     seed = seed_rules()
     found = []
     with tempfile.TemporaryDirectory(prefix='tb321fu-userdata-') as scratch:
@@ -162,7 +181,8 @@ def main():
             if bad:
                 failures.append(f'{volume["window"]} {volume["volume"]}: {name}')
     result = {'image_bytes': size, 'image_sha256': whole, 'userdata_bytes': limit, 'windows': windows,
-              'volumes': found, 'result': 'FAIL' if failures else 'PASS', 'failures': failures}
+              'objects': objects, 'policies': str(args.policies), 'volumes': found,
+              'result': 'FAIL' if failures else 'PASS', 'failures': failures}
     print(json.dumps(result, indent=2))
     if failures:
         sys.exit(1)
