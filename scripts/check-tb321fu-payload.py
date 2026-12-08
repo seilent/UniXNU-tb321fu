@@ -25,7 +25,7 @@ RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []
 def expected(stage):
     at = STAGES.index(stage)
     wanted = {} if stage == 'routine' else {'uefi-watchdog': '1'}
-    if stage in ('4', '4-smp', '4b'):
+    if STAGES.index('4') <= at < STAGES.index('routine'):
         wanted['usb-console'] = '1'
     if stage == '4-smp':
         wanted['smp'] = '1'

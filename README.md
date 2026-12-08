@@ -107,8 +107,7 @@ cpus:` line, a refused console included.
 ## Payload
 
 From the UniXNU checkout, with the three artifacts. The kernel arguments of `board.toml` carry `usb-console=1`, so a
-payload built from them fits stages 4, 4-smp and 4b only (Stages); a `--kernel-arg` replaces the board argument of the
-same name.
+payload built from them fits stages 4 to 6c (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
 The kernel of stages 3 to 5c carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
 the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
@@ -159,8 +158,8 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
-only, `usb-console=1` on stages 4, 4-smp and 4b, `smp=1` on stage 4-smp only, and the storage arguments of its stage,
-nothing else. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
+only, `usb-console=1` on stages 4 to 6c, `smp=1` on stage 4-smp only, and the storage arguments of its stage, nothing
+else. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
