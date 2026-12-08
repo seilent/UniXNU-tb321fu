@@ -76,12 +76,23 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
 The build logs go up in the clear as `kernel-logs`.
 
 Actions > userdata builds the root image for `userdata` with `unixnu build userdata`. `userdata-root.img` holds the OS,
-SystemOS and App disk images of the IPSW, byte for byte, behind UniXNU's `SHNGROOT` manifest, and `userdata-root.json`
-lists their offsets, sizes and hashes. The Data volume is the Data seed's. `scripts/check-tb321fu-userdata.py` checks
-the manifest and every window against the image and its report, and mounts each window read only to refuse an account,
-a home, automatic login, `kcpassword` and the Setup Assistant markers. The report goes up in the clear as
-`userdata-report`. When the run's `upload` input is set, `userdata-root` holds `userdata-root.img.age` and
-`userdata-root.json`. Both are kept 3 days.
+SystemOS and App disk images of the IPSW, byte for byte, behind UniXNU's `SHNGROOT` manifest, then one table per disk
+image: `OS.vroot`, `SystemOS.vroot` and `App.vroot`, the SHA-256 of every 4 KiB block. ShengUfs, the UFS driver pinned
+in `feeds.toml`, checks every block it reads against its table. `userdata-root.json` lists the offsets, sizes and hashes
+of all six. The Data volume is the Data seed's.
+
+`scripts/make-tb321fu-root-tables.py` makes the tables before the build. It reads each disk image the way the build
+does, writes no copy of it, and checks each table against the signed header in `scripts/policies/26C5035r`.
+`scripts/check-tb321fu-userdata.py` checks the manifest, every disk image and every table against the image, its
+report and those headers, and mounts each disk image read only to refuse an account, a home, automatic login,
+`kcpassword` and the Setup Assistant markers. The report goes up in the clear as `userdata-report`. When the run's
+`upload` input is set, `userdata-root` holds `userdata-root.img.age` and `userdata-root.json`. Both are kept 3 days.
+
+The run's `sign` input signs the three headers with a key the run makes and drops. After the build each disk image is
+copied out of the image one at a time, checked against its whole signed table by VerifiedRoot's C verifier, and
+removed. `root-policies` holds each header, its verification record and the public key, and the run refuses to upload
+any other file or a private key. These files go in `scripts/policies/26C5035r`. Signing again changes the headers and
+the key, never the image.
 
 ## Kernel
 
