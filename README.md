@@ -190,8 +190,10 @@ The archive also holds UniXNU's NativeRamBlock with the two patches of `patches/
   the patches, and the symbol check refuses it.
 - `0002-tb321fu-store-stops-the-boot.patch`: with `sheng-data-persist=2` the boot stops with a `NativeRamBlock:
   persistent store state <n>` panic when the store was not opened (0), was refused or did not open (4), holds no Data
-  of this seed and no reset was asked (7), or failed a write or read (5). Without it NativeRamBlock runs Data from the
-  seed alone in those cases. `scripts/ufs-cases/PersistStop.cpp` checks the rule at every build.
+  of this seed and no reset was asked (7), or failed a write or read (5, with the read or write, its size and its Data
+  offset). Without it NativeRamBlock runs Data from the seed alone, or fails the request and every later write. The
+  build checks that one stop ends the store open and one sits in the direct I/O path's error branch, and
+  `scripts/ufs-cases/PersistStop.cpp` checks the rule.
 
 The build then runs ShengUfs's host checks and its own (`scripts/ufs-cases`) with AddressSanitizer and
 UndefinedBehaviorSanitizer, plans the UFS stream's SMMU route from the stage 5a-smmu readout in

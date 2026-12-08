@@ -80,6 +80,20 @@ def ram_block(unixnu, patches, out):
     return out / 'NativeRamBlock.cpp'
 
 
+def store_stop_failures(text):
+    attach = text[text.find('  void attachStore() {'):text.find('  bool available() const')]
+    direct = text[text.find('IOReturn NativeRamBlock::directReadWrite('):]
+    direct = direct[:direct.find('\n}\n')]
+    error = direct[direct.find('  if (storeError) {'):]
+    error = error[:error.find('\n  }\n')]
+    failures = [] if text.count('persist::storeStop(') == 2 else [f'{text.count("persist::storeStop(")} store stops, not 2']
+    if 'persist::storeStop(mode, native_data_persist_state)' not in attach[attach.rfind('native_data_persist_gpt_after'):]:
+        failures.append('attachStore does not stop at its end')
+    if 'if (storeError) {' not in direct or 'persist::storeStop(storeMode, 5)' not in error:
+        failures.append('directReadWrite does not stop on a store error')
+    return failures
+
+
 def stage(refer, commit, out, patches):
     subprocess.run(['git', '-C', str(refer), 'cat-file', '-e', f'{commit}^{{commit}}'], check=True)
     if out.exists():
@@ -336,11 +350,14 @@ def main():
     ram_patches = series(device / 'patches/ramblock')
     ram = ram_block(unixnu, ram_patches, out / 'RamBlock')
     unpatched = ram_block(unixnu, [], out / 'RamBlockPin')
-    stops = (ram.read_text().count('persist::storeStop('), unpatched.read_text().count('persist::storeStop('))
-    if stops != (2, 0):
-        raise SystemExit(f'NativeRamBlock.cpp: {stops[0]} store stops with patches/ramblock, {stops[1]} without, '
-                         'not 2 and 0')
-    passed('ramblock: patches/ramblock stops the boot at the store open and on a store error, 2 places, none without')
+    text = ram.read_text()
+    failures = store_stop_failures(text)
+    stop = '    if (const char *stop = persist::storeStop(storeMode, 5))\n'
+    moved = text.replace(stop, '', 1).replace('  void persistFailed() {', '  void persistFailed() {\n' + stop + '      ;', 1)
+    if failures or len(store_stop_failures(unpatched.read_text())) != 3 or not store_stop_failures(moved):
+        raise SystemExit(f'NativeRamBlock.cpp store stops: {failures or "the pin or a stop outside directReadWrite passes"}')
+    passed('ramblock: patches/ramblock stops the boot at the end of attachStore and in directReadWrite on a store '
+           'error; the pin and a stop moved out of directReadWrite refused')
     for line in host_cases(staged, device, out / 'host', ram.parent):
         passed(line)
     header_report = headers.prepare((tree / 'refer/IOStorageFamily').resolve(), storage_commit, out / 'headers')
