@@ -1,0 +1,20 @@
+diff --git a/bsd/kern/lockdown_mode.c b/bsd/kern/lockdown_mode.c
+index 1c104b3..00602d2 100644
+--- a/bsd/kern/lockdown_mode.c
++++ b/bsd/kern/lockdown_mode.c
+@@ -19,6 +19,7 @@
+  *
+  * @APPLE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-10: security.mac.lockdown_mode_state_public reports lockdown_mode_state. */
+ 
+ #include <libkern/libkern.h>
+ #include <sys/sysctl.h>
+@@ -39,6 +40,7 @@ int lockdown_mode_state = 0;
+ 
+ SYSCTL_DECL(_security_mac);
+ SYSCTL_INT(_security_mac, OID_AUTO, lockdown_mode_state, CTLFLAG_RD | CTLFLAG_LOCKED, &lockdown_mode_state, 0, "Lockdown Mode state");
++SYSCTL_INT(_security_mac, OID_AUTO, lockdown_mode_state_public, CTLFLAG_RD | CTLFLAG_LOCKED, &lockdown_mode_state, 0, "Lockdown Mode state");
+ 
+ __startup_func
+ void

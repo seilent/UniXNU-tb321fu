@@ -23,6 +23,8 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
+LOCKDOWN, LOCKDOWN_BASE = ('_sysctl__security_mac_lockdown_mode_state_public',
+                          '_sysctl__security_mac_lockdown_mode_state')
 
 
 def tool(name):
@@ -110,6 +112,14 @@ def t0sz_global(data, table):
     return struct.unpack_from('<Q', data, at)[0], at
 
 
+def lockdown_oid(data, table, name=LOCKDOWN):
+    rows = table.get(name, [])
+    if len(rows) != 1:
+        return None, None, None
+    at = offset(data, rows[0][0] + 16, 8)
+    return (*struct.unpack_from('<iI', data, at), at)
+
+
 def policies(directory):
     keys = {(directory / name / 'trusted-key.bin').read_bytes() for name in WINDOWS}
     if len(keys) != 1:
@@ -155,6 +165,13 @@ def failures(data, table, key, headers):
     value, _ = t0sz_global(data, table)
     if value != T0SZ_USER:
         found.append(f'{T0SZ_GLOBAL} holds {value}, not the T0SZ {T0SZ_USER} of tb321fu-user-va-width.patch')
+    public, base = lockdown_oid(data, table)[:2], lockdown_oid(data, table, LOCKDOWN_BASE)[:2]
+    for name, oid in ((LOCKDOWN, public), (LOCKDOWN_BASE, base)):
+        if oid[0] is None:
+            found.append(f'{name}: {len(table.get(name, []))} definitions, not one')
+    if None not in public + base and public != base:
+        found.append(f'{LOCKDOWN} is OID {public[0]} kind {public[1]:#x}, not OID {base[0]} kind {base[1]:#x} of '
+                     f'{LOCKDOWN_BASE}')
     return found
 
 
@@ -190,6 +207,12 @@ def main():
     struct.pack_into('<Q', data, at, T0SZ_USER)
     if not any(line.startswith(f'{T0SZ_GLOBAL} holds {T0SZ_BOOT}') for line in red):
         raise SystemExit(f'the check takes a kernel whose {T0SZ_GLOBAL} holds {T0SZ_BOOT}')
+    *_, at = lockdown_oid(data, table)
+    data[at + 7] ^= 0x80
+    red = failures(data, table, key, headers)
+    data[at + 7] ^= 0x80
+    if not any(line.startswith(f'{LOCKDOWN} is OID') for line in red):
+        raise SystemExit(f'the check takes a kernel whose {LOCKDOWN} is not read only')
     for text in STRINGS + KEY_STORE + INITPROC:
         places, at = [], data.find(text)
         while at >= 0:
@@ -221,6 +244,8 @@ def main():
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
+    number, kind, _ = lockdown_oid(data, table)
+    print(f'{LOCKDOWN}: OID {number} kind {kind:#x}, as {LOCKDOWN_BASE}; the kind without CTLFLAG_RD refused')
     print('apfs_boot_util shim: ' + ', '.join(repr(text) for text in STRINGS) +
           ' in the kernel; each with a changed byte refused')
     print('AppleKeyStore: ' + ', '.join(repr(text) for text in KEY_STORE) +
