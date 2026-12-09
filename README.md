@@ -22,7 +22,7 @@ and every watchdog bite lands in fastboot. On the tablet:
   (Kernel), `mount-phase-1` and `mount-phase-2` run it, the boot tasks go on to `init_exclavekit`, and about 1 s later
   launchd exits with SIGABRT, which ends the boot (2026-12-09, port 32aafd1, stage 6c-first image c8834377). Before its
   first boot task launchd prints `failed to find AppleKeyStore service`. Stages 7c-first and 7c add the key store
-  service (Kernel), and no image of them has booted yet.
+  service (Kernel), and no image of them has booted yet (2026-12-10, port 95139c1).
 
 ## Build
 
@@ -219,13 +219,13 @@ watchdog thread is not touched.
 With `offline-key-events=1`, `native_key_store_start` of `package/KeyStore.cpp` registers the `AppleKeyStore` class of
 UniXNU's AppleKeyStoreState component, starts one on IOResources and prints an `AppleKeyStore: service started` line,
 which says whether the user client is on. launchd looks the service up before its first boot task, and without it prints
-`failed to find AppleKeyStore service` (stage 6a, 2026-12-10). With `aks=1` the service opens a user client that answers
-libaks's key store state queries: no keybag, no passcode, nothing locked. It wraps keys in software, keyed from
-`/chosen` `unique-chip-id`, so it is no hardware data protection. The first user client and the first error of each
-selector each print an `AppleKeyStore:` line. The class already registered, or a registration or start that fails, stops
-the boot with an `AppleKeyStore:` panic. Without `offline-key-events=1` nothing starts. The archive takes the
-component's `NativeKeyStoreEvents.o` with its kernel start initializer removed, so the class registers only there, and
-the build refuses the object as built.
+`failed to find AppleKeyStore service` (stage 6c-first image 1f0035fa, 2026-12-10, +90.187 s on the console). With
+`aks=1` the service opens a user client that answers libaks's key store state queries: no keybag, no passcode, nothing
+locked. It wraps keys in software, keyed from `/chosen` `unique-chip-id`, so it is no hardware data protection. The
+first user client and the first error of each selector each print an `AppleKeyStore:` line. The class already
+registered, or a registration or start that fails, stops the boot with an `AppleKeyStore:` panic. Without
+`offline-key-events=1` nothing starts. The archive takes the component's `NativeKeyStoreEvents.o` with its kernel start
+initializer removed, so the class registers only there, and the build refuses the object as built.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -279,15 +279,15 @@ cover the size its verification record checked.
 
 From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with
 `age -d -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built
-from them fits stages 4 to 6c (Stages); a `--kernel-arg` replaces the board argument of the same name.
+from them fits stages 4 to 7c (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
-The kernel of stages 3 to 6c carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
+The kernel of stages 3 to 7c carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
 the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
 `kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel
 arguments, then the LZMA pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it.
 `unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
 --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
-was sealed. Stages 3 to 6c need the report, and the check refuses a kernel probed with anything but the bars alone
+was sealed. Stages 3 to 7c need the report, and the check refuses a kernel probed with anything but the bars alone
 (`--no-reset`). Stage 4:
 
 ```
@@ -446,7 +446,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, and
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
   kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
-  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@8c70daf8, Copyright (c) 2026, NativeKeyStoreEvents
+  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents
   contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
   `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
   both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
