@@ -335,7 +335,9 @@ only, `usb-console=1` on stages 4 to 6c, `smp=1` on stage 4-smp only and never b
 `native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist`, and the storage arguments of its stage,
 nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
 `interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics,
-and `apfs-boot-shim=1` (Kernel).
+and `apfs-boot-shim=1` (Kernel). Stages 6a to 6c may also carry `exec-log=1`, and no other stage: the kernel then prints
+every program it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check
+refuses any other value.
 The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
