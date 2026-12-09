@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import tomllib
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,12 +22,15 @@ ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'she
 AUTORESET_MAX = 2400
 PING_PERIOD = 10
 INPUTS = {'kernel': 'kernel.macho', 'trust_cache': 'kernel.macho.trustcache', 'data_ramdisk': 'scratch-data.img',
-          'root_policies': 'kernel.macho.vroot'}
+          'root_policies': 'kernel.macho.vroot', 'gpu_addon': 'kernel.macho.gpuaddon'}
 DEVICE = Path(__file__).resolve().parents[1]
 WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
+ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
+SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
+LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256 = 0x1d, 0xfade0cc0, 0xfade0c02, 2
 
 
 def expected(stage):
@@ -40,7 +44,8 @@ def expected(stage):
         wanted['native-ufs-probe'] = PROBES[stage]
     if at >= STAGES.index('6a'):
         wanted.update({'native-ufs-root': '1', 'native-source-storage': '1', 'disable-watchdogd': '1',
-                       'sched_preemption_disable_debug_mode': '0', 'interrupt-masked-debug-mode': '0'})
+                       'sched_preemption_disable_debug_mode': '0', 'interrupt-masked-debug-mode': '0',
+                       'apfs-boot-shim': '1'})
     if at >= STAGES.index('6b'):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
@@ -114,10 +119,100 @@ def adt_facts(blob):
 
 
 def root_record_failures(memory, vmm):
-    failures = [] if 'RootPolicies' in memory else ['/chosen/memory-map has no RootPolicies record']
+    failures = [f'/chosen/memory-map has no {record} record' for record in ROOT_RECORDS if record not in memory]
     if vmm != struct.pack('<I', 1):
         failures.append('/defaults vmm-present is not 1, so AMFI waits for a PMGR')
     return failures
+
+
+def addon_files(blob):
+    if len(blob) < 24 or blob[:8] != b'NGPUADD2' or struct.unpack_from('<Q', blob, 16)[0] != len(blob):
+        return None
+    files, at = {}, 24
+    try:
+        for _ in range(struct.unpack_from('<I', blob, 8)[0]):
+            length, mode, size, packed = struct.unpack_from('<IIQQ', blob, at)
+            at += 24
+            if not 2 <= length <= 160 or blob[at + length - 1] or not packed:
+                return None
+            name = blob[at:at + length - 1].decode()
+            at += (length + 7) & ~7
+            body = zlib.decompress(blob[at:at + packed])
+            at += (packed + 7) & ~7
+            if len(body) != size or name in files or at > len(blob):
+                return None
+            files[name] = (mode, body)
+    except (struct.error, IndexError, UnicodeDecodeError, zlib.error):
+        return None
+    return files if at == len(blob) else None
+
+
+def cdhash(binary):
+    try:
+        if struct.unpack_from('<I', binary)[0] != 0xfeedfacf:
+            return None
+        at, signatures = 32, []
+        for _ in range(struct.unpack_from('<I', binary, 16)[0]):
+            command, size = struct.unpack_from('<II', binary, at)
+            if size < 8:
+                return None
+            if command == LC_CODE_SIGNATURE:
+                signatures.append(struct.unpack_from('<II', binary, at + 8))
+            at += size
+        if len(signatures) != 1:
+            return None
+        start, size = signatures[0]
+        blob = binary[start:start + size]
+        magic, length, count = struct.unpack_from('>III', blob)
+        if magic != SUPERBLOB or length > len(blob):
+            return None
+        found = []
+        for index in range(count):
+            kind, at = struct.unpack_from('>II', blob, 12 + 8 * index)
+            if kind == 0 or 0x1000 <= kind < 0x1005:
+                magic, length = struct.unpack_from('>II', blob, at)
+                if magic == CODEDIRECTORY and blob[at + 37] == SHA256 and at + length <= len(blob):
+                    found.append(hashlib.sha256(blob[at:at + length]).digest()[:20])
+    except (struct.error, IndexError):
+        return None
+    return found[0] if len(found) == 1 else None
+
+
+def trust_entries(bundle):
+    try:
+        count = struct.unpack_from('<I', bundle)[0]
+        if not 1 <= count <= 128:
+            return None
+        starts = list(struct.unpack_from(f'<{count}I', bundle, 4)) + [len(bundle)]
+        entries = {}
+        for index in range(count):
+            module = bundle[starts[index]:starts[index + 1]]
+            version, size = struct.unpack_from('<I', module)[0], struct.unpack_from('<I', module, 20)[0]
+            if version != 2 or len(module) != 24 + 24 * size:
+                return None
+            entries.update((module[24 + 24 * i:44 + 24 * i], module[44 + 24 * i]) for i in range(size))
+    except struct.error:
+        return None
+    return entries
+
+
+def shim_failures(addon, trust):
+    files = addon_files(addon)
+    if files is None:
+        return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
+    if sorted(files) != [SHIM]:
+        return [f'the GPU addon holds {sorted(files)}, not {SHIM} alone'], None
+    mode, body = files[SHIM]
+    failures = [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
+    digest = cdhash(body)
+    if digest is None:
+        return failures + [f'{SHIM} has no one SHA-256 CodeDirectory'], None
+    entries = trust_entries(trust)
+    if entries is None:
+        failures.append('the trust cache is no bundle of version 2 modules')
+    elif entries.get(digest) != SHA256:
+        failures.append(f'the trust cache holds no SHA-256 entry for CDHash {digest.hex()} of {SHIM}')
+    return failures, digest.hex()
 
 
 def seed_bytes(path):
@@ -237,11 +332,19 @@ def main():
                 if entry['args'] != prepared['kernel_args']:
                     entry['failures'].append('args differ from the line the kernel was sealed with: '
                                              f'{prepared["kernel_args"]}')
-        policies = []
+        policies, shim = [], None
         if root:
             carried = unixnu / 'Payloads' / INPUTS['root_policies']
             policies = (policy_failures(carried.read_bytes(), json.loads(args.storage_report.read_text()))
                         if carried.is_file() else ['the payload carries no root policies'])
+            addon, trust = (unixnu / 'Payloads' / INPUTS[key] for key in ('gpu_addon', 'trust_cache'))
+            if not addon.is_file():
+                policies.append('the payload carries no GPU addon, which holds the apfs_boot_util shim')
+            elif not trust.is_file():
+                policies.append('the payload carries no trust cache for the apfs_boot_util shim')
+            else:
+                found, shim = shim_failures(addon.read_bytes(), trust.read_bytes())
+                policies += found
         inputs = {}
         for key, name in INPUTS.items():
             given = getattr(args, key)
@@ -263,7 +366,8 @@ def main():
         failures.append(f'the kernel was prepared with the probe options {prepared.get("probe")}, '
                         f'where stage {args.stage} takes {PREPARED_PROBE}')
     report = {'payload': str(args.payload), 'payload_sha256': sha256(args.payload), 'stage': args.stage,
-              'entries': entries, 'inputs': inputs, 'result': 'FAIL' if failures else 'PASS', 'failures': failures}
+              'entries': entries, 'inputs': inputs, 'shim_cdhash': shim, 'result': 'FAIL' if failures else 'PASS',
+              'failures': failures}
     text = json.dumps(report, indent=2)
     if any(mark in text.lower() for mark in marks):
         raise SystemExit('FAIL: the report carries the unique-chip-id value and is withheld')

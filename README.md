@@ -72,8 +72,10 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
   string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program`
   calls the launchd job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the
-  `machdep.virtual_address_size` handler reports 47 and `gT0Sz` holds 17. `scripts/pack-tb321fu-kernel.py` expands
-  the stream again and compares it with `kernel.macho` before it writes it.
+  `machdep.virtual_address_size` handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined
+  and the kernel holds the `owner Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim`
+  strings, so the boot shim path is compiled in. `scripts/pack-tb321fu-kernel.py` expands the stream again and
+  compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first, 6c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -84,7 +86,13 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   lowers both to 1 GiB for the run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py`
   mounts each seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
   `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size.
-- `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle.
+- `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
+  with the CDHash of UniXNU's `apfs_boot_util` (Kernel). The IPSW modules stay byte for byte, and
+  `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool as
+  `bootshim/apfs_boot_util`. The run builds the tool with UniXNU's `build_boot_shims` and appends its CDHash with
+  UniXNU's `trust-append-module.py`. It stops when the CDHash `codesign` reports differs from the one
+  `check-tb321fu-payload.py` computes from the CodeDirectory, or when that check refuses the addon and the bundle.
+  `boot-shims.json` holds the CDHash and the sha256 of the tool, the addon and both bundles.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -186,6 +194,18 @@ changed or after 3 write errors in a row.
 `disabled.plist` and prints a `tb321fu watchdogd:` line. A failure is printed and the boot goes on. The kernel's own
 watchdog thread is not touched.
 
+launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
+volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
+other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
+2026-12-09). The kernel mounts Data itself, and `/System/Volumes/VM` is a firmlink to `/private/var/vm` on Data. With
+`apfs-boot-shim=1`, after the Data mount, the kernel writes the payload's GPU addon below `/private/var/ngpu` on Data.
+It then shows `/private/var/ngpu/bootshim` over `/System/Library/Filesystems/apfs.fs/Contents/Resources` as a read
+only union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the owner
+`apfs_boot_util` is the one at that path, with the sealed `apfs_checkseal` still beside it. This is UniXNU's
+`macos-apfs-boot-shim.patch` in the profile's series. The owner tool, UniXNU's
+`scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and returns 0. Its CDHash
+is in the payload's trust cache (CI). The stages carry no `gpu-addon=1`, so the kernel mounts no GPU plugin.
+
 The build exports ShengUfs at its pin and applies each patch of `patches/ufs/series` alone to it, then all of them. It
 refuses a patch that changes a line outside the ranges the recipe lists for that patch by name, and three fixture
 patches at every build: a change to `RootLayout.h` line 108, a line added inside `hostStopQueue`, and a change to the
@@ -270,8 +290,16 @@ takes `root-policies.bin` of the kernel artifact from `build/tb321fu-source-stor
 a bundle other than the report's, a header other than the committed one in `scripts/policies/26C5035r`, a key other
 than the committed public key, a device tree without the `RootPolicies` record, and a `vmm-present` other than 1.
 
+From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
+(`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. DarwinBoot hands
+the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. It refuses a payload whose
+addon is no NGPUADD2 file of the size its header gives, or holds anything but `bootshim/apfs_boot_util` with mode
+755. It also refuses a device tree without the `GpuAddon` record, and a trust cache with no SHA-256 entry for the
+tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of the SHA-256 of the
+one SHA-256 CodeDirectory blob.
+
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
-MiB and the trust cache. The 136 MiB plain kernel does not fit the ABL budget.
+MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
 
 `scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
 kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live
@@ -288,8 +316,9 @@ menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dea
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
 only, `usb-console=1` on stages 4 to 6c, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
 `native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist`, and the storage arguments of its stage,
-nothing else. From stage 6a they also carry `disable-watchdogd=1`, and `sched_preemption_disable_debug_mode=0` and
-`interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics.
+nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
+`interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics,
+and `apfs-boot-shim=1` (Kernel).
 The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
@@ -373,7 +402,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   UniXNU@0c1bac3d, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
   `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, and
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
-  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause.
+  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause. The package
+  workflow builds the boot shim with `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash
+  with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from
@@ -388,4 +419,5 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c`
   of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
   `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row,
-  with its open rule in `package/BootLogOpen.h`.
+  with its open rule in `package/BootLogOpen.h`. The trustcache artifact's `apfs_boot_util` is built from
+  `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names MIT.

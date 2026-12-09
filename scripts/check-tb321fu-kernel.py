@@ -10,8 +10,9 @@ from pathlib import Path
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
            '_native_ufs_store_open', '_native_source_root_policies_load', '_native_ram_block_volume_seed',
            '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start',
-           '_pmap_apply_user_tcr')
+           '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
+STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0')
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLER, CALLEE = '_load_init_program', '_sheng_boot_watchdog_policy'
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
@@ -115,6 +116,7 @@ def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
+    found += [f'the string {text!r} is not in the kernel' for text in STRINGS if text not in data]
     builtin = table.get('_PE_builtin_boot_args', [])
     if len(builtin) != 1 or not builtin[0][1]:
         found.append(f'_PE_builtin_boot_args: {len(builtin)} definitions, not the one weak default of the profile')
@@ -181,6 +183,18 @@ def main():
     struct.pack_into('<Q', data, at, T0SZ_USER)
     if not any(line.startswith(f'{T0SZ_GLOBAL} holds {T0SZ_BOOT}') for line in red):
         raise SystemExit(f'the check takes a kernel whose {T0SZ_GLOBAL} holds {T0SZ_BOOT}')
+    for text in STRINGS:
+        places, at = [], data.find(text)
+        while at >= 0:
+            places.append(at)
+            at = data.find(text, at + 1)
+        for at in places:
+            data[at] ^= 0x20
+        red = failures(data, table, key, headers)
+        for at in places:
+            data[at] ^= 0x20
+        if f'the string {text!r} is not in the kernel' not in red:
+            raise SystemExit(f'the check takes a kernel without the string {text!r}')
     for at in call_sites(data, table, CALLER, CALLEE):
         struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] + 1)
     red = failures(data, table, key, headers)
@@ -195,6 +209,8 @@ def main():
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
+    print('apfs_boot_util shim: ' + ', '.join(repr(text) for text in STRINGS) + ' in the kernel; each with a changed byte '
+          'refused')
     print('PASS')
 
 

@@ -68,12 +68,45 @@ jobs:
           mkdir -p "$out"
           ./unixnu ipsw fetch StaticTrustCache Cryptex1,SystemTrustCache Cryptex1,AppTrustCache -D ../device --os "$OS_PROFILE" \
             | grep -v '^== ' > "$out/members.txt"
-          tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/trustcache.bin"
+          tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/ipsw-trustcache.bin"
+          python3 - "$out" ../device/scripts/check-tb321fu-payload.py <<'PY'
+          import hashlib, importlib.util, json, sys
+          from pathlib import Path
+          out = Path(sys.argv[1]).resolve()
+          def module(name, path):
+              spec = importlib.util.spec_from_file_location(name, path)
+              loaded = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(loaded)
+              return loaded
+          runtime, check = module('boot_runtime', 'scripts/build-boot-runtime.py'), module('check', sys.argv[2])
+          work = out / 'shims'
+          work.mkdir()
+          addon = runtime.build_boot_shims(work).replace(out / 'boot-shims.bin')
+          shim = work / 'boot-shims/bootshim/apfs_boot_util'
+          cdhash = runtime.verified_cdhash(shim)
+          computed = check.cdhash(shim.read_bytes())
+          if computed is None or computed.hex() != cdhash:
+              raise SystemExit(f'codesign gives CDHash {cdhash}, the payload check {computed and computed.hex()}')
+          runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash)
+          failures, found = check.shim_failures(addon.read_bytes(), (out / 'trustcache.bin').read_bytes())
+          if failures or found != cdhash:
+              raise SystemExit(f'the payload check refuses the shim: {failures}')
+          digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          report = {'cdhash': cdhash, 'apfs_boot_util_sha256': digest(shim),
+                    'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
+                    'trustcache_sha256': digest(out / 'trustcache.bin'),
+                    'ipsw_trustcache_sha256': digest(out / 'ipsw-trustcache.bin')}
+          (out / 'boot-shims.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps(report, indent=2))
+          PY
           cd "$out"
-          shasum -a 256 trustcache.bin trustcache.bin.json
-          cat trustcache.bin.json
-          for f in trustcache.bin trustcache.bin.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
-          shasum -a 256 trustcache.bin.age trustcache.bin.json.age > SHA256SUMS
+          shasum -a 256 trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json
+          cat ipsw-trustcache.bin.json
+          for f in trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json; do
+            age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
+          done
+          shasum -a 256 trustcache.bin.age ipsw-trustcache.bin.json.age boot-shims.bin.age boot-shims.json.age \
+            > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -82,7 +115,9 @@ jobs:
           if-no-files-found: error
           path: |
             out/trustcache/trustcache.bin.age
-            out/trustcache/trustcache.bin.json.age
+            out/trustcache/ipsw-trustcache.bin.json.age
+            out/trustcache/boot-shims.bin.age
+            out/trustcache/boot-shims.json.age
             out/trustcache/SHA256SUMS
       - name: kernel
         working-directory: UniXNU
