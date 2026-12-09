@@ -1,0 +1,42 @@
+diff --git a/bsd/dev/arm64/sysctl.c b/bsd/dev/arm64/sysctl.c
+index 97e59c9..f14db3e 100644
+--- a/bsd/dev/arm64/sysctl.c
++++ b/bsd/dev/arm64/sysctl.c
+@@ -1,6 +1,7 @@
+ /*
+  * Copyright (c) 2003-2007 Apple Inc. All rights reserved.
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-09: machdep.virtual_address_size reports the user range of T0SZ_USER. */
+ #include <sys/param.h>
+ #include <sys/kernel.h>
+ #include <sys/sysctl.h>
+@@ -319,7 +320,7 @@ static int
+ virtual_address_size SYSCTL_HANDLER_ARGS
+ {
+ #pragma unused(arg1, arg2, oidp)
+-	int return_value = 64 - T0SZ_BOOT;
++	int return_value = 64 - T0SZ_USER;
+ 	return SYSCTL_OUT(req, &return_value, sizeof(return_value));
+ }
+ 
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+index 837ecc1..a743c75 100644
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -27,6 +27,7 @@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-07: __TEXT is mapped without the contiguous hint when it overlaps __PRELINK_TEXT. */
+ /* Changed by UniXNU-sheng on 2026-10-28 (b822327), carried by UniXNU-tb321fu on 2026-12-09: arm_vm_init applies the user TCR once TTBR0 holds the invalid table. */
++/* Changed by UniXNU-tb321fu on 2026-12-09: gT0Sz holds the user range of T0SZ_USER. */
+ 
+ #include <mach_kdp.h>
+ #include <debug.h>
+@@ -127,7 +128,7 @@ SECURITY_READ_ONLY_LATE(vm_offset_t) vm_kernelcache_top;
+ SECURITY_READ_ONLY_LATE(unsigned long) gVirtBase;
+ SECURITY_READ_ONLY_LATE(unsigned long) gPhysBase;
+ SECURITY_READ_ONLY_LATE(unsigned long) gPhysSize;
+-SECURITY_READ_ONLY_LATE(unsigned long) gT0Sz = T0SZ_BOOT;
++SECURITY_READ_ONLY_LATE(unsigned long) gT0Sz = T0SZ_USER;
+ SECURITY_READ_ONLY_LATE(unsigned long) gT1Sz = T1SZ_BOOT;
+ 
+ /* 23543331 - step 1 of kext / kernel __TEXT and __DATA colocation is to move

@@ -71,15 +71,18 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   `_native_owner_root_authenticated_opens` is defined, so the owner root open gate is compiled in, the RPMB, cached
   store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
   string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program`
-  calls the launchd job policy, and `_pmap_user_va_bits` returns 47. `scripts/pack-tb321fu-kernel.py` expands the
-  stream again and compares it with `kernel.macho` before it writes it.
-- `data-seed`: two packed Data seeds of one Data volume, about 20 MiB each, with no account and no automatic login.
-  `data.dbr` holds it in a 237 GiB container for the Data store of stages 6c-first and 6c. `data-ram.dbr` holds it in
-  a 2 GiB container for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the writes of a disk of at most
-  2 GiB in RAM, and a larger disk takes writes only through the store. UniXNU's `make-macos-data-seed.py` and
-  `seed-data-grow.py` take 3 GiB at least, and `patches/unixnu/seed-floor-2gib.patch` lowers both to 2 GiB for the
-  run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py` mounts each seed read only and
-  refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
+  calls the launchd job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the
+  `machdep.virtual_address_size` handler reports 47 and `gT0Sz` holds 17. `scripts/pack-tb321fu-kernel.py` expands
+  the stream again and compares it with `kernel.macho` before it writes it.
+- `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
+  automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
+  6c-first, 6c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
+  keeps the writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a
+  larger disk takes writes only through the store. The kernel runs in 2 GiB, and swap lands on Data too, so the RAM
+  seed is half of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
+  `make-macos-data-seed.py` and `seed-data-grow.py` take 3 GiB at least, and `patches/unixnu/seed-floor-1gib.patch`
+  lowers both to 1 GiB for the run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py`
+  mounts each seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
   `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle.
 
@@ -124,8 +127,14 @@ kernel page table from it with the MMU off, and the boot core wrote it with the 
 `sheng-user-va-47bit.patch` gives user address spaces 47 bits. The 4 KiB kernel of UniXNU's BCM2837 target maps 38
 bits with TTBR0, and the macOS user address space reaches 0x7FFFFE000000 (`macos-user-address-space.patch`), so a user
 mapping above 256 GiB passed the VM and panicked at its first fault. User pmaps take a four-level 4 KiB layout with
-T0SZ 17. Each core sets that TCR once it runs at kernel addresses, with TTBR0 walks off until TTBR0 holds a user table,
-and TTBR1 keeps the kernel's 38 bits. The patch is the `T0SZ_USER` part of UniXNU-sheng's iPadOS bring-up patch.
+T0SZ 17. Each core sets that TCR once it runs at kernel addresses, with TTBR0 walks off until TTBR0 holds the empty
+table or a user table, and TTBR1 keeps the kernel's 38 bits. The PAC error code match of EnhancedPAC2 cores takes the
+same range. The patch is the `T0SZ_USER` hunks of UniXNU-sheng's iPadOS bring-up patch for `proc_reg.h`,
+`arm_init.c`, `start.s`, `pmap.c`, `pmap.h`, `pmap_pt_geometry.h`, `arm_vm_init.c`, `vm_param.h` and `sleh.c`,
+without sheng's comments and none of its other hunks.
+
+`tb321fu-user-va-width.patch` gives user space the same width: `machdep.virtual_address_size` reports 47, which user
+code reads to build its pointer masks, and `gT0Sz` holds 17.
 
 `tb321fu-usb-console.patch` puts the kernel console on the USB cable as a CDC ACM serial port when the boot arguments
 carry `usb-console=1`. Every byte `console_write` and `console_write_unbuffered` take goes into a 512 KiB ring, from the
@@ -245,8 +254,8 @@ published.
 
 The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot
 hands the packed file to the kernel, where a dense copy would take the volume's whole container.
-`check-tb321fu-payload.py` refuses a DBRDISK1 seed without that record. At stages 6a and 6b it refuses a seed above
-2 GiB, and at 6c-first and 6c a seed of 2 GiB or less.
+`check-tb321fu-payload.py` refuses a DBRDISK1 seed without that record. It reads the seed each entry's `initrd`
+names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first, 6c and `routine` one of 2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
@@ -349,15 +358,15 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
   `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
   `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
-  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch` and
-  `tb321fu-boot-watchdog-policy.patch`: changes to
+  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`,
+  `tb321fu-boot-watchdog-policy.patch` and `tb321fu-user-va-width.patch`: changes to
   Apple's XNU, each with a dated notice line in every file it changes. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
   kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
-  under its license, and `patches/unixnu/seed-floor-2gib.patch`, a change to UniXNU's `make-macos-data-seed.py` and
+  under its license, and `patches/unixnu/seed-floor-1gib.patch`, a change to UniXNU's `make-macos-data-seed.py` and
   `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
   `NativeUfs.cpp`, `RootQueue.h` and `RootLayout.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name
   BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of

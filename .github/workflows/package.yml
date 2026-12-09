@@ -16,7 +16,7 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   OS_PROFILE: macos-27.3-26C5035r
   DATA_GIB: 237
-  RAM_DATA_GIB: 2
+  RAM_DATA_GIB: 1
 
 jobs:
   kernel:
@@ -144,7 +144,7 @@ jobs:
           git -C UniXNU checkout "$commit"
           git -C UniXNU submodule update --init --depth 1 -- drivers/DarwinBoot
           git -C UniXNU checkout "$grow" -- scripts/seed-data-grow.py
-          git -C UniXNU apply ../device/patches/unixnu/seed-floor-2gib.patch
+          git -C UniXNU apply ../device/patches/unixnu/seed-floor-1gib.patch
       - name: tools
         env:
           IPSW_VERSION: 3.1.758
@@ -201,7 +201,8 @@ jobs:
           for name, key in (('seed-check.json', 'DATA_GIB'), ('seed-check-ram.json', 'RAM_DATA_GIB')):
               size, gib = json.load(open(name))['logical_bytes'], int(os.environ[key])
               print(f'{name}: logical_bytes {size} ({size:#x})')
-              assert size == gib * 1024**3, f'{name}: {size} bytes, not {gib} GiB'
+              if size != gib * 1024**3:
+                  raise SystemExit(f'{name}: {size} bytes, not {gib} GiB')
           PY
           shasum -a 256 data.dbr data-ram.dbr seed-check.json seed-check-ram.json
           for f in data.dbr data-ram.dbr seed-check.json seed-check-ram.json; do

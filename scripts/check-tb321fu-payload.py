@@ -26,8 +26,7 @@ DEVICE = Path(__file__).resolve().parents[1]
 WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
-RAM_SEED_MAX = 0x80000000
-RAM_STAGES, STORE_STAGES = ('6a', '6b'), ('6c-first', '6c')
+RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 
 
 def expected(stage):
@@ -129,16 +128,20 @@ def seed_bytes(path):
     return path.stat().st_size
 
 
+def store_stage(stage):
+    return STAGES.index(stage) >= STAGES.index('6c-first')
+
+
 def seed_failures(logical, stage):
-    if stage not in RAM_STAGES + STORE_STAGES:
+    if stage not in RAM_STAGES and not store_stage(stage):
         return []
     if logical is None:
-        return [f'the payload carries no Data seed, which stage {stage} mounts']
+        return [f'the entry carries no Data seed, which stage {stage} mounts']
     if stage in RAM_STAGES and logical > RAM_SEED_MAX:
-        return [f'the Data seed holds {logical} bytes, above the {RAM_SEED_MAX:#x} that NativeRamBlock keeps in RAM: '
-                f'stage {stage} writes Data to RAM only']
-    if stage in STORE_STAGES and logical <= RAM_SEED_MAX:
-        return [f'the Data seed holds {logical} bytes, not above {RAM_SEED_MAX:#x}: '
+        return [f'the Data seed holds {logical} bytes, above {RAM_SEED_MAX:#x}, half the 2 GiB the kernel runs in: '
+                f'stage {stage} keeps Data in RAM']
+    if store_stage(stage) and logical <= RAM_PATH_MAX:
+        return [f'the Data seed holds {logical} bytes, not above {RAM_PATH_MAX:#x}, which NativeRamBlock keeps in RAM: '
                 f'stage {stage} takes the store\'s seed']
     return []
 
@@ -191,12 +194,13 @@ def main():
             failures += [f'{key} is not allowed on an xnu entry' for key in sorted(set(entry) - ENTRY_KEYS)]
             if not entry.get('id'):
                 failures.append(f'xnu entry {index} ({entry.get("title", "no title")}) has no id')
-            initrd = 'none'
+            initrd, seed = 'none', None
             if entry.get('initrd'):
                 path = unixnu / entry['initrd']
                 if path.is_file():
                     with path.open('rb') as stream:
                         initrd = 'packed' if stream.read(8) == b'DBRDISK1' else 'dense'
+                    seed = seed_bytes(path)
                 else:
                     failures.append(f'initrd {entry["initrd"]} is not in the payload')
                     initrd = 'missing'
@@ -221,9 +225,10 @@ def main():
             if initrd in RAMDISK_RECORDS and records is not None and records != RAMDISK_RECORDS[initrd]:
                 failures.append(f'initrd {initrd} with the memory-map records {records}, '
                                 f'where DarwinBoot needs {RAMDISK_RECORDS[initrd]}')
+            failures += seed_failures(seed, args.stage)
             entries.append({'id': entry.get('id') or f'#{index}', 'args': line, 'initrd': initrd,
-                            'ramdisk_records': records, 'unique_chip_id': {'set': chip_set, 'equal_to_file': chip_equal},
-                            'failures': failures})
+                            'data_seed_bytes': seed, 'ramdisk_records': records,
+                            'unique_chip_id': {'set': chip_set, 'equal_to_file': chip_equal}, 'failures': failures})
         prepared_kernel = False
         if prepared:
             carried = unixnu / 'Payloads' / INPUTS['kernel']
@@ -237,8 +242,6 @@ def main():
             carried = unixnu / 'Payloads' / INPUTS['root_policies']
             policies = (policy_failures(carried.read_bytes(), json.loads(args.storage_report.read_text()))
                         if carried.is_file() else ['the payload carries no root policies'])
-        carried = unixnu / 'Payloads' / INPUTS['data_ramdisk']
-        data_seed = seed_bytes(carried) if carried.is_file() else None
         inputs = {}
         for key, name in INPUTS.items():
             given = getattr(args, key)
@@ -248,7 +251,6 @@ def main():
 
     failures = [f'entry {entry["id"]}: {failure}' for entry in entries for failure in entry['failures']]
     failures += policies
-    failures += seed_failures(data_seed, args.stage)
     if not entries:
         failures.append('no xnu entry in unixnu.toml')
     if len({entry['id'] for entry in entries}) != len(entries):
@@ -261,7 +263,6 @@ def main():
         failures.append(f'the kernel was prepared with the probe options {prepared.get("probe")}, '
                         f'where stage {args.stage} takes {PREPARED_PROBE}')
     report = {'payload': str(args.payload), 'payload_sha256': sha256(args.payload), 'stage': args.stage,
-              'data_seed_bytes': data_seed,
               'entries': entries, 'inputs': inputs, 'result': 'FAIL' if failures else 'PASS', 'failures': failures}
     text = json.dumps(report, indent=2)
     if any(mark in text.lower() for mark in marks):

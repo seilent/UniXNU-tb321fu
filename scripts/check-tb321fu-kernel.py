@@ -9,12 +9,14 @@ from pathlib import Path
 
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
            '_native_ufs_store_open', '_native_source_root_policies_load', '_native_ram_block_volume_seed',
-           '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start')
+           '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start',
+           '_pmap_apply_user_tcr')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLER, CALLEE = '_load_init_program', '_sheng_boot_watchdog_policy'
-USER_VA, USER_VA_BITS = '_pmap_user_va_bits', 47
-MOVZ_W0, RETURNS = 0x52800000, (0xd65f03c0, 0xd65f0fff)
+USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
+SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
+MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
 
 
 def tool(name):
@@ -70,18 +72,36 @@ def call_sites(data, table, function, callee):
     return sites
 
 
-def user_va_bits(data, table):
-    rows = table.get(USER_VA, [])
+def movz(data, table, name, limit):
+    rows = table.get(name, [])
     if len(rows) != 1:
-        return None, None
-    at = offset(data, rows[0][0], 16)
-    for index in range(0, 16, 4):
+        return []
+    at = offset(data, rows[0][0], limit)
+    found = []
+    for index in range(0, limit, 4):
         word = struct.unpack_from('<I', data, at + index)[0]
-        if word & 0xffe0001f == MOVZ_W0:
-            return (word >> 5) & 0xffff, at + index
+        if word & MOVZ_MASK == MOVZ_W:
+            found.append(((word >> 5) & 0xffff, word & 0x1f, at + index))
         if word in RETURNS:
             break
-    return None, None
+    return found
+
+
+def user_va_bits(data, table):
+    return next(((imm, at) for imm, rd, at in movz(data, table, USER_VA, 16) if rd == 0), (None, None))
+
+
+def sysctl_va_bits(data, table):
+    hits = [(imm, at) for imm, _, at in movz(data, table, SYSCTL_VA, 64) if imm in (USER_VA_BITS, BOOT_VA_BITS)]
+    return hits[0] if len(hits) == 1 else (None, None)
+
+
+def t0sz_global(data, table):
+    rows = table.get(T0SZ_GLOBAL, [])
+    if len(rows) != 1:
+        return None, None
+    at = offset(data, rows[0][0], 8)
+    return struct.unpack_from('<Q', data, at)[0], at
 
 
 def policies(directory):
@@ -119,6 +139,13 @@ def failures(data, table, key, headers):
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
+    bits, _ = sysctl_va_bits(data, table)
+    if bits != USER_VA_BITS:
+        found.append(f'{SYSCTL_VA} reports {bits}, not the {USER_VA_BITS} bit user range of '
+                     'tb321fu-user-va-width.patch')
+    value, _ = t0sz_global(data, table)
+    if value != T0SZ_USER:
+        found.append(f'{T0SZ_GLOBAL} holds {value}, not the T0SZ {T0SZ_USER} of tb321fu-user-va-width.patch')
     return found
 
 
@@ -140,13 +167,20 @@ def main():
         data[at] ^= flip
         if not red:
             raise SystemExit(f'the check takes a kernel with a changed {name}')
-    _, at = user_va_bits(data, table)
-    word = struct.unpack_from('<I', data, at)[0]
-    struct.pack_into('<I', data, at, MOVZ_W0 | 38 << 5)
+    for name, (_, at), prefix in ((USER_VA, user_va_bits(data, table), f'{USER_VA} returns {BOOT_VA_BITS}'),
+                                  (SYSCTL_VA, sysctl_va_bits(data, table), f'{SYSCTL_VA} reports {BOOT_VA_BITS}')):
+        word = struct.unpack_from('<I', data, at)[0]
+        struct.pack_into('<I', data, at, word & ~(0xffff << 5) | BOOT_VA_BITS << 5)
+        red = failures(data, table, key, headers)
+        struct.pack_into('<I', data, at, word)
+        if not any(line.startswith(prefix) for line in red):
+            raise SystemExit(f'the check takes a kernel whose {name} gives {BOOT_VA_BITS}')
+    _, at = t0sz_global(data, table)
+    struct.pack_into('<Q', data, at, T0SZ_BOOT)
     red = failures(data, table, key, headers)
-    struct.pack_into('<I', data, at, word)
-    if not any(line.startswith(f'{USER_VA} returns 38') for line in red):
-        raise SystemExit(f'the check takes a kernel whose {USER_VA} returns 38')
+    struct.pack_into('<Q', data, at, T0SZ_USER)
+    if not any(line.startswith(f'{T0SZ_GLOBAL} holds {T0SZ_BOOT}') for line in red):
+        raise SystemExit(f'the check takes a kernel whose {T0SZ_GLOBAL} holds {T0SZ_BOOT}')
     for at in call_sites(data, table, CALLER, CALLEE):
         struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] + 1)
     red = failures(data, table, key, headers)
@@ -158,7 +192,9 @@ def main():
     print(f'anchor: the kernel links trusted-key.bin, sha256 {hashlib.sha256(key).hexdigest()[:16]}, which all '
           f'{len(headers)} headers sign; a changed byte refused')
     print(f'{CALLER}: calls {CALLEE}; a call moved by one instruction refused')
-    print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of 38 refused')
+    print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
+    print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
+    print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
     print('PASS')
 
 

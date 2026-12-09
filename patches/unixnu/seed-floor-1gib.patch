@@ -1,5 +1,5 @@
 diff --git a/scripts/make-macos-data-seed.py b/scripts/make-macos-data-seed.py
-index 3e52e71..0e8fd31 100644
+index 3e52e71..9ef84c0 100644
 --- a/scripts/make-macos-data-seed.py
 +++ b/scripts/make-macos-data-seed.py
 @@ -358,8 +358,8 @@ def build(parser, args, os_mount):
@@ -8,13 +8,13 @@ index 3e52e71..0e8fd31 100644
          parser.error('refuse to overwrite an existing installation seed')
 -    if not 3 <= args.gib <= 1024:
 -        parser.error('--gib must be in 3..1024')
-+    if not 2 <= args.gib <= 1024:
-+        parser.error('--gib must be in 2..1024')
++    if not 1 <= args.gib <= 1024:
++        parser.error('--gib must be in 1..1024')
      owner = os.environ.get('SUDO_UID'), os.environ.get('SUDO_GID')
      args.output.parent.mkdir(parents=True, exist_ok=True)
      with tempfile.TemporaryDirectory(prefix='new-macos-data-', dir=args.output.parent) as td:
 diff --git a/scripts/seed-data-grow.py b/scripts/seed-data-grow.py
-index 7581d0a..90ee20d 100644
+index 7581d0a..0b150f6 100644
 --- a/scripts/seed-data-grow.py
 +++ b/scripts/seed-data-grow.py
 @@ -148,8 +148,8 @@ def main():
@@ -23,8 +23,8 @@ index 7581d0a..90ee20d 100644
          gib = args.gib
 -    if not 3 <= gib <= MAX_GIB:
 -        sys.exit(f'{gib} GiB is outside 3..{MAX_GIB}')
-+    if not 2 <= gib <= MAX_GIB:
-+        sys.exit(f'{gib} GiB is outside 2..{MAX_GIB}')
++    if not 1 <= gib <= MAX_GIB:
++        sys.exit(f'{gib} GiB is outside 1..{MAX_GIB}')
      target = gib * GIB
      blob = args.base.read_bytes()
      logical, extents = packed_ramdisk.regions(blob)
