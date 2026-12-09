@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later AND BSD-2-Clause-Patent
 import argparse
 import hashlib
 import json
@@ -30,7 +30,7 @@ RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
-LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256 = 0x1d, 0xfade0cc0, 0xfade0c02, 2
+LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
 
 def expected(stage):
@@ -166,16 +166,18 @@ def cdhash(binary):
         magic, length, count = struct.unpack_from('>III', blob)
         if magic != SUPERBLOB or length > len(blob):
             return None
-        found = []
+        found, kinds = [], set()
         for index in range(count):
             kind, at = struct.unpack_from('>II', blob, 12 + 8 * index)
             if kind == 0 or 0x1000 <= kind < 0x1005:
                 magic, length = struct.unpack_from('>II', blob, at)
-                if magic == CODEDIRECTORY and blob[at + 37] == SHA256 and at + length <= len(blob):
-                    found.append(hashlib.sha256(blob[at:at + length]).digest()[:20])
+                if magic == CODEDIRECTORY:
+                    kinds.add(blob[at + 37])
+                    if blob[at + 37] == SHA256 and at + length <= len(blob):
+                        found.append(hashlib.sha256(blob[at:at + length]).digest()[:20])
     except (struct.error, IndexError):
         return None
-    return found[0] if len(found) == 1 else None
+    return found[0] if len(found) == 1 and SHA384 not in kinds else None
 
 
 def trust_entries(bundle):
@@ -186,11 +188,17 @@ def trust_entries(bundle):
         starts = list(struct.unpack_from(f'<{count}I', bundle, 4)) + [len(bundle)]
         entries = {}
         for index in range(count):
-            module = bundle[starts[index]:starts[index + 1]]
+            start, end = starts[index], starts[index + 1]
+            if start < 4 + 4 * count or start % 4 or not start <= end <= len(bundle):
+                return None
+            module = bundle[start:end]
             version, size = struct.unpack_from('<I', module)[0], struct.unpack_from('<I', module, 20)[0]
             if version != 2 or len(module) != 24 + 24 * size:
                 return None
-            entries.update((module[24 + 24 * i:44 + 24 * i], module[44 + 24 * i]) for i in range(size))
+            rows = [module[24 + 24 * i:48 + 24 * i] for i in range(size)]
+            if any(not 1 <= row[20] <= 4 for row in rows) or any(a[:20] >= b[:20] for a, b in zip(rows, rows[1:])):
+                return None
+            entries.update((row[:20], row[20]) for row in rows)
     except struct.error:
         return None
     return entries
@@ -268,6 +276,8 @@ def main():
     root = STAGES.index(args.stage) >= STAGES.index('6a')
     if root and not (args.storage_report and args.root_policies):
         raise SystemExit(f'stage {args.stage} carries the root policies: pass --root-policies and --storage-report')
+    if root and not (args.gpu_addon and args.trust_cache):
+        raise SystemExit(f'stage {args.stage} carries the apfs_boot_util shim: pass --gpu-addon and --trust-cache')
     try:
         seed = int(args.unique_chip_id_file.read_text().strip(), 16)
     except ValueError:

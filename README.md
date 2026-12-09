@@ -104,7 +104,7 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   `bootshim/apfs_boot_util`. The run builds the tool with UniXNU's `build_boot_shims` and appends its CDHash with
   UniXNU's `trust-append-module.py`. It stops when the CDHash `codesign` reports differs from the one
   `check-tb321fu-payload.py` computes from the CodeDirectory, or when that check refuses the addon and the bundle.
-  `boot-shims.json` holds the CDHash and the sha256 of the tool, the addon and both bundles.
+  `boot-shims.json` holds the CDHash, the tool's size and the sha256 of the tool, the addon and both bundles.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -206,17 +206,19 @@ changed or after 3 write errors in a row.
 `disabled.plist` and prints a `tb321fu watchdogd:` line. A failure is printed and the boot goes on. The kernel's own
 watchdog thread is not touched.
 
-launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
-volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
-other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
+launchd's `mount-phase-1` boot task runs `apfs_boot_util`, which mounts the root container's role volumes and creates
+the VM volume when it is missing. UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c` says `mount-phase-2` runs it
+too; no boot here has reached that task yet (2026-12-09). Here the root container is the read only OS image and holds
+no other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
 2026-12-09). The kernel mounts Data itself, and `/System/Volumes/VM` is a firmlink to `/private/var/vm` on Data. With
 `apfs-boot-shim=1`, after the Data mount, the kernel writes the payload's GPU addon below `/private/var/ngpu` on Data.
 It then shows `/private/var/ngpu/bootshim` over `/System/Library/Filesystems/apfs.fs/Contents/Resources` as a read
-only union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the owner
-`apfs_boot_util` is the one at that path, with the sealed `apfs_checkseal` still beside it. This is UniXNU's
-`macos-apfs-boot-shim.patch` in the profile's series. The owner tool, UniXNU's
-`scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and returns 0. Its CDHash
-is in the payload's trust cache (CI). The stages carry no `gpu-addon=1`, so the kernel mounts no GPU plugin.
+only union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the union is mounted,
+the sealed `apfs_checkseal` is still visible through it and an `apfs_boot_util` is visible through it; the tool's own
+phase line shows that it is the owner's. This is UniXNU's `macos-apfs-boot-shim.patch` in the profile's series. The
+owner tool, UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and
+returns 0. Its CDHash is in the payload's trust cache (CI). The stages carry no `gpu-addon=1`, so the kernel mounts no
+GPU plugin.
 
 The build exports ShengUfs at its pin and applies each patch of `patches/ufs/series` alone to it, then all of them. It
 refuses a patch that changes a line outside the ranges the recipe lists for that patch by name, and three fixture
@@ -308,7 +310,10 @@ the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--
 addon is no NGPUADD2 file of the size its header gives, or holds anything but `bootshim/apfs_boot_util` with mode
 755. It also refuses a device tree without the `GpuAddon` record, and a trust cache with no SHA-256 entry for the
 tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of the SHA-256 of the
-one SHA-256 CodeDirectory blob.
+one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it. It reads the trust cache as
+DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past the offset table on 4 byte bounds, hash types 1
+to 4 and ascending hashes in each module. From stage 6a it needs `--gpu-addon` and `--trust-cache`, and compares the
+carried files with them.
 
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
@@ -417,6 +422,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause. The package
   workflow builds the boot shim with `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash
   with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout.
+  `addon_files` and `trust_entries` of `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the
+  trust module read of `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from

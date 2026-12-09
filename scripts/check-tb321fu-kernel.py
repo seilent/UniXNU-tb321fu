@@ -12,7 +12,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start',
            '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
-STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0')
+STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
+           b'apfs-boot-shim\0')
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLER, CALLEE = '_load_init_program', '_sheng_boot_watchdog_policy'
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
@@ -209,8 +210,8 @@ def main():
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
-    print('apfs_boot_util shim: ' + ', '.join(repr(text) for text in STRINGS) + ' in the kernel; each with a changed byte '
-          'refused')
+    print('apfs_boot_util shim: ' + ', '.join(repr(text) for text in STRINGS) +
+          ' in the kernel; each with a changed byte refused')
     print('PASS')
 
 
