@@ -4,6 +4,7 @@
 #include <sys/errno.h>
 #include <sys/proc_internal.h>
 #include <mach/mach_types.h>
+#include <mach/shared_region.h>
 #include <mach/thread_status.h>
 #include <kern/task.h>
 #include <kern/thread.h>
@@ -25,21 +26,23 @@ struct trace_image {
 	uint64_t crash_info;
 };
 
-struct trace_image_info {
-	uint64_t load;
-	uint64_t path;
-	uint64_t mod_date;
-};
+void native_initproc_trace(proc_t p);
 
 static struct trace_image images[TRACE_IMAGES];
 static unsigned image_count;
-static uint8_t commands[32768];
+static uint64_t cache_base;
+static uint8_t commands[32768] __attribute__((aligned(8)));
 static char path_buf[MAXPATHLEN];
 static char text_buf[TRACE_TEXT + 1];
 
 static void
-trace_text(const char *head, const char *text)
+trace_text(const char *head, char *text)
 {
+	for (char *c = text; *c; c++) {
+		if ((unsigned char)*c < 0x20) {
+			*c = ' ';
+		}
+	}
 	size_t length = strlen(text);
 	size_t at = 0;
 	do {
@@ -49,41 +52,45 @@ trace_text(const char *head, const char *text)
 	} while (at < length);
 }
 
-static const char *
+static char *
 trace_path(uint64_t address)
 {
 	size_t done = 0;
 	if (!address || copyinstr((user_addr_t)address, path_buf, sizeof(path_buf), &done) != 0) {
-		return "?";
+		strlcpy(path_buf, "?", sizeof(path_buf));
 	}
 	return path_buf;
 }
 
-static void
+static const char *
 trace_image_read(struct trace_image *image)
 {
 	struct mach_header_64 header;
-	if (copyin((user_addr_t)image->load, &header, sizeof(header)) != 0 || header.magic != MH_MAGIC_64 ||
-	    header.sizeofcmds > sizeof(commands) ||
-	    copyin((user_addr_t)(image->load + sizeof(header)), commands, header.sizeofcmds) != 0) {
-		return;
+	if (copyin((user_addr_t)image->load, &header, sizeof(header)) != 0 || header.magic != MH_MAGIC_64) {
+		return "header unreadable";
+	}
+	if (header.sizeofcmds > sizeof(commands)) {
+		return "load commands past the buffer";
+	}
+	if (copyin((user_addr_t)(image->load + sizeof(header)), commands, header.sizeofcmds) != 0) {
+		return "load commands unreadable";
 	}
 	uint32_t at = 0;
 	uint64_t crash_vmaddr = 0;
 	int text_found = 0;
-	for (uint32_t i = 0; i < header.ncmds && at + sizeof(struct load_command) <= header.sizeofcmds; i++) {
-		const struct load_command *command = (const struct load_command *)(commands + at);
-		if (command->cmdsize < sizeof(struct load_command) || at + command->cmdsize > header.sizeofcmds) {
-			return;
+	for (uint32_t i = 0; i < header.ncmds && sizeof(struct load_command) <= header.sizeofcmds - at; i++) {
+		const struct load_command *command = (const struct load_command *)(const void *)(commands + at);
+		if (command->cmdsize < sizeof(struct load_command) || command->cmdsize > header.sizeofcmds - at) {
+			return "load command size out of range";
 		}
 		if (command->cmd == LC_SEGMENT_64 && command->cmdsize >= sizeof(struct segment_command_64)) {
-			const struct segment_command_64 *segment = (const struct segment_command_64 *)command;
+			const struct segment_command_64 *segment = (const struct segment_command_64 *)(const void *)command;
 			if (strncmp(segment->segname, "__TEXT", sizeof(segment->segname)) == 0) {
 				image->text_size = segment->vmsize;
 				image->slide = image->load - segment->vmaddr;
 				text_found = 1;
 			}
-			const struct section_64 *sections = (const struct section_64 *)(segment + 1);
+			const struct section_64 *sections = (const struct section_64 *)(const void *)(segment + 1);
 			uint32_t room = (command->cmdsize - sizeof(*segment)) / sizeof(struct section_64);
 			for (uint32_t s = 0; s < segment->nsects && s < room; s++) {
 				if (strncmp(sections[s].sectname, "__crash_info", sizeof(sections[s].sectname)) == 0 &&
@@ -94,9 +101,13 @@ trace_image_read(struct trace_image *image)
 		}
 		at += command->cmdsize;
 	}
-	if (text_found && crash_vmaddr) {
+	if (!text_found) {
+		return "no __TEXT segment";
+	}
+	if (crash_vmaddr) {
 		image->crash_info = crash_vmaddr + image->slide;
 	}
+	return NULL;
 }
 
 static void
@@ -104,21 +115,33 @@ trace_images_load(uint64_t infos_address)
 {
 	struct user64_dyld_all_image_infos infos;
 	image_count = 0;
+	cache_base = 0;
 	if (!infos_address || copyin((user_addr_t)infos_address, &infos, sizeof(infos)) != 0) {
 		printf("initproc-trace: no dyld image infos at %#llx\n", infos_address);
 		return;
 	}
+	cache_base = infos.sharedCacheBaseAddress & TRACE_VA_MASK;
 	printf("initproc-trace: dyld infos version %u, %u images, cache base %#llx slide %#llx\n", infos.version,
 	    infos.infoArrayCount, infos.sharedCacheBaseAddress, infos.sharedCacheSlide);
-	for (uint32_t i = 0; i < infos.infoArrayCount && image_count < TRACE_IMAGES; i++) {
-		struct trace_image_info info;
-		if (copyin((user_addr_t)(infos.infoArray + i * sizeof(info)), &info, sizeof(info)) != 0) {
-			printf("initproc-trace: image %u unreadable\n", i);
+	for (uint32_t i = 0; i < infos.infoArrayCount; i++) {
+		if (image_count == TRACE_IMAGES) {
+			printf("initproc-trace: images %u to %u not read, past %u\n", i, infos.infoArrayCount - 1, TRACE_IMAGES);
 			break;
 		}
-		struct trace_image *image = &images[image_count++];
-		*image = (struct trace_image){ .load = info.load & TRACE_VA_MASK, .path = info.path & TRACE_VA_MASK };
-		trace_image_read(image);
+		struct user64_dyld_image_info info;
+		if (copyin((user_addr_t)(infos.infoArray + i * sizeof(info)), &info, sizeof(info)) != 0) {
+			printf("initproc-trace: image %u entry unreadable\n", i);
+			break;
+		}
+		struct trace_image *image = &images[image_count];
+		*image = (struct trace_image){ .load = info.imageLoadAddress & TRACE_VA_MASK,
+			                       .path = info.imageFilePath & TRACE_VA_MASK };
+		const char *skipped = trace_image_read(image);
+		if (skipped) {
+			printf("initproc-trace: image %u at %#llx skipped: %s\n", i, image->load, skipped);
+			continue;
+		}
+		image_count++;
 	}
 	if (image_count) {
 		char head[64];
@@ -130,16 +153,20 @@ trace_images_load(uint64_t infos_address)
 static void
 trace_address(const char *what, unsigned index, uint64_t address)
 {
-	char head[48];
-	snprintf(head, sizeof(head), "%s %u %#llx ", what, index, address);
+	char head[96];
 	for (unsigned i = 0; i < image_count; i++) {
-		if (images[i].text_size && address >= images[i].load && address - images[i].load < images[i].text_size) {
-			snprintf(text_buf, sizeof(text_buf), "%s + %#llx", trace_path(images[i].path), address - images[i].load);
-			trace_text(head, text_buf);
+		if (address >= images[i].load && address - images[i].load < images[i].text_size) {
+			snprintf(head, sizeof(head), "%s %u %#llx = %#llx in ", what, index, address, address - images[i].load);
+			trace_text(head, trace_path(images[i].path));
 			return;
 		}
 	}
-	trace_text(head, "unresolved");
+	if (cache_base && address >= SHARED_REGION_BASE_ARM64 &&
+	    address - SHARED_REGION_BASE_ARM64 < SHARED_REGION_SIZE_ARM64 && address >= cache_base) {
+		printf("initproc-trace: %s %u %#llx = cache + %#llx\n", what, index, address, address - cache_base);
+		return;
+	}
+	printf("initproc-trace: %s %u %#llx unresolved\n", what, index, address);
 }
 
 static void
@@ -176,6 +203,10 @@ native_initproc_trace(proc_t p)
 	if (!PE_parse_boot_argn("initproc-trace", &enabled, sizeof(enabled)) || enabled != 1) {
 		return;
 	}
+	if (current_proc() != p) {
+		printf("initproc-trace: pid %d is not the current process\n", proc_getpid(p));
+		return;
+	}
 	arm_thread_state64_t state;
 	mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
 	if (thread_getstatus(current_thread(), ARM_THREAD_STATE64, (thread_state_t)&state, &count) != KERN_SUCCESS) {
@@ -187,7 +218,9 @@ native_initproc_trace(proc_t p)
 	printf("initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n", proc_getpid(p), pc, lr, fp, sp);
 	trace_images_load(task_get_all_image_info_addr(proc_task(p)));
 	trace_address("pc", 0, pc);
-	trace_address("lr", 0, lr);
+	if (lr >= 4) {
+		trace_address("lr call", 0, lr - 4);
+	}
 	for (unsigned frame = 1; frame <= TRACE_FRAMES && fp && !(fp & 0xf); frame++) {
 		uint64_t pair[2];
 		if (copyin((user_addr_t)fp, pair, sizeof(pair)) != 0) {
@@ -195,10 +228,10 @@ native_initproc_trace(proc_t p)
 			break;
 		}
 		uint64_t next = pair[0] & TRACE_VA_MASK, ret = pair[1] & TRACE_VA_MASK;
-		if (!ret) {
+		if (ret < 4) {
 			break;
 		}
-		trace_address("frame", frame, ret);
+		trace_address("frame call", frame, ret - 4);
 		if (next <= fp) {
 			break;
 		}

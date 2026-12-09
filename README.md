@@ -91,9 +91,10 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path is
   compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
   `bsd_init` calls `native_key_store_start`, and the kernel holds the `AppleKeyStore: service started on IOResources`
-  and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` is defined, and
-  the kernel holds the `initproc-trace` and `initproc-trace: pid %d pc ...` strings, so the initproc trace is compiled
-  in. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
+  and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` is defined,
+  `proc_prepareexit`, which `proc_handle_critical_exit` is inlined into, calls it, and the kernel holds the
+  `initproc-trace` and `initproc-trace: pid %d pc ...` strings, so the initproc trace is compiled in.
+  `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -232,11 +233,14 @@ initializer removed, so the class registers only there, and the build refuses th
 With `initproc-trace=1`, `tb321fu-initproc-trace.patch` has `proc_handle_critical_exit` call `native_initproc_trace` of
 `package/InitprocTrace.c` when launchd dies by a signal, before the core file and the panic. It prints `initproc-trace:`
 lines with the exiting thread's pc, lr, fp and sp, dyld's image count, the shared cache base and slide, and the main
-image. Then it walks the frame pointer chain for up to 32 frames, each frame as `<image path> + <offset>` through dyld's
-image list or `unresolved`, and prints the `message` and `message2` of every loaded image's `__crash_info`, which
-`abort` callers such as `__assert_rtn` set. Pointers lose their top 17 bits, every read is a checked `copyin`, and a
-line longer than the console keeps goes on in `initproc-trace+` lines. The stage 7c-first boot of 2026-12-10 (image
-ed462439) ended with launchd's `exit reason namespace 2 subcode 0x6, description none` and no line saying why.
+image. Then it walks the frame pointer chain for up to 32 frames. lr and each frame's return address print as the call
+site, 4 bytes before it, as `<offset> in <image path>` through dyld's image list, as `cache + <offset>` from the shared
+cache base inside the shared region, or as `unresolved`. An image it cannot read prints its own skipped line. Then it
+prints the `message` and `message2` of every loaded image's `__crash_info`, which `abort` callers such as `__assert_rtn`
+set. It runs only in launchd's own thread, pointers lose their top 17 bits, every read is a checked `copyin`, control
+characters print as spaces, and a line longer than the console keeps goes on in `initproc-trace+` lines. The stage
+7c-first boot of 2026-12-10 (image ed462439) ended with launchd's `exit reason namespace 2 subcode 0x6, description
+none` and no line saying why.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no

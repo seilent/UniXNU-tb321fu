@@ -18,7 +18,8 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
 INITPROC = (b'initproc-trace\0', b'initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 WINDOWS = ('OS', 'SystemOS', 'App')
-CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'))
+CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
+         ('_proc_prepareexit', '_native_initproc_trace'))
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
