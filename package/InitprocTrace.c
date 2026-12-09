@@ -124,7 +124,7 @@ trace_images_load(uint64_t infos_address)
 	printf("initproc-trace: dyld infos version %u, %u images, cache base %#llx slide %#llx\n", infos.version,
 	    infos.infoArrayCount, infos.sharedCacheBaseAddress, infos.sharedCacheSlide);
 	for (uint32_t i = 0; i < infos.infoArrayCount; i++) {
-		if (image_count == TRACE_IMAGES) {
+		if (i == TRACE_IMAGES) {
 			printf("initproc-trace: images %u to %u not read, past %u\n", i, infos.infoArrayCount - 1, TRACE_IMAGES);
 			break;
 		}
@@ -142,11 +142,11 @@ trace_images_load(uint64_t infos_address)
 			continue;
 		}
 		image_count++;
-	}
-	if (image_count) {
-		char head[64];
-		snprintf(head, sizeof(head), "main image at %#llx text %#llx ", images[0].load, images[0].text_size);
-		trace_text(head, trace_path(images[0].path));
+		if (i == 0) {
+			char head[64];
+			snprintf(head, sizeof(head), "main image at %#llx text %#llx ", image->load, image->text_size);
+			trace_text(head, trace_path(image->path));
+		}
 	}
 }
 
