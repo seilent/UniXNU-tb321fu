@@ -73,10 +73,14 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program`
   calls the launchd job policy, and `_pmap_user_va_bits` returns 47. `scripts/pack-tb321fu-kernel.py` expands the
   stream again and compares it with `kernel.macho` before it writes it.
-- `data-seed`: the Data seed `data.dbr`, a packed image of the 237 GiB Data volume, about 20 MiB, with no account
-  and no automatic login. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py` mounts the
-  seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
-  `com.apple.SetupAssistant.managed.plist`.
+- `data-seed`: two packed Data seeds of one Data volume, about 20 MiB each, with no account and no automatic login.
+  `data.dbr` holds it in a 237 GiB container for the Data store of stages 6c-first and 6c. `data-ram.dbr` holds it in
+  a 2 GiB container for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the writes of a disk of at most
+  2 GiB in RAM, and a larger disk takes writes only through the store. UniXNU's `make-macos-data-seed.py` and
+  `seed-data-grow.py` take 3 GiB at least, and `patches/unixnu/seed-floor-2gib.patch` lowers both to 2 GiB for the
+  run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py` mounts each seed read only and
+  refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
+  `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle.
 
 The build logs go up in the clear as `kernel-logs`.
@@ -240,8 +244,9 @@ derives from it. It is in no repository and no CI run, and the payload and the b
 published.
 
 The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot
-hands the packed file to the kernel, where a dense copy would take the volume's 237 GiB. `check-tb321fu-payload.py`
-refuses a DBRDISK1 seed without that record.
+hands the packed file to the kernel, where a dense copy would take the volume's whole container.
+`check-tb321fu-payload.py` refuses a DBRDISK1 seed without that record. At stages 6a and 6b it refuses a seed above
+2 GiB, and at 6c-first and 6c a seed of 2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
@@ -256,8 +261,8 @@ takes `root-policies.bin` of the kernel artifact from `build/tb321fu-source-stor
 a bundle other than the report's, a header other than the committed one in `scripts/policies/26C5035r`, a key other
 than the committed public key, a device tree without the `RootPolicies` record, and a `vmm-present` other than 1.
 
-The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the `data.dbr` of about
-20 MiB and the trust cache. The 136 MiB plain kernel does not fit the ABL budget.
+The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
+MiB and the trust cache. The 136 MiB plain kernel does not fit the ABL budget.
 
 `scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
 kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live
@@ -351,8 +356,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
-  kernel's own fileset entry), and `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
-  under its license. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
+  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
+  under its license, and `patches/unixnu/seed-floor-2gib.patch`, a change to UniXNU's `make-macos-data-seed.py` and
+  `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
   `NativeUfs.cpp`, `RootQueue.h` and `RootLayout.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name
   BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of
   UniXNU@0c1bac3d, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and

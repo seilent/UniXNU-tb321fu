@@ -16,6 +16,7 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   OS_PROFILE: macos-27.3-26C5035r
   DATA_GIB: 237
+  RAM_DATA_GIB: 2
 
 jobs:
   kernel:
@@ -143,6 +144,7 @@ jobs:
           git -C UniXNU checkout "$commit"
           git -C UniXNU submodule update --init --depth 1 -- drivers/DarwinBoot
           git -C UniXNU checkout "$grow" -- scripts/seed-data-grow.py
+          git -C UniXNU apply ../device/patches/unixnu/seed-floor-2gib.patch
       - name: tools
         env:
           IPSW_VERSION: 3.1.758
@@ -190,11 +192,22 @@ jobs:
           out=../out/data-seed
           mkdir -p build "$out"
           sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$out/data.dbr" --gib "$DATA_GIB" --volume-uuid "$uuid"
+          sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$out/data-ram.dbr" --gib "$RAM_DATA_GIB" --volume-uuid "$uuid"
           sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$out/data.dbr" | tee "$out/seed-check.json"
+          sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$out/data-ram.dbr" | tee "$out/seed-check-ram.json"
           cd "$out"
-          shasum -a 256 data.dbr seed-check.json
-          for f in data.dbr seed-check.json; do age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"; done
-          shasum -a 256 data.dbr.age seed-check.json.age > SHA256SUMS
+          python3 - <<'PY'
+          import json, os
+          for name, key in (('seed-check.json', 'DATA_GIB'), ('seed-check-ram.json', 'RAM_DATA_GIB')):
+              size, gib = json.load(open(name))['logical_bytes'], int(os.environ[key])
+              print(f'{name}: logical_bytes {size} ({size:#x})')
+              assert size == gib * 1024**3, f'{name}: {size} bytes, not {gib} GiB'
+          PY
+          shasum -a 256 data.dbr data-ram.dbr seed-check.json seed-check-ram.json
+          for f in data.dbr data-ram.dbr seed-check.json seed-check-ram.json; do
+            age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
+          done
+          shasum -a 256 data.dbr.age data-ram.dbr.age seed-check.json.age seed-check-ram.json.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -203,5 +216,7 @@ jobs:
           if-no-files-found: error
           path: |
             out/data-seed/data.dbr.age
+            out/data-seed/data-ram.dbr.age
             out/data-seed/seed-check.json.age
+            out/data-seed/seed-check-ram.json.age
             out/data-seed/SHA256SUMS
