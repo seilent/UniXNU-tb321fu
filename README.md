@@ -75,7 +75,7 @@ Every artifact file that holds Apple's code or data is encrypted with `age` to t
 the machine that builds the boot images. `.github/age-recipients` holds their public keys. The workflows pin `age`
 1.4.0 and `ipsw` 3.1.758 by sha256. Nothing from the tablet goes into a run or its artifacts.
 
-Actions > package builds on a macOS runner. Each of its three artifacts holds `.age` files and a `SHA256SUMS` of them:
+Actions > package builds on a macOS runner. Each of its four artifacts holds `.age` files and a `SHA256SUMS` of them:
 
 - `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`, with the
   root policies `root-policies.bin` and the source storage report `source-storage.json`.
@@ -98,6 +98,9 @@ Actions > package builds on a macOS runner. Each of its three artifacts holds `.
   lowers both to 1 GiB for the run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py`
   mounts each seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
   `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size.
+- `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of
+  its Mach-O file with the segment, section, file offset and sha256 of each. The machine that builds the boot images
+  reads launchd's boot tasks from them. The log shows only the number of lists and tasks and the sha256 of the files.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
   with the CDHash of UniXNU's `apfs_boot_util` (Kernel). The IPSW modules stay byte for byte, and
   `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool as
@@ -257,7 +260,7 @@ cover the size its verification record checked.
 
 ## Payload
 
-From the UniXNU checkout, with the files of the three artifacts decrypted, each with
+From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with
 `age -d -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built
 from them fits stages 4 to 6c (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
