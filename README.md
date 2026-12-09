@@ -2,12 +2,24 @@
 
 macOS on the Lenovo Legion Y700 (2025, TB321FU) through UniXNU, beside MicroOS.
 
-The UEFI, its `fastboot boot` image and the macOS payload build here. On the tablet the a97c57c UEFI images draw the
-UniXNU menu and every watchdog bite lands in fastboot. The stage 2 image (boot image sha256 a5b03f08) boots the payload
-to DarwinBoot's hand-off to the kernel, and the stage 3 images (boot image sha256 d22b338c and 0a8ff0a6) run the kernel
-to its wait for the root device (2026-12-07). The stage 4 image (boot image sha256 038d5e92) puts the kernel console on
-the USB cable, the stage 4-smp image (1bb845b6) runs all eight cores to the deadline, and the stage 4b image (f6d9e8e7)
-reaches the same deadline with slot a active (2026-12-08).
+The UEFI, its `fastboot boot` image and the macOS payload build here. Every image boots from RAM with `fastboot boot`,
+and every watchdog bite lands in fastboot. On the tablet:
+
+- Stages 1 to 4b (2026-12-07 and 2026-12-08): the a97c57c UEFI draws the UniXNU menu. The stage 2 image (boot image
+  sha256 a5b03f08) boots the payload to DarwinBoot's hand-off, and the stage 3 images (d22b338c and 0a8ff0a6) run the
+  kernel to its wait for the root device. The stage 4 image (038d5e92) puts the kernel console on the USB cable, the
+  stage 4-smp image (1bb845b6) runs all eight cores to the deadline, and the stage 4b image (f6d9e8e7) reaches the
+  same deadline with slot a active.
+- Stage 5 (2026-12-09, port 1aa572f): the kernel reads the bounds of `userdata` (stage 5a image 3bc6f1df). MicroOS
+  writes the root image to `userdata` and reads it back byte equal, and the kernel then reads all three of its windows
+  as built (stage 5c image 9abe38ba).
+- Stage 6 (2026-12-09, port 24ec971): the kernel mounts the root from the OS window, a bare APFS container with no
+  partition map, mounts Data and starts launchd (stage 6a image c4e8f711). The boot log lands in its window at the end
+  of `userdata`, and MicroOS reads it back (stage 6b image 2f8df811). Data persists across boots in the store: the
+  second boot mounts the checkpoint the first one wrote (stage 6c-first image 24557af2, then stage 6c image ffe0fad9).
+- Each stage 6 boot ends about 122 s in, at launchd's `mount-phase-1`: Apple's `apfs_boot_util` cannot make a VM
+  volume on the read only root, and launchd panics. Port 32aafd1 shows UniXNU's owner `apfs_boot_util` in its place
+  (Kernel), and no image of it has booted yet (2026-12-09).
 
 ## Build
 
