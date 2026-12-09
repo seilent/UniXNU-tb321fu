@@ -263,7 +263,7 @@ jobs:
           out=../out/launchd
           mkdir -p "$out"
           python3 - "$OS_IMAGE" "$out" <<'PY'
-          import datetime, hashlib, importlib.util, json, plistlib, shutil, struct, sys
+          import datetime, hashlib, importlib.util, json, plistlib, shutil, struct, sys, tarfile
           from pathlib import Path
           from xml.parsers.expat import ExpatError
           image, out = Path(sys.argv[1]), Path(sys.argv[2]).resolve()
@@ -274,6 +274,13 @@ jobs:
           work.mkdir()
           with runtime.os_mount(image, work) as root:
               shutil.copyfile(root / 'sbin/launchd', out / 'launchd')
+              extra = [root / 'usr/libexec/applekeystored']
+              for folder in ('System/Library/Sandbox/Profiles', 'usr/share/sandbox'):
+                  extra += sorted((root / folder).glob('*applekeystored*')) if (root / folder).is_dir() else []
+              with tarfile.open(out / 'launchd-extra.tar', 'w') as bundle:
+                  for path in extra:
+                      bundle.add(path, arcname=str(path.relative_to(root)), recursive=False)
+              print(f'launchd-extra.tar: {len(extra)} files')
           data = (out / 'launchd').read_bytes()
           magic = struct.unpack_from('>I', data)[0]
           if magic in (0xcafebabe, 0xcafebabf):
@@ -340,11 +347,11 @@ jobs:
           print(f'launchd: {len(found)} property lists, {sum(tasks(item["plist"]) for item in found)} tasks')
           PY
           cd "$out"
-          shasum -a 256 launchd launchd-plists.json
-          for f in launchd launchd-plists.json; do
+          shasum -a 256 launchd launchd-plists.json launchd-extra.tar
+          for f in launchd launchd-plists.json launchd-extra.tar; do
             age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
           done
-          shasum -a 256 launchd.age launchd-plists.json.age > SHA256SUMS
+          shasum -a 256 launchd.age launchd-plists.json.age launchd-extra.tar.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -354,4 +361,5 @@ jobs:
           path: |
             out/launchd/launchd.age
             out/launchd/launchd-plists.json.age
+            out/launchd/launchd-extra.tar.age
             out/launchd/SHA256SUMS

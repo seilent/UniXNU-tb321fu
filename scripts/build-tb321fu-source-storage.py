@@ -26,7 +26,7 @@ FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
            '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy', '_boot_log_start',
-           '_native_key_store_start', '_native_aks_device_id', '_native_keyevents_allocate')
+           '_native_key_store_start', '_native_aks_device_id', '_native_keyevents_allocate', '_native_initproc_trace')
 EVENTS_INIT = '__GLOBAL__sub_I_NativeKeyStoreEvents.cpp'
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 SHENG_CASES = ('SmmuTakeover', 'TransferPoll')
@@ -412,12 +412,14 @@ def main():
     sources = [base, staged / 'NativeUfs.cpp', ram, unpatched, device / 'package/SourceStorage.cpp',
                device / 'package/SourceRootPolicies.cpp', device / 'package/SourceRootBinding.cpp',
                device / 'package/BootWatchdogPolicy.c', device / 'package/BootLog.c', device / 'package/KeyStore.cpp',
+               device / 'package/InitprocTrace.c',
                unixnu / 'kits/VerifiedRoot/src/verified_root.c',
                unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c', anchor]
     objcopy, objdump, nm = tool('llvm-objcopy'), tool('llvm-objdump'), tool('llvm-nm')
     objects, inputs = [], {}
     for source in sources:
-        record = (bsd if source.name == 'BootWatchdogPolicy.c' else c) if source.suffix == '.c' else cpp
+        bsd_file = source.name in ('BootWatchdogPolicy.c', 'InitprocTrace.c')
+        record = (bsd if bsd_file else c) if source.suffix == '.c' else cpp
         output = out / ((source.parent.name if source == unpatched else '') + source.stem + '.o')
         command = build.compile_command(record, source, output, includes, flags)
         if source == base:

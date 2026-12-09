@@ -80,20 +80,20 @@ the machine that builds the boot images. `.github/age-recipients` holds their pu
 
 Actions > package builds on a macOS runner. Each of its four artifacts holds `.age` files and a `SHA256SUMS` of them:
 
-- `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`, with the
-  root policies `root-policies.bin` and the source storage report `source-storage.json`.
-  `scripts/check-tb321fu-kernel.py` reads the linked kernel's symbols: the source storage entry points are defined,
+- `kernel`: the prelinked kernel `kernel.macho` and the same kernel packed for DarwinBoot, `kernel.lzma`, with the root
+  policies `root-policies.bin` and the source storage report `source-storage.json`. `scripts/check-tb321fu-kernel.py`
+  reads the linked kernel's symbols: the source storage entry points are defined,
   `_native_owner_root_authenticated_opens` is defined, so the owner root open gate is compiled in, the RPMB, cached
-  store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty
-  string, the bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program`
-  calls the launchd job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the
-  `machdep.virtual_address_size` handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined
-  and the kernel holds the `owner Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim`
-  strings, so the boot shim path is compiled in. `_native_key_store_start`, `_native_aks_device_id` and
-  `_native_keyevents_allocate` are defined, `bsd_init` calls `native_key_store_start`, and the kernel holds the
-  `AppleKeyStore: service started on IOResources` and `offline-key-events` strings, so the key store service is
-  compiled in. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before
-  it writes it.
+  store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty string, the
+  bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program` calls the launchd
+  job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the `machdep.virtual_address_size`
+  handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined and the kernel holds the `owner
+  Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path is
+  compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
+  `bsd_init` calls `native_key_store_start`, and the kernel holds the `AppleKeyStore: service started on IOResources`
+  and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` is defined, and
+  the kernel holds the `initproc-trace` and `initproc-trace: pid %d pc ...` strings, so the initproc trace is compiled
+  in. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -104,9 +104,11 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   lowers both to 1 GiB for the run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py`
   mounts each seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
   `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size.
-- `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of
-  its Mach-O file with the segment, section, file offset and sha256 of each. The machine that builds the boot images
-  reads launchd's boot tasks from them. The log shows only the number of lists and tasks and the sha256 of the files.
+- `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of its
+  Mach-O file with the segment, section, file offset and sha256 of each, and `launchd-extra.tar`,
+  `/usr/libexec/applekeystored` with every file named after it in `/System/Library/Sandbox/Profiles` and
+  `/usr/share/sandbox`. The machine that builds the boot images reads launchd's boot tasks from them. The log shows only
+  the number of lists, tasks and extra files and the sha256 of the files.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
   with the CDHash of UniXNU's `apfs_boot_util` (Kernel). The IPSW modules stay byte for byte, and
   `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool as
@@ -226,6 +228,15 @@ first user client and the first error of each selector each print an `AppleKeySt
 registered, or a registration or start that fails, stops the boot with an `AppleKeyStore:` panic. Without
 `offline-key-events=1` nothing starts. The archive takes the component's `NativeKeyStoreEvents.o` with its kernel start
 initializer removed, so the class registers only there, and the build refuses the object as built.
+
+With `initproc-trace=1`, `tb321fu-initproc-trace.patch` has `proc_handle_critical_exit` call `native_initproc_trace` of
+`package/InitprocTrace.c` when launchd dies by a signal, before the core file and the panic. It prints `initproc-trace:`
+lines with the exiting thread's pc, lr, fp and sp, dyld's image count, the shared cache base and slide, and the main
+image. Then it walks the frame pointer chain for up to 32 frames, each frame as `<image path> + <offset>` through dyld's
+image list or `unresolved`, and prints the `message` and `message2` of every loaded image's `__crash_info`, which
+`abort` callers such as `__assert_rtn` set. Pointers lose their top 17 bits, every read is a checked `copyin`, and a
+line longer than the console keeps goes on in `initproc-trace+` lines. The stage 7c-first boot of 2026-12-10 (image
+ed462439) ended with launchd's `exit reason namespace 2 subcode 0x6, description none` and no line saying why.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -356,10 +367,10 @@ only, `usb-console=1` on stages 4 to 7c, `smp=1` on stage 4-smp only and never b
 nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
 `interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics, and
 `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1` and `offline-key-events=1`, the key store
-service (Kernel). Stages 6a to 7c may also carry `exec-log=1`, and no other stage: the kernel then prints every program
-it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other
-value.
-The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
+service (Kernel). Stages 7c-first and 7c may also carry `initproc-trace=1`, the initproc trace (Kernel). Stages 6a to 7c
+may also carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its
+wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. The numbers are decimals
+with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -426,13 +437,13 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 
 - APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685) and
   `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65), each with its BSD-2-Clause-Patent notice,
-  `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
-  `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
-  `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
-  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`,
-  `tb321fu-boot-watchdog-policy.patch` and `tb321fu-user-va-width.patch`: changes to
-  Apple's XNU, each with a dated notice line in every file it changes. The `IOBlockStorageDevice.cpp` that
-  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
+  `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
+  `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
+  `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
+  `tb321fu-user-va-width.patch` and `tb321fu-initproc-trace.patch`: changes to Apple's XNU, each with a dated notice
+  line in every file it changes. The `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes
+  from IOStorageFamily-337.100.1 for each kernel build carries one too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

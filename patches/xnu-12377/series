@@ -10,3 +10,4 @@ tb321fu-source-storage-start.patch
 tb321fu-boot-watchdog-policy.patch
 sheng-user-va-47bit.patch
 tb321fu-user-va-width.patch
+tb321fu-initproc-trace.patch

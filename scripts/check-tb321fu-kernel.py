@@ -11,11 +11,12 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_store_open', '_native_source_root_policies_load', '_native_ram_block_volume_seed',
            '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start',
            '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon', '_native_key_store_start', '_native_aks_device_id',
-           '_native_keyevents_allocate')
+           '_native_keyevents_allocate', '_native_initproc_trace')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
+INITPROC = (b'initproc-trace\0', b'initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'))
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
@@ -119,7 +120,8 @@ def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
-    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE if text not in data]
+    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE + INITPROC
+              if text not in data]
     builtin = table.get('_PE_builtin_boot_args', [])
     if len(builtin) != 1 or not builtin[0][1]:
         found.append(f'_PE_builtin_boot_args: {len(builtin)} definitions, not the one weak default of the profile')
@@ -187,7 +189,7 @@ def main():
     struct.pack_into('<Q', data, at, T0SZ_USER)
     if not any(line.startswith(f'{T0SZ_GLOBAL} holds {T0SZ_BOOT}') for line in red):
         raise SystemExit(f'the check takes a kernel whose {T0SZ_GLOBAL} holds {T0SZ_BOOT}')
-    for text in STRINGS + KEY_STORE:
+    for text in STRINGS + KEY_STORE + INITPROC:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -221,6 +223,8 @@ def main():
     print('apfs_boot_util shim: ' + ', '.join(repr(text) for text in STRINGS) +
           ' in the kernel; each with a changed byte refused')
     print('AppleKeyStore: ' + ', '.join(repr(text) for text in KEY_STORE) +
+          ' in the kernel; each with a changed byte refused')
+    print('initproc trace: ' + ', '.join(repr(text) for text in INITPROC) +
           ' in the kernel; each with a changed byte refused')
     print('PASS')
 

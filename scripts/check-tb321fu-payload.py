@@ -30,7 +30,8 @@ WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
-OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c'))}
+OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c')),
+            'initproc-trace': ('1', ('7c-first', '7c'))}
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
