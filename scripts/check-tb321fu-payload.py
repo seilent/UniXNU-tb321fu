@@ -194,13 +194,13 @@ def main():
             failures += [f'{key} is not allowed on an xnu entry' for key in sorted(set(entry) - ENTRY_KEYS)]
             if not entry.get('id'):
                 failures.append(f'xnu entry {index} ({entry.get("title", "no title")}) has no id')
-            initrd, seed = 'none', None
+            initrd, data_seed = 'none', None
             if entry.get('initrd'):
                 path = unixnu / entry['initrd']
                 if path.is_file():
                     with path.open('rb') as stream:
                         initrd = 'packed' if stream.read(8) == b'DBRDISK1' else 'dense'
-                    seed = seed_bytes(path)
+                    data_seed = seed_bytes(path)
                 else:
                     failures.append(f'initrd {entry["initrd"]} is not in the payload')
                     initrd = 'missing'
@@ -225,9 +225,9 @@ def main():
             if initrd in RAMDISK_RECORDS and records is not None and records != RAMDISK_RECORDS[initrd]:
                 failures.append(f'initrd {initrd} with the memory-map records {records}, '
                                 f'where DarwinBoot needs {RAMDISK_RECORDS[initrd]}')
-            failures += seed_failures(seed, args.stage)
+            failures += seed_failures(data_seed, args.stage)
             entries.append({'id': entry.get('id') or f'#{index}', 'args': line, 'initrd': initrd,
-                            'data_seed_bytes': seed, 'ramdisk_records': records,
+                            'data_seed_bytes': data_seed, 'ramdisk_records': records,
                             'unique_chip_id': {'set': chip_set, 'equal_to_file': chip_equal}, 'failures': failures})
         prepared_kernel = False
         if prepared:
