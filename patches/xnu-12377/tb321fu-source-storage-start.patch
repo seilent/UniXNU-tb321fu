@@ -6,16 +6,18 @@ index 5bc65a1..1421275 100644
   *
   *	@(#)init_main.c	8.16 (Berkeley) 5/14/95
   */
-+/* Changed by UniXNU-tb321fu on 2026-12-08: bsd_init calls native_source_storage_start after vfsinit. */
++/* Changed by UniXNU-tb321fu on 2026-12-10: bsd_init calls native_source_storage_start and native_key_store_start after vfsinit. */
  
  /*
   *
-@@ -794,6 +795,8 @@ bsd_init(void)
+@@ -794,6 +795,10 @@ bsd_init(void)
  	/* Initialize the file systems. */
  	bsd_init_kprintf("calling vfsinit\n");
  	vfsinit();
 +	extern void native_source_storage_start(void);
 +	native_source_storage_start();
++	extern void native_key_store_start(void);
++	native_key_store_start();
  #if DEVELOPMENT || DEBUG
  	native_apfs_load_probe();
  	native_mobile_graphics_load_probe();

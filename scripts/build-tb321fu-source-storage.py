@@ -25,7 +25,9 @@ FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.
             ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'))
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
-           '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy', '_boot_log_start')
+           '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy', '_boot_log_start',
+           '_native_key_store_start', '_native_aks_device_id', '_native_keyevents_allocate')
+EVENTS_INIT = '__GLOBAL__sub_I_NativeKeyStoreEvents.cpp'
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 SHENG_CASES = ('SmmuTakeover', 'TransferPoll')
 HOST = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-g']
@@ -194,6 +196,17 @@ def symbol_failures(nm, archive):
     failures += [f'{name} is in the archive' for name in sorted(every) if name.startswith('_boot_reset_')]
     if '_PE_builtin_boot_args' in defined:
         failures.append('_PE_builtin_boot_args is defined in the archive')
+    return failures
+
+
+def init_failures(nm, objdump, obj):
+    sections = subprocess.run([objdump, '--section-headers', str(obj)], check=True, text=True,
+                              stdout=subprocess.PIPE).stdout
+    rows = [line.split() for line in subprocess.run([nm, '-P', str(obj)], check=True, text=True,
+                                                     stdout=subprocess.PIPE).stdout.splitlines()]
+    failures = [f'{obj.name} runs an initializer at kernel start'] if '__mod_init_func' in sections else []
+    if not any(len(row) >= 2 and row[0] == EVENTS_INIT and row[1] == 'T' for row in rows):
+        failures.append(f'{EVENTS_INIT} is no global function of {obj.name}')
     return failures
 
 
@@ -398,7 +411,7 @@ def main():
              '-DNATIVE_VERIFIED_POLICY_HANDOFF=1', '-include', str(macos)]
     sources = [base, staged / 'NativeUfs.cpp', ram, unpatched, device / 'package/SourceStorage.cpp',
                device / 'package/SourceRootPolicies.cpp', device / 'package/SourceRootBinding.cpp',
-               device / 'package/BootWatchdogPolicy.c', device / 'package/BootLog.c',
+               device / 'package/BootWatchdogPolicy.c', device / 'package/BootLog.c', device / 'package/KeyStore.cpp',
                unixnu / 'kits/VerifiedRoot/src/verified_root.c',
                unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c', anchor]
     objcopy, objdump, nm = tool('llvm-objcopy'), tool('llvm-objdump'), tool('llvm-nm')
@@ -441,6 +454,21 @@ def main():
             output = late
         objects.append(output)
         inputs[str(source)] = sha(source)
+    events_source = tree / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp'
+    events = tree / 'build/apple-key-store-state/NativeKeyStoreEvents.o'
+    if not events.is_file():
+        raise SystemExit(f'{events} is missing: component:AppleKeyStoreState builds it before this recipe')
+    late = out / 'NativeKeyStoreEvents.late.o'
+    subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={EVENTS_INIT}', events,
+                    late], check=True)
+    failures = init_failures(nm, objdump, late)
+    if failures or not init_failures(nm, objdump, events):
+        raise SystemExit(f'NativeKeyStoreEvents.o: {failures or "the object as built passes"}')
+    passed('keystore: NativeKeyStoreEvents.o registers AppleKeyStore only through native_key_store_start; '
+           'the object as built, with its initializer at kernel start, refused')
+    objects.append(late)
+    inputs[str(events_source)] = sha(events_source)
+    inputs[str(events)] = sha(events)
     staged_files = files(staged)
     if inputs[str(staged / 'NativeUfs.cpp')] != staged_files['NativeUfs.cpp']:
         raise SystemExit('the compiled NativeUfs.cpp is not the staged one')

@@ -17,9 +17,12 @@ and every watchdog bite lands in fastboot. On the tablet:
   partition map, mounts Data and starts launchd (stage 6a image c4e8f711). The boot log lands in its window at the end
   of `userdata`, and MicroOS reads it back (stage 6b image 2f8df811). Data persists across boots in the store: the
   second boot mounts the checkpoint the first one wrote (stage 6c-first image 24557af2, then stage 6c image ffe0fad9).
-- Each stage 6 boot ends about 122 s in, at launchd's `mount-phase-1`: Apple's `apfs_boot_util` cannot make a VM
-  volume on the read only root, and launchd panics. Port 32aafd1 shows UniXNU's owner `apfs_boot_util` in its place
-  (Kernel), and no image of it has booted yet (2026-12-09).
+- Without the owner tool each stage 6 boot ends about 122 s in, at launchd's `mount-phase-1`: Apple's `apfs_boot_util`
+  cannot make a VM volume on the read only root, and launchd panics. With UniXNU's owner `apfs_boot_util` in its place
+  (Kernel), `mount-phase-1` and `mount-phase-2` run it, the boot tasks go on to `init_exclavekit`, and about 1 s later
+  launchd exits with SIGABRT, which ends the boot (2026-12-09, port 32aafd1, stage 6c-first image c8834377). Before its
+  first boot task launchd prints `failed to find AppleKeyStore service`. Stages 7c-first and 7c add the key store
+  service (Kernel), and no image of them has booted yet.
 
 ## Build
 
@@ -86,11 +89,14 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   calls the launchd job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the
   `machdep.virtual_address_size` handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined
   and the kernel holds the `owner Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim`
-  strings, so the boot shim path is compiled in. `scripts/pack-tb321fu-kernel.py` expands the stream again and
-  compares it with `kernel.macho` before it writes it.
+  strings, so the boot shim path is compiled in. `_native_key_store_start`, `_native_aks_device_id` and
+  `_native_keyevents_allocate` are defined, `bsd_init` calls `native_key_store_start`, and the kernel holds the
+  `AppleKeyStore: service started on IOResources` and `offline-key-events` strings, so the key store service is
+  compiled in. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before
+  it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
-  6c-first, 6c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
+  6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
   keeps the writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a
   larger disk takes writes only through the store. The kernel runs in 2 GiB, and swap lands on Data too, so the RAM
   seed is half of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
@@ -183,16 +189,17 @@ NativeRamBlock. `-DXNU_TB321FU_OWNER_ROOT=1` in `CONFIG_XNU_EXTRA_CFLAGS`, besid
 turns on the owner check of an authenticated open, which `tb321fu-owner-root-open-gate.patch` keeps out of a kernel
 without that chain.
 
-`tb321fu-source-storage-start.patch` calls `native_source_storage_start` right after `vfsinit`. That function is in the
-source storage archive that `scripts/build-tb321fu-source-storage.py` builds into the kernel. It returns at once when
-none of `native-ufs-probe`, `native-ufs-root` and `native-source-storage` is set. It starts ShengUfs, the UFS driver of
-`feeds.toml`, for `native-ufs-probe` of 2, 7, 10 or 11 alone, or for `native-ufs-root=1` and `native-source-storage=1`
-together. Any other value or mix stops the boot with a panic that names it, and so does `sheng-wifi`, `sheng-dpu` or
-`sheng-dpu-scanout` beside them. Before the driver starts it loads IOStorageFamily, checks that the loaded
-`IOBlockStorageDevice` has the size of the one it compiled, and registers its classes below it, which prints a
-`SourceStorage: classes registered` line. For the root it first opens the root policies DarwinBoot hands over with the
-public key it compiled and loads APFS. After the driver it starts NativeRamBlock on the Data seed and prints
-`SourceStorage: Data disk started`, and a root boot without a seed stops with a panic.
+`tb321fu-source-storage-start.patch` calls `native_source_storage_start` right after `vfsinit`, then
+`native_key_store_start` (below). Both are in the source storage archive that `scripts/build-tb321fu-source-storage.py`
+builds into the kernel. `native_source_storage_start` returns at once when none of `native-ufs-probe`, `native-ufs-root`
+and `native-source-storage` is set. It starts ShengUfs, the UFS driver of `feeds.toml`, for `native-ufs-probe` of 2, 7,
+10 or 11 alone, or for `native-ufs-root=1` and `native-source-storage=1` together. Any other value or mix stops the boot
+with a panic that names it, and so does `sheng-wifi`, `sheng-dpu` or `sheng-dpu-scanout` beside them. Before the driver
+starts it loads IOStorageFamily, checks that the loaded `IOBlockStorageDevice` has the size of the one it compiled, and
+registers its classes below it, which prints a `SourceStorage: classes registered` line. For the root it first opens the
+root policies DarwinBoot hands over with the public key it compiled and loads APFS. After the driver it starts
+NativeRamBlock on the Data seed and prints `SourceStorage: Data disk started`, and a root boot without a seed stops with
+a panic.
 
 With `sheng-log=1` the root also starts the log writer of `package/BootLog.c` in the window ShengUfs opens over the
 last 32 MiB of `userdata`. Until the driver has read the root layout it waits, with one `tb321fu log: waiting for the
@@ -209,19 +216,29 @@ changed or after 3 write errors in a row.
 `disabled.plist` and prints a `tb321fu watchdogd:` line. A failure is printed and the boot goes on. The kernel's own
 watchdog thread is not touched.
 
-launchd's `mount-phase-1` boot task runs `apfs_boot_util`, which mounts the root container's role volumes and creates
-the VM volume when it is missing. UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c` says `mount-phase-2` runs it
-too; no boot here has reached that task yet (2026-12-09). Here the root container is the read only OS image and holds
-no other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
+With `offline-key-events=1`, `native_key_store_start` of `package/KeyStore.cpp` registers the `AppleKeyStore` class of
+UniXNU's AppleKeyStoreState component, starts one on IOResources and prints an `AppleKeyStore: service started` line,
+which says whether the user client is on. launchd looks the service up before its first boot task, and without it prints
+`failed to find AppleKeyStore service` (stage 6a, 2026-12-10). With `aks=1` the service opens a user client that answers
+libaks's key store state queries: no keybag, no passcode, nothing locked. It wraps keys in software, keyed from
+`/chosen` `unique-chip-id`, so it is no hardware data protection. The first user client and the first error of each
+selector each print an `AppleKeyStore:` line. The class already registered, or a registration or start that fails, stops
+the boot with an `AppleKeyStore:` panic. Without `offline-key-events=1` nothing starts. The archive takes the
+component's `NativeKeyStoreEvents.o` with its kernel start initializer removed, so the class registers only there, and
+the build refuses the object as built.
+
+launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
+volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
+other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
 2026-12-09). The kernel mounts Data itself, and `/System/Volumes/VM` is a firmlink to `/private/var/vm` on Data. With
 `apfs-boot-shim=1`, after the Data mount, the kernel writes the payload's GPU addon below `/private/var/ngpu` on Data.
-It then shows `/private/var/ngpu/bootshim` over `/System/Library/Filesystems/apfs.fs/Contents/Resources` as a read
-only union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the union is mounted,
-the sealed `apfs_checkseal` is still visible through it and an `apfs_boot_util` is visible through it; the tool's own
-phase line shows that it is the owner's. This is UniXNU's `macos-apfs-boot-shim.patch` in the profile's series. The
-owner tool, UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and
-returns 0. Its CDHash is in the payload's trust cache (CI). The stages carry no `gpu-addon=1`, so the kernel mounts no
-GPU plugin.
+It then shows `/private/var/ngpu/bootshim` over `/System/Library/Filesystems/apfs.fs/Contents/Resources` as a read only
+union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the union is mounted, the
+sealed `apfs_checkseal` is still visible through it and an `apfs_boot_util` is visible through it; the tool's own phase
+line shows that it is the owner's. This is UniXNU's `macos-apfs-boot-shim.patch` in the profile's series. The owner
+tool, UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and returns
+0, at `mount-phase-1` with `phase 1` and at `mount-phase-2` with `phase 2` (stage 6c-first, 2026-12-09). Its CDHash is
+in the payload's trust cache (CI). The stages carry no `gpu-addon=1`, so the kernel mounts no GPU plugin.
 
 The build exports ShengUfs at its pin and applies each patch of `patches/ufs/series` alone to it, then all of them. It
 refuses a patch that changes a line outside the ranges the recipe lists for that patch by name, and three fixture
@@ -292,7 +309,7 @@ published.
 The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot
 hands the packed file to the kernel, where a dense copy would take the volume's whole container.
 `check-tb321fu-payload.py` refuses a DBRDISK1 seed without that record. It reads the seed each entry's `initrd`
-names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first, 6c and `routine` one of 2 GiB or less.
+names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first to 7c and `routine` one of 2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
@@ -334,13 +351,14 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
-only, `usb-console=1` on stages 4 to 6c, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
+only, `usb-console=1` on stages 4 to 7c, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
 `native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist`, and the storage arguments of its stage,
 nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
-`interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics,
-and `apfs-boot-shim=1` (Kernel). Stages 6a to 6c may also carry `exec-log=1`, and no other stage: the kernel then prints
-every program it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check
-refuses any other value.
+`interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics, and
+`apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1` and `offline-key-events=1`, the key store
+service (Kernel). Stages 6a to 7c may also carry `exec-log=1`, and no other stage: the kernel then prints every program
+it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other
+value.
 The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
@@ -359,7 +377,9 @@ The numbers are decimals with no leading zero: XNU reads a leading 0 as octal.
 | `6b` | the log | those of `6a` and `sheng-log=1` |
 | `6c-first` | the Data store, first boot | those of `6b` and `sheng-data-persist=2 data-reset=1` |
 | `6c` | the Data store | those of `6b` and `sheng-data-persist=2` |
-| `routine` | `boot_a`, flashed | those of `6c` |
+| `7c-first` | the key store service, first boot | those of `6c-first` and `aks=1 offline-key-events=1` |
+| `7c` | the key store service | those of `6c` and `aks=1 offline-key-events=1` |
+| `routine` | `boot_a`, flashed | those of `7c` |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
 (2026-12-07). It takes the watchdog over 492 ms after its first ping and pings it every 10 s. With `autoreset=120` the
@@ -416,19 +436,22 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
-  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU
-  under its license, and `patches/unixnu/seed-floor-1gib.patch`, a change to UniXNU's `make-macos-data-seed.py` and
+  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under
+  its license, and `patches/unixnu/seed-floor-1gib.patch`, a change to UniXNU's `make-macos-data-seed.py` and
   `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
   `NativeUfs.cpp`, `RootQueue.h` and `RootLayout.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name
   BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of
   UniXNU@0c1bac3d, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
-  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, and
+  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
+  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, and
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
-  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause. The package
-  workflow builds the boot shim with `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash
-  with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout.
-  `addon_files` and `trust_entries` of `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the
-  trust module read of `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
+  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
+  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@8c70daf8, Copyright (c) 2026, NativeKeyStoreEvents
+  contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
+  `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
+  both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
+  `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
+  `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from

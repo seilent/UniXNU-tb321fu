@@ -15,8 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
-PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c')
-STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', 'routine')
+PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
+                   '7c')
+STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
+          'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -28,7 +30,7 @@ WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
-OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c'))}
+OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c'))}
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
@@ -51,8 +53,10 @@ def expected(stage):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
-    if stage == '6c-first':
+    if stage in ('6c-first', '7c-first'):
         wanted['data-reset'] = '1'
+    if at >= STAGES.index('7c-first'):
+        wanted.update({'aks': '1', 'offline-key-events': '1'})
     return wanted
 
 

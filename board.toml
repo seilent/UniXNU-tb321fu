@@ -11,13 +11,13 @@ description = "Lenovo Legion Y700 (2025), UEFI bring-up"
 example = false
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "AppleKeyStoreState"]
 
 [kernel]
 defconfig = "tb321fu_macos_defconfig"
 config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
 patch_series = ["arch:patches/xnu/series", "device:patches/xnu-12377/soc-series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
-archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "build-libpthread-kernel.py", "build-tb321fu-source-storage.py"]
+archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "build-libpthread-kernel.py", "component:AppleKeyStoreState", "build-tb321fu-source-storage.py"]
 
 [package]
 boot_partition_bytes = 100663296
