@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026, UniXNU contributors. All rights reserved.
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 import argparse
 import hashlib

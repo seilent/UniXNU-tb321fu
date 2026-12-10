@@ -379,10 +379,12 @@ uint64_t native_legacy_surface_allocation(OSObject *surface)
 
 bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *detail)
 {
-    if (detail) {
-        detail[0] = detail[1] = detail[2] = 0;
+    if (!submitted || !retired) {
+        return false;
     }
-    return false;
+    *submitted = 0;
+    *retired = 0;
+    return true;
 }
 
 bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
@@ -494,6 +496,8 @@ void native_legacy_display_late_probe(void)
         if (nub && memory && ranges && parent && nub->init()) {
             ranges->setObject(memory);
             nub->setDeviceMemory(ranges);
+            OSSafeReleaseNULL(ranges);
+            OSSafeReleaseNULL(memory);
             nub->setName("NativeGOPFramebuffer");
             uint32_t pitch = dotsPerInch(video);
             OSData *data = OSData::withBytes(&pitch, sizeof(pitch));
@@ -541,9 +545,6 @@ void native_legacy_display_late_probe(void)
         }
         native_legacy_stage = 6;
         finishUnitScalePolicy(false);
-        if (started) {
-            display->stop(nub);
-        }
         if (attached) {
             display->detach(nub);
         }

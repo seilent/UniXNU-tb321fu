@@ -266,18 +266,19 @@ nvram is off`, so both sysctls report 0, off. xnu-12377 has no `security.mac.loc
 and macOS-DroidVM add it under that name.
 
 The display is UniXNU's GopFramebuffer driver, `NativeLegacyDisplay`, a subclass of macOS's own
-`IOMobileFramebufferLegacy`. It scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000: the CPU
-copies each frame WindowServer presents into it. `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` links the driver and calls its two
-board hooks, which `package/Display.cpp` holds. This board builds no GPU driver, so `Display.cpp` also answers the
-driver's GPU fence and GPU trace calls the way UniXNU's Adreno740 does before its GPU is published: no fence, and the
-trace off. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily
-and registers the class. After `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
-display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service
-carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a
-display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result, and from the start a line
-every 10 s counts the swaps by format and path. `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS
-27.3's class with `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication
-diversity, and the original class code is reached at its fixed collection address.
+`IOMobileFramebufferLegacy`. It scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000:
+NativeLegacyDisplay copies each swap it accepts into it. `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` links the driver and calls
+its two probes, which `package/Display.cpp` holds. This board builds no GPU driver. `Display.cpp` answers the driver's
+GPU fence calls with nothing submitted and nothing retired, which the driver reads as it reads a kernel with no fence
+interface, and keeps the GPU trace off. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel
+loads IOMobileGraphicsFamily and registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s
+for the IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named
+`gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm.
+`offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line
+with its result, and from the start a line every 10 s counts the swaps by format and path.
+`scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
+`scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
+the original class code is reached at its fixed collection address.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -503,18 +504,19 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   UniXNU@0c1bac3d, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
   `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
   `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
-  after `package/LegacyDisplayProbe.cpp` of the same commit, `scripts/build-tb321fu-legacy-display.py`, written after
-  the display part of `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06,
+  after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
+  after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
+  `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script,
   `scripts/legacy-display-26C5035r.json`, from that commit, and `scripts/build-tb321fu-source-storage.py`, written after
   `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The kernel built here carries ShengUfs, Copyright (c) 2026,
   blu-sharky, whose `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d,
   Copyright (c) 2026, NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and
   `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5, Copyright (c) 2026, ArmVirtPlatform contributors, whose
-  `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
-  `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
-  both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
-  `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
-  `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
+  `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with `build_boot_shims` of
+  `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d,
+  which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of `scripts/check-tb321fu-payload.py` are
+  written after `addon_hashes` and the trust module read of `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d,
+  Copyright (c) 2026, UniXNU contributors.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from
