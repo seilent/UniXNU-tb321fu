@@ -27,8 +27,11 @@ and every watchdog bite lands in fastboot. On the tablet:
   launchd calls as it spawns a service (2026-12-10, port 676c9c3, stage 7c-first image 28da81cb). With
   `tb321fu-lockdown-mode-state-public.patch`, which adds the sysctl `security.mac.lockdown_mode_state_public` (Kernel),
   launchd passes `Early boot complete`, starts WindowServer and runs to the 300 s deadline (2026-12-10, port 2d7739d,
-  stage 7c-first image cc9d977d). No display service runs there. Stages 7f-first and 7f add the display (Kernel), and no
-  image of them has booted yet.
+  stage 7c-first image cc9d977d). No display service runs there. Stages 7f-first and 7f add the display (Kernel): it
+  registers and starts, and WindowServer runs to the 480 s deadline without opening it (2026-12-10, port d41e9ff, stage
+  7f-first image 81277da5). After that port the display also starts the software AES provider and the Ethernet
+  controller that WindowServer waits on (Kernel). Stages 7g-first and 7g differ from 7f-first and 7f only in the log
+  stream job (USB console), and no image of them has booted yet.
 
 ## Build
 
@@ -119,7 +122,7 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
-  6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
+  6c-first to 7g and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
   keeps the writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a
   larger disk takes writes only through the store. The kernel runs in 2 GiB, and swap lands on Data too, so the RAM
   seed is half of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
@@ -366,15 +369,15 @@ cover the size its verification record checked.
 
 From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with
 `age -d -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built
-from them fits stages 4 to 7c (Stages); a `--kernel-arg` replaces the board argument of the same name.
+from them fits stages 4 to 7g (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
-The kernel of stages 3 to 7c carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
+The kernel of stages 3 to 7g carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
 the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
 `kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel
 arguments, then the LZMA pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it.
 `unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
 --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
-was sealed. Stages 3 to 7c need the report, and the check refuses a kernel probed with anything but the bars alone
+was sealed. Stages 3 to 7g need the report, and the check refuses a kernel probed with anything but the bars alone
 (`--no-reset`). Stage 4:
 
 ```
@@ -396,7 +399,7 @@ published.
 The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot
 hands the packed file to the kernel, where a dense copy would take the volume's whole container.
 `check-tb321fu-payload.py` refuses a DBRDISK1 seed without that record. It reads the seed each entry's `initrd`
-names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first to 7c and `routine` one of 2 GiB or less.
+names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first to 7g and `routine` one of 2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
@@ -445,18 +448,20 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
-only, `usb-console=1` on stages 4 to 7f, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
+only, `usb-console=1` on stages 4 to 7g, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
 `native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist`, and the storage arguments of its stage,
 nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
 `interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics, and
 `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1` and `offline-key-events=1`, the key store
-service (Kernel). Stages 7f-first and 7f also carry the display arguments, `offline-mobile-graphics-load=1
+service (Kernel). Stages 7f-first to 7g also carry the display arguments, `offline-mobile-graphics-load=1
 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1
 offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`
-(Kernel). Stages 7c-first to 7f may also carry `initproc-trace=1`, the initproc trace (Kernel). Stages 6a to 7f may also
+(Kernel). Stages 7c-first to 7g may also carry `initproc-trace=1`, the initproc trace (Kernel). Stages 6a to 7g may also
 carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait
 status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. The numbers are decimals with no
-leading zero: XNU reads a leading 0 as octal.
+leading zero: XNU reads a leading 0 as octal. Stages 7g-first and 7g also carry `tb321fu-logstream=1`, which turns the
+log stream job on (USB console), and no other stage takes it; their GPU addon must carry the job beside the boot shim
+(Payload).
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -478,6 +483,8 @@ leading zero: XNU reads a leading 0 as octal.
 | `7c` | the key store service | those of `6c` and `aks=1 offline-key-events=1` |
 | `7f-first` | the display, first boot | those of `7c-first` and the display arguments |
 | `7f` | the display | those of `7c` and the display arguments |
+| `7g-first` | the display and its log stream, first boot | those of `7f-first` and `tb321fu-logstream=1` |
+| `7g` | the display and its log stream | those of `7f` and `tb321fu-logstream=1` |
 | `routine` | `boot_a`, flashed | those of `7c` |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia

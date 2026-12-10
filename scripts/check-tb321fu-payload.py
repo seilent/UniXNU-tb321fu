@@ -16,9 +16,9 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
-                   '7c', '7f-first', '7f')
+                   '7c', '7f-first', '7f', '7g-first', '7g')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
-          '7f-first', '7f', 'routine')
+          '7f-first', '7f', '7g-first', '7g', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -30,9 +30,10 @@ WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
-OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f')),
-            'initproc-trace': ('1', ('7c-first', '7c', '7f-first', '7f'))}
-DISPLAY_STAGES, DISPLAY_AUTORESET = ('7f-first', '7f'), '480'
+OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
+            'initproc-trace': ('1', ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g'))}
+DISPLAY_STAGES, DISPLAY_AUTORESET = ('7f-first', '7f', '7g-first', '7g'), '480'
+LOG_STAGES = ('7g-first', '7g')
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
            'offline-legacy-unit-scale': '2', 'offline-legacy-pm': '1', 'offline-legacy-validate': '1',
            'offline-legacy-transfer': '1', 'offline-legacy-phase': '4', 'offline-legacy-cpu-present': '1',
@@ -63,12 +64,14 @@ def expected(stage):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
-    if stage in ('6c-first', '7c-first', '7f-first'):
+    if stage in ('6c-first', '7c-first', '7f-first', '7g-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
     if stage in DISPLAY_STAGES:
         wanted.update(DISPLAY, autoreset=DISPLAY_AUTORESET)
+    if stage in LOG_STAGES:
+        wanted['tb321fu-logstream'] = '1'
     return wanted
 
 
@@ -391,7 +394,7 @@ def main():
             elif not trust.is_file():
                 policies.append('the payload carries no trust cache for the apfs_boot_util shim')
             else:
-                found, shim = shim_failures(addon.read_bytes(), trust.read_bytes())
+                found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES)
                 policies += found
         inputs = {}
         for key, name in INPUTS.items():
