@@ -42,6 +42,7 @@ DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 
            'fb-half': '2', 'vsync': '60'}
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 MAXVNODES, CONFIG_VNODES = 32768, 1024
+CORES = 8
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
 LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist',
@@ -157,6 +158,12 @@ def vnode_failures(blob):
         return []
     return [f'/defaults kern.maxvnodes is not {MAXVNODES}, so desiredvnodes takes the kernel\'s CONFIG_VNODES of '
             f'{CONFIG_VNODES}']
+
+
+def cpu_failures(blob, stage):
+    count, wanted = len(adt_child(adt_node(blob)[0], 'cpus')[1]), CORES if stage == '4-smp' else 1
+    return [] if count == wanted else [f'the device tree gives the kernel {count} of {CORES} cores, where stage {stage} '
+                                       f'takes {wanted}']
 
 
 def addon_files(blob):
@@ -365,6 +372,7 @@ def main():
                     if root:
                         failures += root_record_failures(memory, vmm) + vnode_failures(blob)
                     read = True
+                    failures += cpu_failures(blob, args.stage)
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0

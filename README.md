@@ -429,7 +429,8 @@ UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payloa
   --stage 4 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id --prepared kernel-probe.lzma.json
 ```
 
-Stage 4-smp takes `--kernel-arg smp=1` in both argument lists and `--stage 4-smp`.
+Stage 4-smp takes `--kernel-arg smp=1` in both argument lists, `--stage 4-smp`, and
+`source = "device:dts/tb321fu.dts"` in `[device_tree]` of `board.toml`, the device tree with all eight cores.
 
 `unique-chip-id` is a random 64 bit value made once for this tablet and kept outside every checkout. The keychain key
 derives from it. It is in no repository and no CI run, and the payload and the boot image that carry it are not
@@ -474,12 +475,21 @@ module. From stage 6a it needs `--gpu-addon` and `--trust-cache`, and compares t
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
 
+The payload's device tree gives the kernel the boot core alone at every stage but 4-smp. `board.toml` builds it from
+`dts/tb321fu-one-core.dts`, which takes `dts/tb321fu.dts` and turns `cpu1` to `cpu7` off. ArmCpu starts the other cores
+only with `smp=1`, which stage 4-smp alone carries. Stage 4-smp builds the device tree from `dts/tb321fu.dts`, with all
+eight cores. `check-tb321fu-payload.py` refuses a device tree with other than one core, and at stage 4-smp one with
+other than eight. Before it builds the boot shim, the package workflow checks that the payload check takes one core and
+refuses eight at stage 7f, and takes eight and refuses one at stage 4-smp. It also checks that the core rules of
+`check-tb321fu-adt.py` take the boot core alone and all eight cores, and refuse cpu 0x100 alone, cpus 0x0 and 0x100,
+eight cores with PSCI over HVC where the live device tree has SMC, and a boot core that waits.
+
 `scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
 kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live
 `/memory` ranges with no live reserved region inside, the DarwinBoot window is `owned_memory_size` of `board.toml`
 (2 GiB) and fits in it, no writable UEFI region overlaps a live no-map region, `/chosen` carries
-`kernel-ctrr-to-be-enabled` as 0, and the cores, their cluster types, the boot core, the timebase and the PSCI method
-are the tablet's.
+`kernel-ctrr-to-be-enabled` as 0, the cores are the boot core alone or all of the tablet's, and their cluster types, the
+boot core and the timebase are the tablet's, as is the PSCI method when there is more than one core.
 
 ## Stages
 

@@ -81,6 +81,39 @@ def live_psci(text):
     return method.group(1)
 
 
+def cpu_check(root, live):
+    failures = []
+    adt = [{'name': string(node[0]['name']), 'reg': struct.unpack('<I', node[0]['reg'])[0],
+            'state': string(node[0]['state']), 'compatible': string(node[0]['compatible']),
+            'cluster': chr(struct.unpack('<I', node[0]['cluster-type'])[0]) if 'cluster-type' in node[0] else None,
+            'timebase': struct.unpack('<I', node[0]['timebase-frequency'])[0]} for node in adt_child(root, 'cpus')[1]]
+    tablet = live_cpus(live)
+    smallest = min(cpu['capacity'] for cpu in tablet)
+    expected = {cpu['reg']: 'E' if cpu['capacity'] == smallest else 'P' for cpu in tablet if cpu['status'] == 'okay'}
+    if sorted(cpu['reg'] for cpu in adt) not in ([0], sorted(expected)):
+        failures.append(f'ADT cpus {[hex(c["reg"]) for c in adt]}, neither the boot core 0x0 alone nor the live cpus '
+                        f'{[hex(r) for r in sorted(expected)]}')
+    for cpu in adt:
+        if expected.get(cpu['reg']) != cpu['cluster']:
+            failures.append(f'{cpu["name"]} reg {cpu["reg"]:#x} cluster-type {cpu["cluster"]}, '
+                            f'the live capacity gives {expected.get(cpu["reg"])}')
+    running = [cpu['reg'] for cpu in adt if cpu['state'] == 'running']
+    if running != [0] or any(cpu['state'] not in ('running', 'waiting') for cpu in adt):
+        failures.append(f'cpu states {[(hex(cpu["reg"]), cpu["state"]) for cpu in adt]}, where only reg 0x0 runs')
+    timer = live_timer(live)
+    if any(cpu['timebase'] != timer for cpu in adt):
+        failures.append(f'ADT timebase {sorted({cpu["timebase"] for cpu in adt})}, live arch timer {timer}')
+    psci = [node for node in root[1] if string(node[0].get('name', b'')) == 'psci']
+    method = string(psci[0][0]['method']) if len(psci) == 1 and 'method' in psci[0][0] else None
+    tablet_psci = live_psci(live)
+    if len(adt) > 1 and (method not in ('smc', 'hvc') or method != tablet_psci):
+        failures.append(f'ADT psci method {method}, live {tablet_psci}')
+    return failures, {'adt': [{**cpu, 'reg': hex(cpu['reg'])} for cpu in adt],
+                      'live': [{'reg': hex(cpu['reg']), 'capacity_dmips_mhz': cpu['capacity'], 'status': cpu['status']}
+                               for cpu in tablet],
+                      'live_timer_hz': timer, 'adt_psci': method, 'live_psci': tablet_psci}
+
+
 def check(root, live, board, regions):
     chosen = adt_child(root, 'chosen')[0]
     failures = []
@@ -123,30 +156,8 @@ def check(root, live, board, regions):
     if clashes:
         failures.append('UniXNU memory over a live no-map region: ' + ', '.join(clashes))
 
-    adt = [{'name': string(node[0]['name']), 'reg': struct.unpack('<I', node[0]['reg'])[0],
-            'state': string(node[0]['state']), 'compatible': string(node[0]['compatible']),
-            'cluster': chr(struct.unpack('<I', node[0]['cluster-type'])[0]) if 'cluster-type' in node[0] else None,
-            'timebase': struct.unpack('<I', node[0]['timebase-frequency'])[0]} for node in adt_child(root, 'cpus')[1]]
-    tablet = live_cpus(live)
-    smallest = min(cpu['capacity'] for cpu in tablet)
-    expected = {cpu['reg']: 'E' if cpu['capacity'] == smallest else 'P' for cpu in tablet if cpu['status'] == 'okay'}
-    if sorted(cpu['reg'] for cpu in adt) != sorted(expected):
-        failures.append(f'ADT cpus {[hex(c["reg"]) for c in adt]}, live cpus {[hex(r) for r in sorted(expected)]}')
-    for cpu in adt:
-        if expected.get(cpu['reg']) != cpu['cluster']:
-            failures.append(f'{cpu["name"]} reg {cpu["reg"]:#x} cluster-type {cpu["cluster"]}, '
-                            f'the live capacity gives {expected.get(cpu["reg"])}')
-    running = [cpu['reg'] for cpu in adt if cpu['state'] == 'running']
-    if running != [0] or any(cpu['state'] not in ('running', 'waiting') for cpu in adt):
-        failures.append(f'cpu states {[(hex(cpu["reg"]), cpu["state"]) for cpu in adt]}, where only reg 0x0 runs')
-    timer = live_timer(live)
-    if any(cpu['timebase'] != timer for cpu in adt):
-        failures.append(f'ADT timebase {sorted({cpu["timebase"] for cpu in adt})}, live arch timer {timer}')
-    psci = [node for node in root[1] if string(node[0].get('name', b'')) == 'psci']
-    method = string(psci[0][0]['method']) if len(psci) == 1 and 'method' in psci[0][0] else None
-    tablet_psci = live_psci(live)
-    if len(adt) > 1 and (method not in ('smc', 'hvc') or method != tablet_psci):
-        failures.append(f'ADT psci method {method}, live {tablet_psci}')
+    cpu_failures, cpus = cpu_check(root, live)
+    failures += cpu_failures
 
     total = sum(size for _, size in ranges)
     return {
@@ -158,9 +169,7 @@ def check(root, live, board, regions):
                    'live_reserved_regions': len(reserved), 'live_no_map_regions': sum(1 for r in reserved if r.no_map),
                    'adt_dram_gib': round(dram_size / GIB, 2), 'window_gib': round(window / GIB, 2)},
         'chosen': {'kernel_ctrr_to_be_enabled': ctrr.hex() if ctrr is not None else None},
-        'cpus': {'adt': [{**cpu, 'reg': hex(cpu['reg'])} for cpu in adt],
-                 'live': [{'reg': hex(cpu['reg']), 'capacity_dmips_mhz': cpu['capacity'], 'status': cpu['status']} for cpu in tablet],
-                 'live_timer_hz': timer, 'adt_psci': method, 'live_psci': tablet_psci},
+        'cpus': cpus,
         'failures': failures,
     }, chosen.get('unique-chip-id')
 

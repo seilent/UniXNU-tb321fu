@@ -26,7 +26,7 @@ boot_partition_bytes = 100663296
 "macos-27.3-26C5035r" = "tb321fu_macos_defconfig"
 
 [device_tree]
-source = "device:dts/tb321fu.dts"
+source = "device:dts/tb321fu-one-core.dts"
 include_dirs = ["soc:dts"]
 
 [firmware]

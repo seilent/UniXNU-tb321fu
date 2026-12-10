@@ -79,14 +79,45 @@ jobs:
               spec.loader.exec_module(loaded)
               return loaded
           runtime, check = module('boot_runtime', 'scripts/build-boot-runtime.py'), module('check', sys.argv[2])
+          def node(name, properties=(), children=()):
+              pairs = ((b'name', name + b'\0'), *properties)
+              body = b''.join(struct.pack('<32sI', key, len(data)) + data + bytes(-len(data) % 4)
+                              for key, data in pairs)
+              return struct.pack('<II', len(pairs), len(children)) + body + b''.join(children)
           def defaults(value):
-              node = struct.pack('<II', 2, 0)
-              for key, data in ((b'name', b'defaults\0'), (b'kern.maxvnodes', struct.pack('<I', value))):
-                  node += struct.pack('<32sI', key, len(data)) + data + bytes(-len(data) % 4)
-              return struct.pack('<II', 0, 1) + node
+              return node(b'device-tree', children=[node(b'defaults', [(b'kern.maxvnodes', struct.pack('<I', value))])])
+          def cpus(count):
+              return node(b'device-tree', children=[node(b'cpus', children=[node(b'cpu%d' % n) for n in range(count)])])
           if check.vnode_failures(defaults(check.MAXVNODES)) or not check.vnode_failures(defaults(check.CONFIG_VNODES)):
               raise SystemExit(f'the payload check takes /defaults kern.maxvnodes {check.CONFIG_VNODES} or refuses '
                                f'{check.MAXVNODES}')
+          for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1)):
+              if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
+                  raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
+          adt = module('adt', Path(sys.argv[2]).with_name('check-tb321fu-adt.py'))
+          cores = [(0, b'running', 'E', 0x400), (0x100, b'waiting', 'E', 0x400)]
+          cores += [(index << 8, b'waiting', 'P', 0x766 if index == 7 else 0x700) for index in range(2, 8)]
+          live = '/ {\n\tcpus {\n' + ''.join(f'\t\tcpu@{reg:x} {{\n\t\t\treg = <0x00 {reg:#x}>;\n'
+                                             f'\t\t\tcapacity-dmips-mhz = <{capacity:#x}>;\n\t\t}};\n'
+                                             for reg, _, _, capacity in cores)
+          live += ('\t};\n\ttimer {\n\t\tcompatible = "arm,armv8-timer";\n\t\tclock-frequency = <0x124f800>;\n\t};\n'
+                   '\tpsci {\n\t\tmethod = "smc";\n\t};\n};\n')
+          def tree(chosen, method=b'smc'):
+              nodes = [node(b'cpu%d' % index, [(b'reg', struct.pack('<I', reg)), (b'state', state + b'\0'),
+                                                (b'compatible', b'arm,armv8\0'),
+                                                (b'cluster-type', struct.pack('<I', ord(kind))),
+                                                (b'timebase-frequency', struct.pack('<I', 19200000))])
+                       for index, (reg, state, kind, _) in enumerate(chosen)]
+              psci = [node(b'psci', [(b'method', method + b'\0')])] if len(chosen) > 1 else []
+              return adt.adt_node(node(b'device-tree', children=[node(b'cpus', children=nodes), *psci]))[0]
+          for label, chosen, method, takes in (
+                  ('the boot core alone', cores[:1], b'smc', True), ('all eight cores', cores, b'smc', True),
+                  ('cpu 0x100 alone', [(0x100, b'running', 'E', 0x400)], b'smc', False),
+                  ('cpus 0x0 and 0x100', cores[:2], b'smc', False),
+                  ('eight cores with PSCI over HVC', cores, b'hvc', False),
+                  ('the boot core waiting', [(0, b'waiting', 'E', 0x400)], b'smc', False)):
+              if bool(adt.cpu_check(tree(chosen, method), live)[0]) == takes:
+                  raise SystemExit(f'the ADT check {"refuses" if takes else "takes"} {label}')
           work = out / 'shims'
           work.mkdir()
           addon, device = out / 'boot-shims.bin', Path(sys.argv[2]).resolve().parents[1]
