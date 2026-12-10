@@ -109,10 +109,14 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   in. `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
   first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the
-  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in. The kernel collection
-  holds IOMobileGraphicsFamily, IOSurface and IOCryptoAcceleratorFamily, and the check prints whether it holds
-  IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before
-  it writes it.
+  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
+  `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
+  its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the
+  `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet controller is compiled in. The
+  kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily and
+  IOTimeSyncFamily, and the check prints whether it holds IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the
+  stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -295,6 +299,15 @@ of its own, which prints `tb321fu aes: IOAESAccelerator registered`, or `tb321fu
 results of NativeAES's known answer and interface tests. `scripts/build-tb321fu-legacy-display.py` binds it to macOS
 27.3's class with `scripts/software-aes-26C5035r.json`, slot for slot as it binds the display, and refuses an entry
 inherited from IOService where the family has its own.
+
+WindowServer waits on clocksyncd, and clocksyncd gets its TimeSync clock from the address of an Ethernet or Wi-Fi
+interface. `package/network/Ethernet.cpp` is an Ethernet controller with no radio behind it. The display probe loads
+IONetworkingFamily and registers the controller class in the same step as NativeAES, with the family load's result on
+the same metaclass line, and the late probe then starts the controller on a thread of its own. It publishes the built in
+primary interface with the fixed address 02:00:00:00:00:01, reports the link up, drops every frame, and prints
+`tb321fu net: Ethernet controller started, hardware address 02:00:00:00:00:01`, or `tb321fu net: not started (<step>)`.
+The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds it to macOS 27.3's
+IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -509,6 +522,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
   under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
@@ -522,10 +537,11 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
   after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
   after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
-  `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES part, after
-  the AES part of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`, from
-  UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of
-  UniXNU/UniXNU-sheng@1dea4c65, `scripts/software-aes-26C5035r.json`, from that commit, and
+  `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES and Ethernet
+  parts, after those parts of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`,
+  from UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of
+  UniXNU/UniXNU-sheng@1dea4c65, `scripts/software-aes-26C5035r.json`, from that commit, `package/network/Ethernet.cpp`,
+  written after `package/ShengEthernet.cpp` of that commit, `scripts/net-ether-26C5035r.json`, from that commit, and
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
   kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
   `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents

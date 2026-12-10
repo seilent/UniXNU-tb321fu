@@ -21,6 +21,13 @@ AES_INIT = '__GLOBAL__sub_I_NativeAES.cpp'
 AES_SOURCES = ('NativeAES.cpp', 'OriginalAESABI.h')
 AES_FAMILY = ('IOCryptoAccelerator', 'IOAESAccelerator')
 AES_INSTANCE = 0x120
+NET_FIXTURE = f'net-ether-{BUILD}.json'
+NET_INIT = '__GLOBAL__sub_I_Ethernet.cpp'
+NET_FAMILY = ('IONetworkController', 'IOEthernetController', 'IONetworkMedium', 'IONetworkInterface',
+              'IOEthernetInterface', 'IOOutputQueue')
+NET_HEADERS = 'IONetworkingFamily-188'
+NET_HEADERS_COMMIT = 'bb910e2b458939f6b1f53c0fa6907f258b431ea4'
+NET_HEADERS_GIT = 'https://github.com/apple-oss-distributions/IONetworkingFamily.git'
 KERNEL_TEXT = ('d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9',
                0xfffffe000ba90000, 0xfffffe000c4a0000)
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
@@ -30,7 +37,7 @@ OFF_STATE = ('_native_adreno_fences', '_native_adreno_fences_detail', '_native_g
              '_native_gpu_trace_record')
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
            '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', INIT, '_native_software_aes_load',
-           '_native_software_aes_start', AES_INIT)
+           '_native_software_aes_start', AES_INIT, '_native_ethernet_load', '_native_ethernet_start', NET_INIT)
 
 
 def helper(name, path):
@@ -515,10 +522,38 @@ def main():
            f'each IOService entry on kernel code, {len(aes_bindings)} original bindings, the IOAESAccelerator of '
            f'{aes_abi["instance_size"]} bytes; fixtures with ' + ', '.join(aes_reds) + ' refused, and one with '
            'another collection slide')
+    net_fixture = device / 'scripts' / NET_FIXTURE
+    net_abi = json.loads(net_fixture.read_text())
+    same_collection(abi, net_abi, NET_FIXTURE)
+    net_out = out / 'ethernet'
+    (net_out / 'include/IOKit').mkdir(parents=True)
+    headers = tree / '.cache' / NET_HEADERS
+    if not (headers / 'IONetworkController.h').is_file():
+        run(['git', 'clone', '-q', '--depth', '1', '--branch', NET_HEADERS, NET_HEADERS_GIT, headers])
+    pinned = run(['git', '-C', headers, 'rev-parse', 'HEAD']).strip()
+    require(pinned == NET_HEADERS_COMMIT, f'{headers} is at {pinned}, not {NET_HEADERS} {NET_HEADERS_COMMIT}')
+    (net_out / 'include/IOKit/network').symlink_to(headers)
+    macosx = run(['xcrun', '--sdk', 'macosx', '--show-sdk-path']).strip()
+    kernel_headers = f'{macosx}/System/Library/Frameworks/Kernel.framework/Headers'
+    net_object = net_out / 'Ethernet.o'
+    net_source = device / 'package/network/Ethernet.cpp'
+    compile_source(build, target, record, net_source, net_object, ['-I', str(net_out / 'include'), *includes],
+                   ['-idirafter', kernel_headers, f'-DTB321FU_ETHERNET_CONTROLLER_SIZE={net_abi["instance_size"]}',
+                    f'-DTB321FU_ETHERNET_INTERFACE_SIZE={net_abi["interface_instance_size"]}'])
+    net_raw = net_object.read_bytes()
+    net_bindings, net_slots, net_reds = family_plan(net_raw, 'Tb321fuEthernet', 'IOEthernetController', net_abi, slide,
+                                                    NET_FAMILY, kernel)
+    net_late = net_out / 'Ethernet.late.o'
+    run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={NET_INIT}', net_object, net_late])
+    net_objects = [net_late, *assemble(target, sdk, net_out, 'eth', net_bindings)]
+    passed(f'ethernet: Ethernet.cpp with the {NET_HEADERS} headers at {NET_HEADERS_COMMIT[:8]} against {NET_FIXTURE}, '
+           f'{net_slots} IOEthernetController entries signed with the original diversities and each IOService entry '
+           f'on kernel code, {len(net_bindings)} original bindings, the controller of {net_abi["instance_size"]} '
+           'bytes; fixtures with ' + ', '.join(net_reds) + ' refused')
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
-    objects = [late, *originals, *aes_objects, display]
+    objects = [late, *originals, *aes_objects, *net_objects, display]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     failures, resolved, signed = hook_failures(nm, objects, storage)
@@ -540,12 +575,14 @@ def main():
     archive.unlink(missing_ok=True)
     run(['xcrun', 'ar', 'rcs', archive, *objects])
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
-               [source, aes_source, fixture, aes_fixture, Path(__file__).resolve()])
+               [source, aes_source, net_source, fixture, aes_fixture, net_fixture, *sorted(headers.glob('*.h')),
+                Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),
                   kernelcache_sha256=abi['kernelcache_sha256'], compiled_object_sha256=sha(obj),
                   archive_sha256=sha(archive), bindings={name: hex(address) for name, address in bindings.items()},
                   aes_bindings={name: hex(address) for name, address in aes_bindings.items()},
+                  ethernet_bindings={name: hex(address) for name, address in net_bindings.items()},
                   virtual_entries=len(slots), owned_entries=owned, inherited_native_entries=native,
                   target=target.TRIPLE, checks=checks)
     (out / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')

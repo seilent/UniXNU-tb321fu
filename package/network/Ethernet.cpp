@@ -1,0 +1,167 @@
+// Copyright (c) 2026, UniXNU contributors. All rights reserved.
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include <IOKit/IOLib.h>
+#include <libkern/OSKextLib.h>
+#include <libkern/c++/OSMetaClass.h>
+#include <kern/thread.h>
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-anon-enum-enum-conversion"
+#define __PRIVATE_SPI__
+#include <IOKit/network/IOEthernetController.h>
+#include <IOKit/network/IOEthernetInterface.h>
+#include <IOKit/network/IONetworkMedium.h>
+#pragma clang diagnostic pop
+
+static_assert(sizeof(IOEthernetController) == TB321FU_ETHERNET_CONTROLLER_SIZE,
+              "IOEthernetController as the collection has it");
+static_assert(sizeof(IOEthernetInterface) == TB321FU_ETHERNET_INTERFACE_SIZE,
+              "IOEthernetInterface as the collection has it");
+
+extern "C" {
+volatile int native_ethernet_state;
+}
+
+static const uint8_t kAddress[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
+static const UInt64 kSpeed = 1000ULL * 1000 * 1000;
+
+class Tb321fuEthernet : public IOEthernetController {
+    OSDeclareDefaultStructors(Tb321fuEthernet)
+    IOEthernetInterface *interface = nullptr;
+    const IONetworkMedium *medium = nullptr;
+
+public:
+    using IOEthernetController::disable;
+    using IOEthernetController::enable;
+    using IOEthernetController::getHardwareAddress;
+    bool start(IOService *provider) override;
+    void stop(IOService *provider) override;
+    UInt32 getFeatures() const override
+    {
+        return kIONetworkFeatureNoBSDWait;
+    }
+    IOReturn getHardwareAddress(IOEthernetAddress *address) override
+    {
+        if (!address) {
+            return kIOReturnBadArgument;
+        }
+        memcpy(address->bytes, kAddress, sizeof(kAddress));
+        return kIOReturnSuccess;
+    }
+    IOReturn enable(IONetworkInterface *) override
+    {
+        setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, medium, kSpeed);
+        return kIOReturnSuccess;
+    }
+    IOReturn disable(IONetworkInterface *) override
+    {
+        setLinkStatus(kIONetworkLinkValid, nullptr);
+        return kIOReturnSuccess;
+    }
+    IOReturn setPromiscuousMode(bool) override
+    {
+        return kIOReturnSuccess;
+    }
+    IOReturn setMulticastMode(bool) override
+    {
+        return kIOReturnSuccess;
+    }
+    IOReturn setMulticastList(IOEthernetAddress *, UInt32) override
+    {
+        return kIOReturnSuccess;
+    }
+};
+
+OSDefineMetaClassAndStructors(Tb321fuEthernet, IOEthernetController)
+
+bool Tb321fuEthernet::start(IOService *provider)
+{
+    if (!IOEthernetController::start(provider)) {
+        return false;
+    }
+    OSDictionary *media = OSDictionary::withCapacity(1);
+    IONetworkMedium *automatic = IONetworkMedium::medium(IOMediumType(kIOMediumEthernetAuto), kSpeed);
+    bool published = media && automatic && IONetworkMedium::addMedium(media, automatic) &&
+                     publishMediumDictionary(media);
+    medium = published ? IONetworkMedium::getMediumWithType(getMediumDictionary(), automatic->getType()) : nullptr;
+    OSSafeReleaseNULL(automatic);
+    OSSafeReleaseNULL(media);
+    if (!medium) {
+        return false;
+    }
+    setProperty("IOBuiltin", true);
+    if (!attachInterface(reinterpret_cast<IONetworkInterface **>(&interface), false)) {
+        return false;
+    }
+    interface->setProperty("IOBuiltin", true);
+    interface->setProperty("IOPrimaryInterface", true);
+    interface->registerService();
+    return true;
+}
+
+void Tb321fuEthernet::stop(IOService *provider)
+{
+    if (interface) {
+        detachInterface(interface);
+        OSSafeReleaseNULL(interface);
+    }
+    IOEthernetController::stop(provider);
+}
+
+__attribute__((noreturn)) static void refuse(int step)
+{
+    native_ethernet_state = -step;
+    printf("tb321fu net: not started (%d)\n", -step);
+    thread_terminate(current_thread());
+    __builtin_unreachable();
+}
+
+static void startController(void *, wait_result_t)
+{
+    if (native_ethernet_state) {
+        refuse(1);
+    }
+    OSObject *object = OSMetaClass::allocClassWithName("Tb321fuEthernet");
+    Tb321fuEthernet *controller = OSDynamicCast(Tb321fuEthernet, object);
+    IOService *parent = IOService::getResourceService();
+    if (!controller || !parent || !controller->init(nullptr)) {
+        OSSafeReleaseNULL(object);
+        refuse(2);
+    }
+    if (!controller->attach(parent)) {
+        controller->release();
+        refuse(3);
+    }
+    if (!controller->start(parent)) {
+        controller->detach(parent);
+        controller->release();
+        refuse(4);
+    }
+    controller->registerService();
+    controller->release();
+    native_ethernet_state = 1;
+    printf("tb321fu net: Ethernet controller started, hardware address %02x:%02x:%02x:%02x:%02x:%02x\n", kAddress[0],
+           kAddress[1], kAddress[2], kAddress[3], kAddress[4], kAddress[5]);
+    thread_terminate(current_thread());
+}
+
+extern "C" bool native_ethernet_load(OSReturn *result)
+{
+    OSReturn loaded = OSKextLoadKextWithIdentifier("com.apple.iokit.IONetworkingFamily");
+    *result = loaded;
+    if (loaded != kOSReturnSuccess && loaded != kOSKextReturnStartStopError) {
+        native_ethernet_state = -1;
+        return false;
+    }
+    return true;
+}
+
+extern "C" void native_ethernet_start(void)
+{
+    thread_t thread = nullptr;
+    if (kernel_thread_start(startController, nullptr, &thread) == KERN_SUCCESS) {
+        thread_deallocate(thread);
+    } else {
+        native_ethernet_state = -5;
+        printf("tb321fu net: not started (-5)\n");
+    }
+}

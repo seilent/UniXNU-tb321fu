@@ -13,7 +13,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon', '_native_key_store_start', '_native_aks_device_id',
            '_native_keyevents_allocate', '_native_initproc_trace', '_native_legacy_display_probe',
            '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard',
-           '_native_software_aes_load', '_native_software_aes_start')
+           '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
@@ -21,8 +21,10 @@ KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n',
 INITPROC = (b'initproc-trace\0', b'initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0')
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
+NET = (b'tb321fu net: Ethernet controller started, hardware address',)
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
-           'com.apple.iokit.IOCryptoAcceleratorFamily')
+           'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
+           'com.apple.iokit.IOTimeSyncFamily')
 FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
@@ -31,9 +33,13 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_
          ('_bsd_autoconf', '_native_legacy_display_late_probe'),
          ('_native_legacy_display_probe', '_native_software_aes_load'),
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_NativeAES.cpp'),
-         ('_native_legacy_display_late_probe', '_native_software_aes_start'))
+         ('_native_legacy_display_probe', '_native_ethernet_load'),
+         ('_native_legacy_display_probe', '__GLOBAL__sub_I_Ethernet.cpp'),
+         ('_native_legacy_display_late_probe', '_native_software_aes_start'),
+         ('_native_legacy_display_late_probe', '_native_ethernet_start'))
 WINDOW = ('_native_legacy_display_probe', '__ZN11OSMetaClass10preModLoadEPKc', '__ZN11OSMetaClass11postModLoadEPv',
-          ('_native_software_aes_load',), ('__GLOBAL__sub_I_NativeAES.cpp',))
+          ('_native_software_aes_load', '_native_ethernet_load'),
+          ('__GLOBAL__sub_I_NativeAES.cpp', '__GLOBAL__sub_I_Ethernet.cpp'))
 BL, BL_MASK = 0x94000000, 0x3ffffff
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
@@ -175,8 +181,8 @@ def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
-    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES
-              if text not in data]
+    found += [f'the string {text!r} is not in the kernel'
+              for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES + NET if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
@@ -271,7 +277,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES:
+    for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES + NET:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -329,8 +335,9 @@ def main():
           ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')
+    print('en0: ' + ', '.join(repr(text) for text in NET) + ' in the kernel; each with a changed byte refused')
     entries = fileset_entries(data)
-    print(f'kernel collection: {len(entries)} fileset entries, ' + ' and '.join(FILESET) + ' among them, each with a '
+    print(f'kernel collection: {len(entries)} fileset entries, ' + ', '.join(FILESET) + ' among them, each with a '
           f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')
     print('PASS')
 
