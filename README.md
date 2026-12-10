@@ -100,18 +100,18 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `owner Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path
   is compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
   `bsd_init` calls `native_key_store_start`, and the kernel holds the `AppleKeyStore: service started on IOResources`
-  and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` is defined,
-  `proc_prepareexit`, which `proc_handle_critical_exit` is inlined into, calls it, and the kernel holds the
-  `initproc-trace` and `initproc-trace: pid %d pc ...` strings, so the initproc trace is compiled in. The
-  `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and points at the same
-  `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode sysctl is compiled
-  in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`, `_native_legacy_display_allocate` and
-  `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
-  inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the
-  `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, so the display is compiled
-  in. `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
-  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the
+  and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` and
+  `_native_crash_exit_trace` are defined, `proc_prepareexit`, which `proc_handle_critical_exit` is inlined into, calls
+  both, and the kernel holds the `initproc-trace`, `crash-trace` and `%s: pid %d pc ...` strings, so the initproc and
+  crash traces are compiled in. The `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and
+  points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode
+  sysctl is compiled in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`,
+  `_native_legacy_display_allocate` and `_native_legacy_backend_guard` are defined, `bsd_init`, or the
+  IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
+  kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, so the
+  display is compiled in. `_native_software_aes_load` and `_native_software_aes_start` are defined,
+  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and NativeAES's static initializer
+  between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel holds the
   `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
   `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
   its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
@@ -258,19 +258,25 @@ registered, or a registration or start that fails, stops the boot with an `Apple
 initializer removed, so the class registers only there, and the build refuses the object as built.
 
 With `initproc-trace=1`, `tb321fu-initproc-trace.patch` has `proc_handle_critical_exit` call `native_initproc_trace` of
-`package/InitprocTrace.c` when launchd dies by a signal, before the core file and the panic. It prints `initproc-trace:`
-lines with the exiting thread's pc, lr, fp and sp, dyld's image count, the shared cache base and slide, and the main
-image. Then it walks the frame pointer chain for up to 32 frames. lr and each frame's return address print as the call
-site, 4 bytes before it, as `<offset> in <image path>` through dyld's image list, as `cache + <offset>` from the shared
-cache base inside the shared region, or as `unresolved`. An image it cannot read prints its own skipped line. It reads
-at most 1024 entries of the list, and prints the main image only when the first entry reads. Then it prints the
-`message` and `message2` of every loaded image's `__crash_info`, which `abort` callers such as `__assert_rtn` set. It
-runs only in launchd's own thread, pointers lose their top 17 bits, every read is a checked `copyin`, control characters
-print as spaces, and a line longer than the console keeps goes on in `initproc-trace+` lines. Without the trace, the
-stage 7c-first boot of 2026-12-10 (image ed462439) ended with launchd's `exit reason namespace 2 subcode 0x6,
-description none` and no line saying why. With it (image 28da81cb), the trace printed libsystem_c's `__crash_info`
-message `lockdown_mode.c:os_lockdown_mode_enabled_block_invoke:47: No such file or directory`, and its frames went back
-to launchd's call to `os_lockdown_mode_enabled` at offset `0x1f25c`.
+`package/InitprocTrace.c` when launchd dies by a signal, before the core file and the panic. With `crash-trace=1`, the
+same patch has `proc_prepareexit` call `native_crash_exit_trace` when a process dies by a signal that makes a core,
+before the crash notification and the core file, and it traces the first such exit of a process named `WindowServer`,
+once per boot. Each trace prints lines that start with its argument's name, `initproc-trace:` or `crash-trace:`, with
+the exiting thread's pc, lr, fp and sp, dyld's image count, the shared cache base and slide, and the main image. Then it
+walks the frame pointer chain for up to 32 frames. lr and each frame's return address print as the call site, 4 bytes
+before it, as `<offset> in <image path>` through dyld's image list, as `cache + <offset>` from the shared cache base
+inside the shared region, or as `unresolved`. The first 8 images it cannot read print their own skipped lines, and one
+line counts the rest. It reads at most 1024 entries of the list, and prints the main image only when the first entry
+reads. Then it prints the `message` and `message2` of every loaded image's `__crash_info`, which `abort` callers such as
+`__assert_rtn` set. It runs only in the exiting process's own thread, one trace at a time (the other prints one line and
+returns), pointers lose their top 17 bits, every read is a checked `copyin`, control characters print as spaces, and a
+line longer than the console keeps goes on in `initproc-trace+` or `crash-trace+` lines. Without the trace, the stage
+7c-first boot of 2026-12-10 (image ed462439) ended with launchd's
+`exit reason namespace 2 subcode 0x6, description none` and no line saying why. With it (image 28da81cb), the trace
+printed libsystem_c's `__crash_info` message
+`lockdown_mode.c:os_lockdown_mode_enabled_block_invoke:47: No such file or directory`, and its frames went back to
+launchd's call to `os_lockdown_mode_enabled` at offset `0x1f25c`. At the stage 7g-first boot of 2026-12-10 (boot image
+sha256 46730694) WindowServer died by `SIGABRT` ten times with no line saying why.
 
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
@@ -456,12 +462,12 @@ nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemp
 service (Kernel). Stages 7f-first to 7g also carry the display arguments, `offline-mobile-graphics-load=1
 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1
 offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`
-(Kernel). Stages 7c-first to 7g may also carry `initproc-trace=1`, the initproc trace (Kernel). Stages 6a to 7g may also
-carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait
-status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. The numbers are decimals with no
-leading zero: XNU reads a leading 0 as octal. Stages 7g-first and 7g also carry `tb321fu-logstream=1`, which turns the
-log stream job on (USB console), and no other stage takes it; their GPU addon must carry the job beside the boot shim
-(Payload).
+(Kernel). Stages 7c-first to 7g may also carry `initproc-trace=1` and `crash-trace=1`, the initproc and crash traces
+(Kernel). Stages 6a to 7g may also carry `exec-log=1`, and no other stage: the kernel then prints every program it
+starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other
+value. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first and 7g also carry
+`tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage takes it; their GPU addon
+must carry the job beside the boot shim (Payload).
 
 | Stage | Boot | Storage arguments |
 |---|---|---|

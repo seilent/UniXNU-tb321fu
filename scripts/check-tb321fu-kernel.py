@@ -13,12 +13,13 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon', '_native_key_store_start', '_native_aks_device_id',
            '_native_keyevents_allocate', '_native_initproc_trace', '_native_legacy_display_probe',
            '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard',
-           '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start')
+           '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start',
+           '_native_crash_exit_trace')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
-INITPROC = (b'initproc-trace\0', b'initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
+TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0')
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
 NET = (b'tb321fu net: Ethernet controller started, hardware address',)
@@ -28,7 +29,7 @@ FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface'
 FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
-         ('_proc_prepareexit', '_native_initproc_trace'),
+         ('_proc_prepareexit', '_native_initproc_trace'), ('_proc_prepareexit', '_native_crash_exit_trace'),
          (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),
          ('_bsd_autoconf', '_native_legacy_display_late_probe'),
          ('_native_legacy_display_probe', '_native_software_aes_load'),
@@ -182,7 +183,7 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES + NET if text not in data]
+              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
@@ -277,7 +278,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES + NET:
+    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -331,7 +332,7 @@ def main():
           ' in the kernel; each with a changed byte refused')
     print('AppleKeyStore: ' + ', '.join(repr(text) for text in KEY_STORE) +
           ' in the kernel; each with a changed byte refused')
-    print('initproc trace: ' + ', '.join(repr(text) for text in INITPROC) +
+    print('initproc and crash traces: ' + ', '.join(repr(text) for text in TRACE) +
           ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')

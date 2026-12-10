@@ -5,11 +5,11 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
   * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
   */
  /* Changed by UniXNU-tb321fu on 2026-12-07: the exit trace call compiles out unless XNU_TB321FU_EXIT_TRACE is set. */
-+/* Changed by UniXNU-tb321fu on 2026-12-10: proc_handle_critical_exit calls native_initproc_trace when initproc dies by a signal. */
++/* Changed by UniXNU-tb321fu on 2026-12-10: proc_handle_critical_exit calls native_initproc_trace when initproc dies by a signal, and proc_prepareexit calls native_crash_exit_trace when a process dies by a signal that makes a core. */
  /* Copyright (c) 1995, 1997 Apple Computer, Inc. All Rights Reserved */
  /*
   * Copyright (c) 1982, 1986, 1989, 1991, 1993
-@@ -1993,6 +1994,11 @@ proc_handle_critical_exit(proc_t p, int rv)
+@@ -1996,6 +1997,11 @@ proc_handle_critical_exit(proc_t p, int rv)
  		    p->p_exit_reason->osr_namespace, p->p_exit_reason->osr_code, exit_reason_desc ?
  		    exit_reason_desc : "none");
  	}
@@ -21,3 +21,14 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
  
  	const char *prefix_str;
  #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+@@ -2058,6 +2064,10 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
+ 		proc_handle_critical_exit(p, rv);
+ 	}
++	if (hassigprop(WTERMSIG(rv), SA_CORE)) {
++		extern void native_crash_exit_trace(proc_t p);
++		native_crash_exit_trace(p);
++	}
+ 
+ 	if (task) {
+ 		corpse_source = vm_map_is_corpse_source(get_task_map(task));

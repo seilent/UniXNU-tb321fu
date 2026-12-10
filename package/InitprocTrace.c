@@ -10,11 +10,13 @@
 #include <kern/thread.h>
 #include <kdp/kdp_dyld.h>
 #include <mach-o/loader.h>
+#include <os/atomic_private.h>
 #include <pexpert/pexpert.h>
 
 #define TRACE_VA_MASK ((1ULL << 47) - 1)
 #define TRACE_FRAMES 32
 #define TRACE_IMAGES 1024
+#define TRACE_SKIPS 8
 #define TRACE_CHUNK 110
 #define TRACE_TEXT 256
 
@@ -27,6 +29,7 @@ struct trace_image {
 };
 
 void native_initproc_trace(proc_t p);
+void native_crash_exit_trace(proc_t p);
 
 static struct trace_image images[TRACE_IMAGES];
 static unsigned image_count;
@@ -34,6 +37,8 @@ static uint64_t cache_base;
 static uint8_t commands[32768] __attribute__((aligned(8)));
 static char path_buf[MAXPATHLEN];
 static char text_buf[TRACE_TEXT + 1];
+static const char *trace_name;
+static uint32_t trace_busy, crash_exit_traced;
 
 static void
 trace_text(const char *head, char *text)
@@ -47,7 +52,7 @@ trace_text(const char *head, char *text)
 	size_t at = 0;
 	do {
 		size_t take = length - at > TRACE_CHUNK ? TRACE_CHUNK : length - at;
-		printf("%s %s%.*s\n", at ? "initproc-trace+" : "initproc-trace:", at ? "" : head, (int)take, text + at);
+		printf("%s%s %s%.*s\n", trace_name, at ? "+" : ":", at ? "" : head, (int)take, text + at);
 		at += take;
 	} while (at < length);
 }
@@ -117,20 +122,21 @@ trace_images_load(uint64_t infos_address)
 	image_count = 0;
 	cache_base = 0;
 	if (!infos_address || copyin((user_addr_t)infos_address, &infos, sizeof(infos)) != 0) {
-		printf("initproc-trace: no dyld image infos at %#llx\n", infos_address);
+		printf("%s: no dyld image infos at %#llx\n", trace_name, infos_address);
 		return;
 	}
 	cache_base = infos.sharedCacheBaseAddress & TRACE_VA_MASK;
-	printf("initproc-trace: dyld infos version %u, %u images, cache base %#llx slide %#llx\n", infos.version,
+	unsigned skips = 0;
+	printf("%s: dyld infos version %u, %u images, cache base %#llx slide %#llx\n", trace_name, infos.version,
 	    infos.infoArrayCount, infos.sharedCacheBaseAddress, infos.sharedCacheSlide);
 	for (uint32_t i = 0; i < infos.infoArrayCount; i++) {
 		if (i == TRACE_IMAGES) {
-			printf("initproc-trace: images %u to %u not read, past %u\n", i, infos.infoArrayCount - 1, TRACE_IMAGES);
+			printf("%s: images %u to %u not read, past %u\n", trace_name, i, infos.infoArrayCount - 1, TRACE_IMAGES);
 			break;
 		}
 		struct user64_dyld_image_info info;
 		if (copyin((user_addr_t)(infos.infoArray + i * sizeof(info)), &info, sizeof(info)) != 0) {
-			printf("initproc-trace: image %u entry unreadable\n", i);
+			printf("%s: image %u entry unreadable\n", trace_name, i);
 			break;
 		}
 		struct trace_image *image = &images[image_count];
@@ -138,7 +144,9 @@ trace_images_load(uint64_t infos_address)
 			                       .path = info.imageFilePath & TRACE_VA_MASK };
 		const char *skipped = trace_image_read(image);
 		if (skipped) {
-			printf("initproc-trace: image %u at %#llx skipped: %s\n", i, image->load, skipped);
+			if (skips++ < TRACE_SKIPS) {
+				printf("%s: image %u at %#llx skipped: %s\n", trace_name, i, image->load, skipped);
+			}
 			continue;
 		}
 		image_count++;
@@ -147,6 +155,9 @@ trace_images_load(uint64_t infos_address)
 			snprintf(head, sizeof(head), "main image at %#llx text %#llx ", image->load, image->text_size);
 			trace_text(head, trace_path(image->path));
 		}
+	}
+	if (skips > TRACE_SKIPS) {
+		printf("%s: %u more images skipped\n", trace_name, skips - TRACE_SKIPS);
 	}
 }
 
@@ -163,10 +174,10 @@ trace_address(const char *what, unsigned index, uint64_t address)
 	}
 	if (cache_base && address >= SHARED_REGION_BASE_ARM64 &&
 	    address - SHARED_REGION_BASE_ARM64 < SHARED_REGION_SIZE_ARM64 && address >= cache_base) {
-		printf("initproc-trace: %s %u %#llx = cache + %#llx\n", what, index, address, address - cache_base);
+		printf("%s: %s %u %#llx = cache + %#llx\n", trace_name, what, index, address, address - cache_base);
 		return;
 	}
-	printf("initproc-trace: %s %u %#llx unresolved\n", what, index, address);
+	printf("%s: %s %u %#llx unresolved\n", trace_name, what, index, address);
 }
 
 static void
@@ -196,26 +207,22 @@ trace_crash_info(void)
 	}
 }
 
-void
-native_initproc_trace(proc_t p)
+static void
+trace_thread(proc_t p)
 {
-	unsigned enabled = 0;
-	if (!PE_parse_boot_argn("initproc-trace", &enabled, sizeof(enabled)) || enabled != 1) {
-		return;
-	}
 	if (current_proc() != p) {
-		printf("initproc-trace: pid %d is not the current process\n", proc_getpid(p));
+		printf("%s: pid %d is not the current process\n", trace_name, proc_getpid(p));
 		return;
 	}
 	arm_thread_state64_t state;
 	mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
 	if (thread_getstatus(current_thread(), ARM_THREAD_STATE64, (thread_state_t)&state, &count) != KERN_SUCCESS) {
-		printf("initproc-trace: pid %d, no thread state\n", proc_getpid(p));
+		printf("%s: pid %d, no thread state\n", trace_name, proc_getpid(p));
 		return;
 	}
 	uint64_t pc = state.pc & TRACE_VA_MASK, lr = state.lr & TRACE_VA_MASK;
 	uint64_t fp = state.fp & TRACE_VA_MASK, sp = state.sp & TRACE_VA_MASK;
-	printf("initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n", proc_getpid(p), pc, lr, fp, sp);
+	printf("%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n", trace_name, proc_getpid(p), pc, lr, fp, sp);
 	trace_images_load(task_get_all_image_info_addr(proc_task(p)));
 	trace_address("pc", 0, pc);
 	if (lr >= 4) {
@@ -224,7 +231,7 @@ native_initproc_trace(proc_t p)
 	for (unsigned frame = 1; frame <= TRACE_FRAMES && fp && !(fp & 0xf); frame++) {
 		uint64_t pair[2];
 		if (copyin((user_addr_t)fp, pair, sizeof(pair)) != 0) {
-			printf("initproc-trace: frame %u at %#llx unreadable\n", frame, fp);
+			printf("%s: frame %u at %#llx unreadable\n", trace_name, frame, fp);
 			break;
 		}
 		uint64_t next = pair[0] & TRACE_VA_MASK, ret = pair[1] & TRACE_VA_MASK;
@@ -238,5 +245,46 @@ native_initproc_trace(proc_t p)
 		fp = next;
 	}
 	trace_crash_info();
-	printf("initproc-trace: done\n");
+	printf("%s: done\n", trace_name);
+}
+
+static void
+trace_proc(proc_t p, const char *name, uint32_t *once)
+{
+	if (!os_atomic_cmpxchg(&trace_busy, 0, 1, acquire)) {
+		printf("%s: pid %d, another trace is running\n", name, proc_getpid(p));
+		return;
+	}
+	if (!once || !os_atomic_load(once, relaxed)) {
+		if (once) {
+			os_atomic_store(once, 1, relaxed);
+		}
+		trace_name = name;
+		trace_thread(p);
+	}
+	os_atomic_store(&trace_busy, 0, release);
+}
+
+void
+native_initproc_trace(proc_t p)
+{
+	unsigned enabled = 0;
+	if (!PE_parse_boot_argn("initproc-trace", &enabled, sizeof(enabled)) || enabled != 1) {
+		return;
+	}
+	trace_proc(p, "initproc-trace", NULL);
+}
+
+void
+native_crash_exit_trace(proc_t p)
+{
+	unsigned enabled = 0;
+	if (os_atomic_load(&crash_exit_traced, relaxed) ||
+	    strncmp(p->p_comm, "WindowServer", sizeof(p->p_comm)) != 0) {
+		return;
+	}
+	if (!PE_parse_boot_argn("crash-trace", &enabled, sizeof(enabled)) || enabled != 1) {
+		return;
+	}
+	trace_proc(p, "crash-trace", &crash_exit_traced);
 }

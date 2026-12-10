@@ -31,7 +31,8 @@ ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
-            'initproc-trace': ('1', ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g'))}
+            'initproc-trace': ('1', ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
+            'crash-trace': ('1', ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g'))}
 DISPLAY_STAGES, DISPLAY_AUTORESET = ('7f-first', '7f', '7g-first', '7g'), '480'
 LOG_STAGES = ('7g-first', '7g')
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
