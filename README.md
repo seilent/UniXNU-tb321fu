@@ -24,9 +24,11 @@ and every watchdog bite lands in fastboot. On the tablet:
   first boot task launchd prints `failed to find AppleKeyStore service`. With the key store service of stages 7c-first
   and 7c (Kernel) that line is gone, and launchd still exits with SIGABRT (2026-12-10, port 95139c1, stage 7c-first
   image ed462439). The initproc trace (Kernel) shows the abort in libsystem_darwin's `os_lockdown_mode_enabled`, which
-  launchd calls as it spawns a service (2026-12-10, port 676c9c3, stage 7c-first image 28da81cb).
-  `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public` (Kernel), and no
-  image with it has booted yet.
+  launchd calls as it spawns a service (2026-12-10, port 676c9c3, stage 7c-first image 28da81cb). With
+  `tb321fu-lockdown-mode-state-public.patch`, which adds the sysctl `security.mac.lockdown_mode_state_public` (Kernel),
+  launchd passes `Early boot complete`, starts WindowServer and runs to the 300 s deadline (2026-12-10, port 2d7739d,
+  stage 7c-first image cc9d977d). No display service runs there. Stages 7f-first and 7f add the display (Kernel), and no
+  image of them has booted yet.
 
 ## Build
 
@@ -100,7 +102,13 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `initproc-trace` and `initproc-trace: pid %d pc ...` strings, so the initproc trace is compiled in. The
   `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and points at the same
   `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode sysctl is compiled
-  in. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
+  in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`, `_native_legacy_display_allocate` and
+  `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
+  inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the
+  `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, so the display is compiled
+  in. The kernel collection holds IOMobileGraphicsFamily and IOSurface, and the check prints whether it holds
+  IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before
+  it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -257,6 +265,19 @@ variable `ldm` at boot. The stage 7c-first boot of 2026-12-10 (image 28da81cb) p
 nvram is off`, so both sysctls report 0, off. xnu-12377 has no `security.mac.lockdown_mode_state_public`; UniXNU-sheng
 and macOS-DroidVM add it under that name.
 
+The display is UniXNU's GopFramebuffer driver, `NativeLegacyDisplay`, a subclass of macOS's own
+`IOMobileFramebufferLegacy`. It scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000: the CPU
+copies each frame WindowServer presents into it. `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` links the driver and calls its two
+board hooks, which `package/Display.cpp` holds. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1`
+the kernel loads IOMobileGraphicsFamily and registers the class. After `bsd_autoconf` it loads IOSurface, waits up to
+5 s for the IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named
+`gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm.
+`offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line
+with its result, and from the start a line every 10 s counts the swaps by format and path.
+`scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
+`scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
+the original class code is reached at its fixed collection address.
+
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
 other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
@@ -381,15 +402,18 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. Its arguments are `-v`, `vc-text=1`, the dead man arguments `uefi-watchdog=1` and
 `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3
-only, `usb-console=1` on stages 4 to 7c, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
+only, `usb-console=1` on stages 4 to 7f, `smp=1` on stage 4-smp only and never beside `native-ufs-probe`,
 `native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist`, and the storage arguments of its stage,
 nothing else. From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
 `interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics, and
 `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1` and `offline-key-events=1`, the key store
-service (Kernel). Stages 7c-first and 7c may also carry `initproc-trace=1`, the initproc trace (Kernel). Stages 6a to 7c
-may also carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its
-wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. The numbers are decimals
-with no leading zero: XNU reads a leading 0 as octal.
+service (Kernel). Stages 7f-first and 7f also carry the display arguments, `offline-mobile-graphics-load=1
+offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1
+offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`
+(Kernel). Stages 7c-first to 7f may also carry `initproc-trace=1`, the initproc trace (Kernel). Stages 6a to 7f may also
+carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait
+status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. The numbers are decimals with no
+leading zero: XNU reads a leading 0 as octal.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -409,6 +433,8 @@ with no leading zero: XNU reads a leading 0 as octal.
 | `6c` | the Data store | those of `6b` and `sheng-data-persist=2` |
 | `7c-first` | the key store service, first boot | those of `6c-first` and `aks=1 offline-key-events=1` |
 | `7c` | the key store service | those of `6c` and `aks=1 offline-key-events=1` |
+| `7f-first` | the display, first boot | those of `7c-first` and the display arguments |
+| `7f` | the display | those of `7c` and the display arguments |
 | `routine` | `boot_a`, flashed | those of `7c` |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
@@ -475,11 +501,15 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of
   UniXNU@0c1bac3d, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
   `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
-  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, and
-  `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
-  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
-  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents
-  contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
+  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
+  after `package/LegacyDisplayProbe.cpp` of the same commit, `scripts/build-tb321fu-legacy-display.py`, written after
+  the display part of `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06,
+  `scripts/legacy-display-26C5035r.json`, from that commit, and `scripts/build-tb321fu-source-storage.py`, written after
+  `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The kernel built here carries ShengUfs, Copyright (c) 2026,
+  blu-sharky, whose `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d,
+  Copyright (c) 2026, NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and
+  `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5, Copyright (c) 2026, ArmVirtPlatform contributors, whose
+  `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
   `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
   both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
   `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of

@@ -11,15 +11,21 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_store_open', '_native_source_root_policies_load', '_native_ram_block_volume_seed',
            '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start',
            '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon', '_native_key_store_start', '_native_aks_device_id',
-           '_native_keyevents_allocate', '_native_initproc_trace')
+           '_native_keyevents_allocate', '_native_initproc_trace', '_native_legacy_display_probe',
+           '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
 INITPROC = (b'initproc-trace\0', b'initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
+DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0')
+FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface')
+FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
-         ('_proc_prepareexit', '_native_initproc_trace'))
+         ('_proc_prepareexit', '_native_initproc_trace'),
+         (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),
+         ('_bsd_autoconf', '_native_legacy_display_late_probe'))
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
@@ -63,6 +69,23 @@ def offset(data, address, length):
         if start <= address and address + length <= start + filesize:
             return fileoff + address - start
     raise SystemExit(f'{address:#x}+{length} lies in no file backed segment')
+
+
+def caller(table, names):
+    if isinstance(names, str):
+        return names
+    return next((name for name in names if len(table.get(name, [])) == 1), names[-1])
+
+
+def fileset_entries(data):
+    found, at = {}, 32
+    for _ in range(struct.unpack_from('<I', data, 16)[0]):
+        command, size = struct.unpack_from('<II', data, at)
+        if command == 0x80000035:
+            start = at + struct.unpack_from('<I', data, at + 24)[0]
+            found[bytes(data[start:data.index(b'\0', start)]).decode(errors='replace')] = start
+        at += size
+    return found
 
 
 def call_sites(data, table, function, callee):
@@ -132,8 +155,10 @@ def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
-    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE + INITPROC
+    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE + INITPROC + DISPLAY
               if text not in data]
+    entries = fileset_entries(data)
+    found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
     if len(builtin) != 1 or not builtin[0][1]:
         found.append(f'_PE_builtin_boot_args: {len(builtin)} definitions, not the one weak default of the profile')
@@ -150,12 +175,13 @@ def failures(data, table, key, headers):
                   if header[120:152] != hashlib.sha256(linked).digest()]
     elif '_verified_root_key' in table:
         found.append(f'_verified_root_key: {len(anchor)} definitions')
-    for caller, callee in CALLS:
-        sites = call_sites(data, table, caller, callee)
+    for names, callee in CALLS:
+        function = caller(table, names)
+        sites = call_sites(data, table, function, callee)
         if sites is None:
-            found.append(f'{caller} and {callee} are not one definition each')
+            found.append(f'{function} and {callee} are not one definition each')
         elif not sites:
-            found.append(f'{caller} makes no call to {callee}')
+            found.append(f'{function} makes no call to {callee}')
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -217,7 +243,14 @@ def main():
         data[at + byte] ^= flip
         if not any(line.startswith(prefix) for line in red):
             raise SystemExit(f'the check takes a kernel whose {LOCKDOWN} {what}')
-    for text in STRINGS + KEY_STORE + INITPROC:
+    for name in FILESET:
+        at = fileset_entries(data)[name]
+        data[at] ^= 0x20
+        red = failures(data, table, key, headers)
+        data[at] ^= 0x20
+        if f'the kernel collection holds no {name}' not in red:
+            raise SystemExit(f'the check takes a kernel collection without {name}')
+    for text in STRINGS + KEY_STORE + INITPROC + DISPLAY:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -229,22 +262,23 @@ def main():
             data[at] ^= 0x20
         if f'the string {text!r} is not in the kernel' not in red:
             raise SystemExit(f'the check takes a kernel without the string {text!r}')
-    for caller, callee in CALLS:
-        sites = call_sites(data, table, caller, callee)
+    for names, callee in CALLS:
+        function = caller(table, names)
+        sites = call_sites(data, table, function, callee)
         for at in sites:
             struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] + 1)
         red = failures(data, table, key, headers)
         for at in sites:
             struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] - 1)
-        if f'{caller} makes no call to {callee}' not in red:
-            raise SystemExit(f'the check takes a kernel whose {caller} calls past {callee}')
+        if f'{function} makes no call to {callee}' not in red:
+            raise SystemExit(f'the check takes a kernel whose {function} calls past {callee}')
     print('symbols: ' + ', '.join(DEFINED) + ' defined; ' + ', '.join(ABSENT) + ' and _boot_reset_* absent')
     print('_PE_builtin_boot_args: the one weak default, an empty string, so the kernel carries no built in arguments; '
           'a changed first byte refused')
     print(f'anchor: the kernel links trusted-key.bin, sha256 {hashlib.sha256(key).hexdigest()[:16]}, which all '
           f'{len(headers)} headers sign; a changed byte refused')
-    for caller, callee in CALLS:
-        print(f'{caller}: calls {callee}; a call moved by one instruction refused')
+    for names, callee in CALLS:
+        print(f'{caller(table, names)}: calls {callee}; a call moved by one instruction refused')
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
@@ -257,6 +291,10 @@ def main():
           ' in the kernel; each with a changed byte refused')
     print('initproc trace: ' + ', '.join(repr(text) for text in INITPROC) +
           ' in the kernel; each with a changed byte refused')
+    print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
+    entries = fileset_entries(data)
+    print(f'kernel collection: {len(entries)} fileset entries, ' + ' and '.join(FILESET) + ' among them, each with a '
+          f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')
     print('PASS')
 
 
