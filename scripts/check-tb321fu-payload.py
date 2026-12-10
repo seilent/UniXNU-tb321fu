@@ -40,6 +40,9 @@ DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 MAXVNODES, CONFIG_VNODES = 32768, 1024
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
+LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
+                   'package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist',
+                   'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
 
@@ -229,14 +232,23 @@ def trust_entries(bundle):
     return entries
 
 
-def shim_failures(addon, trust):
+def shim_failures(addon, trust, logs=False):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
-    if sorted(files) != [SHIM]:
-        return [f'the GPU addon holds {sorted(files)}, not {SHIM} alone'], None
+    with_logs = sorted([SHIM, *LOGS])
+    if sorted(files) != with_logs and (logs or sorted(files) != [SHIM]):
+        wanted = f'{SHIM} with the log stream job' if logs else f'{SHIM} alone or with the log stream job'
+        return [f'the GPU addon holds {sorted(files)}, not {wanted}'], None
     mode, body = files[SHIM]
     failures = [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
+    for name, path in LOGS.items():
+        if name in files:
+            mode, carried = files[name]
+            if mode != LOGS_MODE:
+                failures.append(f'{name} has mode {mode:o}, not {LOGS_MODE:o}')
+            if carried != (DEVICE / path).read_bytes():
+                failures.append(f'{name} is not the port\'s {path}')
     digest = cdhash(body)
     if digest is None:
         return failures + [f'{SHIM} has no one SHA-256 CodeDirectory'], None

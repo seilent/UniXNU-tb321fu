@@ -135,10 +135,12 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
   with the CDHash of UniXNU's `apfs_boot_util` (Kernel). The IPSW modules stay byte for byte, and
   `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool as
-  `bootshim/apfs_boot_util`. The run builds the tool with UniXNU's `build_boot_shims` and appends its CDHash with
-  UniXNU's `trust-append-module.py`. It stops when the CDHash `codesign` reports differs from the one
-  `check-tb321fu-payload.py` computes from the CodeDirectory, or when that check refuses the addon and the bundle.
-  `boot-shims.json` holds the CDHash, the tool's size and the sha256 of the tool, the addon and both bundles.
+  `bootshim/apfs_boot_util`, and the log stream job (USB console). The run builds the tool with UniXNU's
+  `build_boot_shims` and appends its CDHash with UniXNU's `trust-append-module.py`. It stops when the CDHash `codesign`
+  reports differs from the one `check-tb321fu-payload.py` computes from the CodeDirectory, when that check refuses the
+  addon with the log stream job and the bundle, or when it takes an addon without the job's property list or with the
+  property list at mode 755. `boot-shims.json` holds the CDHash, the tool's size and the sha256 of the tool, the addon
+  and both bundles.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -418,13 +420,14 @@ than the committed public key, a device tree without the `RootPolicies` record, 
 From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. DarwinBoot hands
 the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. It refuses a payload whose
-addon is no NGPUADD2 file of the size its header gives, or holds anything but `bootshim/apfs_boot_util` with mode
-755. It also refuses a device tree without the `GpuAddon` record, and a trust cache with no SHA-256 entry for the
-tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of the SHA-256 of the
-one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it. It reads the trust cache as
-DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past the offset table on 4 byte bounds, hash types 1
-to 4 and ascending hashes in each module. From stage 6a it needs `--gpu-addon` and `--trust-cache`, and compares the
-carried files with them.
+addon is no NGPUADD2 file of the size its header gives, or holds anything but `bootshim/apfs_boot_util` with mode 755,
+alone or with the log stream job: `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
+`logstream/logstream.sh`, each with mode 644 and the bytes of the file in `package`. It also refuses a device tree
+without the `GpuAddon` record, and a trust cache with no SHA-256 entry for the tool's CDHash. The check computes the
+CDHash from the tool's CodeDirectory: the first 20 bytes of the SHA-256 of the one SHA-256 CodeDirectory blob, and
+refuses a tool with a SHA-384 CodeDirectory beside it. It reads the trust cache as DarwinBoot's `ValidTrustCaches` does:
+version 2 modules that start past the offset table on 4 byte bounds, hash types 1 to 4 and ascending hashes in each
+module. From stage 6a it needs `--gpu-addon` and `--trust-cache`, and compares the carried files with them.
 
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
@@ -508,6 +511,14 @@ The port needs read access for the user, and ModemManager kept off it:
 ```
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTRS{serial}=="TB321FUXNU1", OWNER="<user>", MODE="0600", ENV{ID_MM_DEVICE_IGNORE}="1"
 ```
+
+WindowServer writes its log through the system log, not to the console. The payload's GPU addon carries a launchd job,
+`package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist`, which the kernel writes to `/Library/LaunchDaemons` on Data.
+It runs `package/logstream/logstream.sh`, which ends at once unless the kernel arguments hold `tb321fu-logstream=1`, and
+otherwise runs `log stream` for WindowServer, loginwindow, clocksyncd and configd, written to `/dev/console`. launchd
+starts it once loginwindow has launched, and again 10 s after it ends with an error. Its lines follow on the USB
+console. The kernel never removes an addon file from Data, so the job stays on the Data store after a boot that carried
+it, and a boot without the argument leaves it off.
 
 ## Boot image
 

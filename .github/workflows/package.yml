@@ -89,16 +89,31 @@ jobs:
                                f'{check.MAXVNODES}')
           work = out / 'shims'
           work.mkdir()
-          addon = runtime.build_boot_shims(work).replace(out / 'boot-shims.bin')
+          addon, device = out / 'boot-shims.bin', Path(sys.argv[2]).resolve().parents[1]
+          shims, logs = runtime.build_boot_shims(work), ('logstream', device / 'package/logstream')
+          runtime.script('addon-add-dir.py', shims, addon, 'Library/LaunchDaemons', device / 'package/LaunchDaemons',
+                         *logs)
           shim = work / 'boot-shims/bootshim/apfs_boot_util'
           cdhash = runtime.verified_cdhash(shim)
           computed = check.cdhash(shim.read_bytes())
           if computed is None or computed.hex() != cdhash:
               raise SystemExit(f'codesign gives CDHash {cdhash}, the payload check {computed and computed.hex()}')
           runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash)
-          failures, found = check.shim_failures(addon.read_bytes(), (out / 'trustcache.bin').read_bytes())
+          trust = (out / 'trustcache.bin').read_bytes()
+          failures, found = check.shim_failures(addon.read_bytes(), trust, True)
           if failures or found != cdhash:
               raise SystemExit(f'the payload check refuses the shim: {failures}')
+          daemons = work / 'daemons-755'
+          daemons.mkdir()
+          plist = daemons / 'org.unixnu.tb321fu.logstream.plist'
+          plist.write_bytes((device / 'package/LaunchDaemons' / plist.name).read_bytes())
+          plist.chmod(0o755)
+          for why, text, pairs in (('without the plist', 'with the log stream job', logs),
+                                   ('with the plist at mode 755', 'has mode 755', ('Library/LaunchDaemons', daemons,
+                                                                                    *logs))):
+              runtime.script('addon-add-dir.py', shims, work / 'red.bin', *pairs)
+              if not any(text in line for line in check.shim_failures((work / 'red.bin').read_bytes(), trust, True)[0]):
+                  raise SystemExit(f'the payload check takes a GPU addon {why}')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
           report = {'cdhash': cdhash, 'apfs_boot_util_sha256': digest(shim),
                     'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
