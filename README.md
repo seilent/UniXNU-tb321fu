@@ -297,10 +297,12 @@ for the IOSurface root, and starts the display on a `NativeGOPFramebuffer` servi
 with its result. Once the classes have registered, a line every 10 s counts the swaps by format and path, whether or not
 the display started, and the next line gives IOKit's busy count, which is 0 once every service has finished matching.
 While it is above 0, up to 8 of the busy services with no busy child follow, 3 to a line, each with its class and its
-own count. Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
-`scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
-`scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
-the original class code is reached at its fixed collection address.
+own count. The third report in a row with the same busy services also prints, once, the first one's IOKit state bits and
+up to 8 driver personalities from the IOKit catalogue that match it, each with its class, bundle id and probe score,
+going on in `tb321fu display: candidates+` lines when they do not fit on one. Each of these lines fits in the 255 bytes
+the USB console keeps of a kernel line (USB console). `scripts/build-tb321fu-legacy-display.py` binds the driver to
+macOS 27.3's class with `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer
+authentication diversity, and the original class code is reached at its fixed collection address.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`

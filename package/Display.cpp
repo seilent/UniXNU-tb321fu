@@ -1,6 +1,7 @@
 // Copyright (c) 2026, UniXNU contributors. All rights reserved.
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <IOKit/IOService.h>
+#include <IOKit/IOCatalogue.h>
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/IOLib.h>
@@ -41,7 +42,8 @@ extern "C" uint32_t native_legacy_surface_planes(OSObject *);
 static const uint32_t kPanelWidthMm = 118;
 static const uint32_t kPanelHeightMm = 190;
 static const unsigned kClientLines = 8;
-static const unsigned kBusyLeaves = 8, kBusyPerLine = 3;
+static const unsigned kBusyLeaves = 8, kBusyPerLine = 3, kBusyStanding = 3, kBusyCandidates = 8;
+static const size_t kLineBytes = 244;
 
 static IOService *pendingDisplay;
 static IORegistryEntry *unitScaleChosen;
@@ -144,16 +146,17 @@ static bool busyChild(IOService *service)
     return found;
 }
 
-static void busyLeaves(void)
+static uint64_t busyLeaves(IOService **first)
 {
     IORegistryIterator *iterator = IORegistryIterator::iterateOver(gIOServicePlane, kIORegistryIterateRecursively);
     if (!iterator) {
         printf("tb321fu display: busy services not listed\n");
-        return;
+        return 0;
     }
     char line[400];
     int at = 0;
     unsigned shown = 0;
+    uint64_t set = 0;
     while (shown < kBusyLeaves) {
         OSObject *object = iterator->getNextObject();
         if (!object) {
@@ -163,6 +166,11 @@ static void busyLeaves(void)
         if (!service || !service->getBusyState() || busyChild(service)) {
             continue;
         }
+        if (!shown) {
+            service->retain();
+            *first = service;
+        }
+        set = set * 31 + service->getRegistryEntryID();
         at += snprintf(line + at, sizeof(line) - at, "%s%.28s (%.28s) %u", at ? ", " : "", service->getName(),
                        service->getMetaClass()->getClassName(), (unsigned)service->getBusyState());
         if (++shown % kBusyPerLine == 0) {
@@ -174,10 +182,54 @@ static void busyLeaves(void)
     if (at) {
         printf("tb321fu display: busy %s\n", line);
     }
+    return set;
+}
+
+static void busyCandidates(IOService *service)
+{
+    char line[kLineBytes + 2], entry[160];
+    size_t at = (size_t)snprintf(line, sizeof(line), "tb321fu display: busy %.28s (%.28s) state %x, candidates",
+                                 service->getName(), service->getMetaClass()->getClassName(),
+                                 (unsigned)service->getState());
+    bool first = true;
+    unsigned shown = 0;
+    SInt32 generation = 0;
+    OSOrderedSet *drivers = gIOCatalogue->findDrivers(service, &generation);
+    for (unsigned i = 0; drivers && shown < kBusyCandidates; i++) {
+        OSDictionary *personality = OSDynamicCast(OSDictionary, drivers->getObject(i));
+        if (!personality) {
+            break;
+        }
+        if (!service->passiveMatch(personality)) {
+            continue;
+        }
+        OSString *driver = OSDynamicCast(OSString, personality->getObject(gIOClassKey));
+        OSString *bundle = OSDynamicCast(OSString, personality->getObject(gIOModuleIdentifierKey));
+        OSNumber *score = OSDynamicCast(OSNumber, personality->getObject(gIOProbeScoreKey));
+        size_t length = (size_t)snprintf(entry, sizeof(entry), "%.48s (%.64s) %d",
+                                         driver ? driver->getCStringNoCopy() : "?",
+                                         bundle ? bundle->getCStringNoCopy() : "?",
+                                         score ? (int)score->unsigned32BitValue() : 0);
+        if (at + 2 + length + 1 > kLineBytes) {
+            printf("%s\n", line);
+            at = (size_t)snprintf(line, sizeof(line), "tb321fu display: candidates+");
+            first = true;
+        }
+        at += (size_t)snprintf(line + at, sizeof(line) - at, "%s%s", first ? " " : ", ", entry);
+        first = false;
+        shown++;
+    }
+    if (drivers) {
+        drivers->release();
+    }
+    printf("%s%s\n", line, shown ? "" : " none");
 }
 
 static void swapReport(void *, wait_result_t)
 {
+    uint64_t busySet = 0;
+    unsigned standing = 0;
+    bool candidatesShown = false;
     for (;;) {
         IOSleep(10000);
         const volatile uint32_t *formats = native_legacy_formats;
@@ -194,7 +246,19 @@ static void swapReport(void *, wait_result_t)
             printf("tb321fu display: IOKit busy %u\n", (unsigned)busy);
         }
         if (busy) {
-            busyLeaves();
+            IOService *first = nullptr;
+            uint64_t set = busyLeaves(&first);
+            standing = set == busySet ? standing + 1 : 1;
+            busySet = set;
+            if (first && !candidatesShown && standing == kBusyStanding) {
+                candidatesShown = true;
+                busyCandidates(first);
+            }
+            if (first) {
+                first->release();
+            }
+        } else {
+            standing = 0;
         }
     }
 }
