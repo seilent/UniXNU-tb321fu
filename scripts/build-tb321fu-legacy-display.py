@@ -15,14 +15,22 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = '26C5035r'
 FIXTURE = f'legacy-display-{BUILD}.json'
 INIT = '__GLOBAL__sub_I_NativeLegacyDisplay.cpp'
-DATA = {'__ZN25IOMobileFramebufferLegacy10gMetaClassE', '__ZTV25IOMobileFramebufferLegacy'}
+DATA = ('10gMetaClassE', '10superClassE', '9metaClassE')
+AES_FIXTURE = f'software-aes-{BUILD}.json'
+AES_INIT = '__GLOBAL__sub_I_NativeAES.cpp'
+AES_SOURCES = ('NativeAES.cpp', 'OriginalAESABI.h')
+AES_FAMILY = ('IOCryptoAccelerator', 'IOAESAccelerator')
+AES_INSTANCE = 0x120
+KERNEL_TEXT = ('d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9',
+               0xfffffe000ba90000, 0xfffffe000c4a0000)
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
           'NativeHalfCodes.h')
 BOARD = ('_native_', '_sheng_')
 OFF_STATE = ('_native_adreno_fences', '_native_adreno_fences_detail', '_native_gpu_trace_enabled',
              '_native_gpu_trace_record')
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
-           '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', INIT)
+           '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', INIT, '_native_software_aes_load',
+           '_native_software_aes_start', AES_INIT)
 
 
 def helper(name, path):
@@ -196,7 +204,7 @@ memcpy(self+{d['tail']},&emptyTail,8);}}
 
 def macho(data):
     magic, cpu, _, _, count = struct.unpack_from('<5I', data)
-    require(magic == 0xfeedfacf and cpu == 0x100000c, 'NativeLegacyDisplay.o is no arm64 Mach-O object')
+    require(magic == 0xfeedfacf and cpu == 0x100000c, 'the object is no arm64 Mach-O object')
     commands, segments, offset = [], [], 32
     for _ in range(count):
         command, size = struct.unpack_from('<2I', data, offset)
@@ -213,15 +221,20 @@ def macho(data):
     return commands, segments
 
 
-def vtable_plan(raw, abi, slots, pure, slide):
-    commands, segments = macho(raw)
+def object_symbols(raw):
+    commands, _ = macho(raw)
     table = next(at for command, at, _ in commands if command == 2)
     symbol_at, count, strings, _ = struct.unpack_from('<4I', raw, table + 8)
-    symbols = []
+    found = []
     for index in range(count):
         name_at, kind, _, _, address = struct.unpack_from('<IBBHQ', raw, symbol_at + index * 16)
-        symbols.append((raw[strings + name_at:raw.index(b'\0', strings + name_at)].decode(), address, kind))
-    vtable = next(address for name, address, _ in symbols if name == '__ZTV19NativeLegacyDisplay')
+        found.append((raw[strings + name_at:raw.index(b'\0', strings + name_at)].decode(), address, kind))
+    return found
+
+
+def object_vtable(raw, found, name, count):
+    _, segments = macho(raw)
+    vtable = next(address for symbol, address, _ in found if symbol == name)
     entries = {}
     for sections in segments:
         for section in sections:
@@ -231,12 +244,22 @@ def vtable_plan(raw, abi, slots, pure, slide):
                     offset, bits = struct.unpack_from('<2I', raw, relocations + index * 8)
                     if bits >> 27 & 1 and bits >> 25 & 3 == 3 and bits >> 28 == 11:
                         word = struct.unpack_from('<Q', raw, section['fileoff'] + offset)[0]
-                        entries[section['va'] + offset] = (symbols[bits & 0xffffff][0], word)
-    compiled = [entries.get(vtable + 16 + index * 8) for index in range(len(slots))]
-    require(all(compiled) and vtable + 16 + len(slots) * 8 not in entries,
+                        entries[section['va'] + offset] = (found[bits & 0xffffff][0], word)
+    return [entries.get(vtable + 16 + index * 8) for index in range(count)]
+
+
+def signed_with(word, diversity):
+    return word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == diversity
+
+
+def vtable_plan(raw, abi, slots, pure, slide):
+    symbols = object_symbols(raw)
+    compiled = object_vtable(raw, symbols, '__ZTV19NativeLegacyDisplay', len(slots) + 1)
+    require(all(compiled[:len(slots)]) and not compiled[len(slots)],
             f'the NativeLegacyDisplay vtable is not the {len(slots)} entries of the fixture')
+    compiled = compiled[:len(slots)]
     for index, (name, word) in enumerate(compiled):
-        require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == slots[index][1],
+        require(signed_with(word, slots[index][1]),
                 f'slot {index} ({name}) is not signed with IA, address diversity and the diversity '
                 f'{slots[index][1]:#x}')
     family = range(*(int(value, 16) for value in abi['family_text']))
@@ -261,10 +284,104 @@ def vtable_plan(raw, abi, slots, pure, slide):
     return bindings, owned, native
 
 
+def family_bindings(raw, cls, base, abi, slide, family, kernel):
+    found = object_symbols(raw)
+    slots = [(int(address, 16), int(diversity, 16)) for address, diversity in abi['slots']]
+    pure = int(abi['pure_target'], 16)
+    bindings = {name: int(address, 16) + slide for name, address in abi['bindings'].items()}
+    classes = tuple(f'{len(name)}{name}' for name in family)
+    own = (f'__ZN{len(cls)}{cls}', f'__ZNK{len(cls)}{cls}')
+    entries = object_vtable(raw, found, f'__ZTV{len(cls)}{cls}', len(slots) + 1)
+    require(all(entries[:len(slots)]) and not entries[len(slots)],
+            f'the {cls} vtable is not the {len(slots)} {base} entries of its fixture')
+    used, overrides, inherited, service = set(), {}, [], []
+    for index, (name, word) in enumerate(entries[:len(slots)]):
+        require(signed_with(word, slots[index][1]),
+                f'{cls} slot {index} ({name}) is not signed with IA, address diversity and the diversity '
+                f'{slots[index][1]:#x}')
+        if name.startswith(own):
+            overrides[name[len(own[1] if name.startswith(own[1]) else own[0]):]] = index
+        elif any(part in name for part in classes):
+            require(slots[index][0] != pure, f'{cls} slot {index} is an original abstract target')
+            require(bindings.setdefault(name, slots[index][0] + slide) == slots[index][0] + slide,
+                    f'{name} has two original addresses')
+            used.add(name)
+            inherited.append(index)
+        else:
+            require(index < abi['base_slots'] and slots[index][0] in kernel and slots[index][0] != pure,
+                    f'{cls} slot {index} ({name}) is no IOService slot the family leaves to the kernel')
+            service.append(index)
+    used |= {name for name, _, kind in found if kind == 1 and any(part in name for part in classes)}
+    qualified = (f'__ZN{len(base)}{base}', f'__ZNK{len(base)}{base}')
+    for name in sorted(used - set(bindings)):
+        tail = next((name[len(prefix):] for prefix in qualified if name.startswith(prefix)), None)
+        if tail in overrides:
+            bindings[name] = slots[overrides[tail]][0] + slide
+    require(used <= set(bindings), f'{cls} imports not bound: ' + ', '.join(sorted(used - set(bindings))))
+    return {name: bindings[name] for name in used}, inherited, service
+
+
+def family_plan(raw, cls, base, abi, slide, family, kernel):
+    bound, inherited, service = family_bindings(raw, cls, base, abi, slide, family, kernel)
+    data = next((name for name in sorted(bound) if name.endswith(DATA)), None)
+    require(data and inherited and service, f'{cls} binds no class data, inherited family entry or IOService entry')
+    slots = abi['slots']
+
+    def moved(index, address):
+        return dict(abi, slots=[[address, diversity] if at == index else [old, diversity]
+                                for at, (old, diversity) in enumerate(slots)])
+
+    reds = (("the first slot's diversity changed",
+             dict(abi, slots=[[slots[0][0], hex(int(slots[0][1], 16) ^ 1)], *slots[1:]]), 'is not signed with IA'),
+            (f'no binding for {data}', dict(abi, bindings={name: address for name, address in abi['bindings'].items()
+                                                           if name != data}), 'imports not bound'),
+            (f'slot {inherited[0]} at the abstract target', moved(inherited[0], abi['pure_target']),
+             'original abstract target'),
+            (f'slot {service[0]} at a family method', moved(service[0], slots[inherited[0]][0]),
+             'is no IOService slot'),
+            ('one slot fewer', dict(abi, slots=slots[:-1]), 'vtable is not the'))
+    for why, changed, text in reds:
+        require(refused(lambda: family_bindings(raw, cls, base, changed, slide, family, kernel), text),
+                f'a {cls} fixture with {why} passes')
+    return bound, len(slots), [why for why, _, _ in reds]
+
+
+def same_collection(abi, other, name):
+    for key in ('kernelcache_sha256', 'collection_slide'):
+        require(other[key] == abi[key], f'{name} gives another {key} than {FIXTURE}')
+
+
+def compile_source(build, target, record, source, output, includes, extra=()):
+    command = build.compile_command(record, source, output, includes, list(extra))
+    result = subprocess.run(command, cwd=record['directory'], text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    output.with_suffix('.log').write_text(result.stdout)
+    if result.returncode:
+        raise SystemExit(result.stdout[-6000:])
+    target.check_object(output.read_bytes(), source.name)
+
+
+def assemble(target, sdk, out, stem, bindings):
+    text, addresses = binding_sources(bindings)
+    for name, body in ((f'{stem}-bindings', text), (f'{stem}-addresses', addresses)):
+        (out / f'{name}.S').write_text(body)
+        run(['xcrun', 'clang', '-target', target.TRIPLE, '-isysroot', sdk, '-c', out / f'{name}.S', '-o',
+             out / f'{name}.o'])
+    return [out / f'{stem}-bindings.o', out / f'{stem}-addresses.o']
+
+
+def refused(call, text):
+    try:
+        call()
+    except SystemExit as stop:
+        return text in str(stop)
+    return False
+
+
 def binding_sources(bindings):
     text, addresses = '.text\n.p2align 2\n', ''
     for name, address in sorted(bindings.items()):
-        if name in DATA:
+        if name.startswith('__ZTV') or name.endswith(DATA):
             addresses += f'.globl {name}\n.set {name}, {address:#x}\n'
         else:
             addresses += f'.globl {name}.original\n.set {name}.original, {address:#x}\n'
@@ -347,6 +464,9 @@ def main():
         print(text, flush=True)
 
     slide = int(abi['collection_slide'], 16)
+    require(abi['kernelcache_sha256'] == KERNEL_TEXT[0],
+            f'the kernel text range is of kernelcache {KERNEL_TEXT[0][:8]}, not of the {FIXTURE} collection')
+    kernel = range(*KERNEL_TEXT[1:])
     slots = [(int(address, 16), int(diversity, 16)) for address, diversity in abi['slots']]
     pure_target = int(abi['pure_target'], 16)
     pure = {index for index, (address, _) in enumerate(slots) if address == pure_target}
@@ -358,28 +478,47 @@ def main():
     bindings, owned, native = vtable_plan(obj.read_bytes(), abi, slots, pure, slide)
     passed(f'vtable: {len(slots)} entries signed with the original diversities, {len(owned)} owned, {len(native)} '
            f'IOService, {len(bindings)} original bindings at the fixture addresses plus {slide:#x}')
-    text, addresses = binding_sources(bindings)
-    (out / 'original-bindings.S').write_text(text)
-    (out / 'original-addresses.S').write_text(addresses)
     sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path']).strip()
-    for stem in ('original-bindings', 'original-addresses'):
-        run(['xcrun', 'clang', '-target', target.TRIPLE, '-isysroot', sdk, '-c', out / f'{stem}.S', '-o',
-             out / f'{stem}.o'])
+    originals = assemble(target, sdk, out, 'original', bindings)
     objcopy, nm = tool('llvm-objcopy'), tool('llvm-nm')
     late = out / 'NativeLegacyDisplay.late.o'
     run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={INIT}', obj, late])
     recipe = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
     record = json.loads(recipe.read_text().strip().rstrip(','))
+    includes = ['-I', str(tree / '.cache/xnu-work/osfmk')]
+    aes_fixture = device / 'scripts' / AES_FIXTURE
+    aes_abi = json.loads(aes_fixture.read_text())
+    same_collection(abi, aes_abi, AES_FIXTURE)
+    require(refused(lambda: same_collection(abi, dict(aes_abi, collection_slide=hex(slide + 0x4000)), AES_FIXTURE),
+                    'collection_slide'), f'{AES_FIXTURE} with another collection slide passes')
+    require(int(aes_abi['instance_size'], 16) == AES_INSTANCE,
+            f'{AES_FIXTURE} gives IOAESAccelerator {aes_abi["instance_size"]} bytes, not the {AES_INSTANCE:#x} of '
+            'OriginalAESABI.h')
+    aes_driver = tree / 'drivers/SoftwareAES'
+    require(all((aes_driver / name).is_file() for name in AES_SOURCES),
+            f'{aes_driver} lacks NativeAES: board.toml includes SoftwareAES so that the build tree links it')
+    aes_out = out / 'software-aes'
+    aes_out.mkdir()
+    aes_object = aes_out / 'NativeAES.o'
+    compile_source(build, target, record, aes_driver / 'NativeAES.cpp', aes_object, includes,
+                   ['-DNATIVE_AES_DARWIN26=1'])
+    aes_raw = aes_object.read_bytes()
+    aes_bindings, aes_slots, aes_reds = family_plan(aes_raw, 'NativeAES', 'IOAESAccelerator', aes_abi, slide,
+                                                    AES_FAMILY, kernel)
+    aes_late = aes_out / 'NativeAES.late.o'
+    run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={AES_INIT}', aes_object, aes_late])
+    aes_probe = aes_out / 'SoftwareAes.o'
+    aes_source = device / 'package/SoftwareAes.cpp'
+    compile_source(build, target, record, aes_source, aes_probe, includes)
+    aes_objects = [aes_late, *assemble(target, sdk, aes_out, 'aes', aes_bindings), aes_probe]
+    passed(f'aes: NativeAES.cpp against {AES_FIXTURE}, {aes_slots} entries signed with the original diversities and '
+           f'each IOService entry on kernel code, {len(aes_bindings)} original bindings, the IOAESAccelerator of '
+           f'{aes_abi["instance_size"]} bytes; fixtures with ' + ', '.join(aes_reds) + ' refused, and one with '
+           'another collection slide')
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
-    command = build.compile_command(record, source, display, ['-I', str(tree / '.cache/xnu-work/osfmk')], [])
-    result = subprocess.run(command, cwd=record['directory'], text=True, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT)
-    (out / 'Display.log').write_text(result.stdout)
-    if result.returncode:
-        raise SystemExit(result.stdout[-6000:])
-    target.check_object(display.read_bytes(), source.name)
-    objects = [late, out / 'original-bindings.o', out / 'original-addresses.o', display]
+    compile_source(build, target, record, source, display, includes)
+    objects = [late, *originals, *aes_objects, display]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     failures, resolved, signed = hook_failures(nm, objects, storage)
@@ -400,11 +539,13 @@ def main():
     archive = out / 'libNativeLegacyDisplay.late.a'
     archive.unlink(missing_ok=True)
     run(['xcrun', 'ar', 'rcs', archive, *objects])
-    sources = [driver / name for name in DRIVER] + [source, fixture, Path(__file__).resolve()]
+    sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
+               [source, aes_source, fixture, aes_fixture, Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),
                   kernelcache_sha256=abi['kernelcache_sha256'], compiled_object_sha256=sha(obj),
                   archive_sha256=sha(archive), bindings={name: hex(address) for name, address in bindings.items()},
+                  aes_bindings={name: hex(address) for name, address in aes_bindings.items()},
                   virtual_entries=len(slots), owned_entries=owned, inherited_native_entries=native,
                   target=target.TRIPLE, checks=checks)
     (out / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')

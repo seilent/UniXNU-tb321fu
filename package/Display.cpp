@@ -20,7 +20,10 @@
 
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void) __asm__("__GLOBAL__sub_I_NativeLegacyDisplay.cpp");
+extern "C" void native_aes_static_init(void) __asm__("__GLOBAL__sub_I_NativeAES.cpp");
 extern "C" IOService *native_legacy_display_allocate(void);
+extern "C" bool native_software_aes_load(kern_return_t *result);
+extern "C" void native_software_aes_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" OSObject *native_legacy_surface_create(OSObject *, void *, OSDictionary *);
@@ -407,6 +410,9 @@ void native_legacy_display_probe(void)
         return;
     }
     native_legacy_stage = 1;
+    kern_return_t crypto = KERN_SUCCESS;
+    bool aes = native_software_aes_load(&crypto);
+    printf("tb321fu display: metaclass registration starts\n");
     void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if (!handle) {
         printf("tb321fu display: metaclass registration refused\n");
@@ -414,8 +420,12 @@ void native_legacy_display_probe(void)
         return;
     }
     native_legacy_display_static_init();
+    if (aes) {
+        native_aes_static_init();
+    }
     native_legacy_meta_status = OSMetaClass::postModLoad(handle);
-    printf("tb321fu display: metaclass NativeLegacyDisplay, status %d\n", native_legacy_meta_status);
+    printf("tb321fu display: metaclass NativeLegacyDisplay, status %d, IOCryptoAcceleratorFamily load %#x\n",
+           native_legacy_meta_status, crypto);
     if (native_legacy_meta_status) {
         native_legacy_display_checkpoint();
         return;
@@ -456,6 +466,9 @@ void native_legacy_display_probe(void)
 
 void native_legacy_display_late_probe(void)
 {
+    if (!native_legacy_meta_status) {
+        native_software_aes_start();
+    }
     IOService *display = pendingDisplay;
     if (!display) {
         native_legacy_display_checkpoint();

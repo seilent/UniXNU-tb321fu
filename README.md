@@ -93,9 +93,9 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty string, the
   bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program` calls the launchd
   job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the `machdep.virtual_address_size`
-  handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined and the kernel holds the `owner
-  Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path is
-  compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
+  handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined and the kernel holds the
+  `owner Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path
+  is compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
   `bsd_init` calls `native_key_store_start`, and the kernel holds the `AppleKeyStore: service started on IOResources`
   and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` is defined,
   `proc_prepareexit`, which `proc_handle_critical_exit` is inlined into, calls it, and the kernel holds the
@@ -106,7 +106,11 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
   inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the
   `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, so the display is compiled
-  in. The kernel collection holds IOMobileGraphicsFamily and IOSurface, and the check prints whether it holds
+  in. `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
+  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the
+  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in. The kernel collection
+  holds IOMobileGraphicsFamily, IOSurface and IOCryptoAcceleratorFamily, and the check prints whether it holds
   IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before
   it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
@@ -279,6 +283,18 @@ with its result, and from the start a line every 10 s counts the swaps by format
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
+
+AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
+never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
+(SoftwareAES at da07dd5c), which serves software keys only and registers itself as an IOAESAccelerator once its known
+answer tests pass. A class registration on one thread and a kext load on another can each wait for the other's lock
+forever, so the display probe loads IOCryptoAcceleratorFamily first and registers the NativeAES class in the same step
+as the display class. It prints a line as that step starts and the result of the family load on the metaclass line after
+it, so a hang inside the step shows on the console. Once that step passes, the late probe starts NativeAES on a thread
+of its own, which prints `tb321fu aes: IOAESAccelerator registered`, or `tb321fu aes: not started (<step>)` with the
+results of NativeAES's known answer and interface tests. `scripts/build-tb321fu-legacy-display.py` binds it to macOS
+27.3's class with `scripts/software-aes-26C5035r.json`, slot for slot as it binds the display, and refuses an entry
+inherited from IOService where the family has its own.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -506,12 +522,15 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
   after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
   after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
-  `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script,
-  `scripts/legacy-display-26C5035r.json`, from that commit, and `scripts/build-tb321fu-source-storage.py`, written after
-  `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The kernel built here carries ShengUfs, Copyright (c) 2026,
-  blu-sharky, whose `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d,
-  Copyright (c) 2026, NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and
-  `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5, Copyright (c) 2026, ArmVirtPlatform contributors, whose
+  `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES part, after
+  the AES part of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`, from
+  UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of
+  UniXNU/UniXNU-sheng@1dea4c65, `scripts/software-aes-26C5035r.json`, from that commit, and
+  `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
+  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
+  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents
+  contributors, whose `LICENSE` is BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5
+  and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each Copyright (c) 2026, ArmVirtPlatform contributors, whose
   `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with `build_boot_shims` of
   `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d,
   which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of `scripts/check-tb321fu-payload.py` are

@@ -12,20 +12,29 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_owner_root_authenticated_opens', '_sheng_boot_watchdog_policy', '_boot_log_start',
            '_pmap_apply_user_tcr', '_native_ram_block_gpu_addon', '_native_key_store_start', '_native_aks_device_id',
            '_native_keyevents_allocate', '_native_initproc_trace', '_native_legacy_display_probe',
-           '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard')
+           '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard',
+           '_native_software_aes_load', '_native_software_aes_start')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
 INITPROC = (b'initproc-trace\0', b'initproc-trace: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0')
-FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface')
+AES = (b'tb321fu aes: IOAESAccelerator registered',)
+FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
+           'com.apple.iokit.IOCryptoAcceleratorFamily')
 FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
          ('_proc_prepareexit', '_native_initproc_trace'),
          (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),
-         ('_bsd_autoconf', '_native_legacy_display_late_probe'))
+         ('_bsd_autoconf', '_native_legacy_display_late_probe'),
+         ('_native_legacy_display_probe', '_native_software_aes_load'),
+         ('_native_legacy_display_probe', '__GLOBAL__sub_I_NativeAES.cpp'),
+         ('_native_legacy_display_late_probe', '_native_software_aes_start'))
+WINDOW = ('_native_legacy_display_probe', '__ZN11OSMetaClass10preModLoadEPKc', '__ZN11OSMetaClass11postModLoadEPv',
+          ('_native_software_aes_load',), ('__GLOBAL__sub_I_NativeAES.cpp',))
+BL, BL_MASK = 0x94000000, 0x3ffffff
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
@@ -151,11 +160,22 @@ def policies(directory):
     return keys.pop(), {name: (directory / name / 'manifest.header.bin').read_bytes() for name in WINDOWS}
 
 
+def window_failures(data, table):
+    probe, pre, post, loads, inits = WINDOW
+    sites = {name: call_sites(data, table, probe, name) or [] for name in (pre, post, *loads, *inits)}
+    if len(sites[pre]) != 1 or len(sites[post]) != 1:
+        return [f'{probe} makes {len(sites[pre])} calls to {pre} and {len(sites[post])} to {post}, not one each']
+    found = [f'{probe} calls {name} after {pre}' for name in loads if any(at > sites[pre][0] for at in sites[name])]
+    found += [f'{probe} calls {name} outside its {pre} and {post}' for name in inits
+              if any(not sites[pre][0] < at < sites[post][0] for at in sites[name])]
+    return found
+
+
 def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
-    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE + INITPROC + DISPLAY
+    found += [f'the string {text!r} is not in the kernel' for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES
               if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
@@ -182,6 +202,7 @@ def failures(data, table, key, headers):
             found.append(f'{function} and {callee} are not one definition each')
         elif not sites:
             found.append(f'{function} makes no call to {callee}')
+    found += window_failures(data, table)
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -250,7 +271,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + INITPROC + DISPLAY:
+    for text in STRINGS + KEY_STORE + INITPROC + DISPLAY + AES:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -272,6 +293,18 @@ def main():
             struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] - 1)
         if f'{function} makes no call to {callee}' not in red:
             raise SystemExit(f'the check takes a kernel whose {function} calls past {callee}')
+    probe, pre, _, loads, _ = WINDOW
+    start = table[probe][0][0]
+    base = offset(data, start, 4)
+    first, second = call_sites(data, table, probe, loads[0])[0], call_sites(data, table, probe, pre)[0]
+    words = [struct.unpack_from('<I', data, at)[0] for at in (first, second)]
+    for at, target in ((first, table[pre][0][0]), (second, table[loads[0]][0][0])):
+        struct.pack_into('<I', data, at, BL | (((target - (start + at - base)) >> 2) & BL_MASK))
+    red = failures(data, table, key, headers)
+    for at, word in zip((first, second), words):
+        struct.pack_into('<I', data, at, word)
+    if f'{probe} calls {loads[0]} after {pre}' not in red:
+        raise SystemExit(f'the check takes a kernel whose {probe} calls {loads[0]} inside its registration window')
     print('symbols: ' + ', '.join(DEFINED) + ' defined; ' + ', '.join(ABSENT) + ' and _boot_reset_* absent')
     print('_PE_builtin_boot_args: the one weak default, an empty string, so the kernel carries no built in arguments; '
           'a changed first byte refused')
@@ -279,6 +312,9 @@ def main():
           f'{len(headers)} headers sign; a changed byte refused')
     for names, callee in CALLS:
         print(f'{caller(table, names)}: calls {callee}; a call moved by one instruction refused')
+    probe, pre, post, loads, inits = WINDOW
+    print(f'{probe}: calls ' + ', '.join(loads) + f' before {pre} and ' + ', '.join(inits) + f' between it and {post}; '
+          f'a load moved past {pre} refused')
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
@@ -292,6 +328,7 @@ def main():
     print('initproc trace: ' + ', '.join(repr(text) for text in INITPROC) +
           ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
+    print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')
     entries = fileset_entries(data)
     print(f'kernel collection: {len(entries)} fileset entries, ' + ' and '.join(FILESET) + ' among them, each with a '
           f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')
