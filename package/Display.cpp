@@ -41,6 +41,7 @@ extern "C" uint32_t native_legacy_surface_planes(OSObject *);
 static const uint32_t kPanelWidthMm = 118;
 static const uint32_t kPanelHeightMm = 190;
 static const unsigned kClientLines = 8;
+static const unsigned kBusyLeaves = 8, kBusyPerLine = 3;
 
 static IOService *pendingDisplay;
 static IORegistryEntry *unitScaleChosen;
@@ -126,6 +127,55 @@ static uint32_t dotsPerInch(const PE_Video &video)
     return (uint32_t)((across / (kPanelWidthMm * 20) + down / (kPanelHeightMm * 20) + 1) / 2);
 }
 
+static bool busyChild(IOService *service)
+{
+    bool found = false;
+    OSIterator *children = service->getChildIterator(gIOServicePlane);
+    if (children) {
+        while (OSObject *child = children->getNextObject()) {
+            IOService *candidate = OSDynamicCast(IOService, child);
+            if (candidate && candidate->getBusyState()) {
+                found = true;
+                break;
+            }
+        }
+        children->release();
+    }
+    return found;
+}
+
+static void busyLeaves(void)
+{
+    IORegistryIterator *iterator = IORegistryIterator::iterateOver(gIOServicePlane, kIORegistryIterateRecursively);
+    if (!iterator) {
+        printf("tb321fu display: busy services not listed\n");
+        return;
+    }
+    char line[400];
+    int at = 0;
+    unsigned shown = 0;
+    while (shown < kBusyLeaves) {
+        OSObject *object = iterator->getNextObject();
+        if (!object) {
+            break;
+        }
+        IOService *service = OSDynamicCast(IOService, object);
+        if (!service || !service->getBusyState() || busyChild(service)) {
+            continue;
+        }
+        at += snprintf(line + at, sizeof(line) - at, "%s%.28s (%.28s) %u", at ? ", " : "", service->getName(),
+                       service->getMetaClass()->getClassName(), (unsigned)service->getBusyState());
+        if (++shown % kBusyPerLine == 0) {
+            printf("tb321fu display: busy %s\n", line);
+            at = 0;
+        }
+    }
+    iterator->release();
+    if (at) {
+        printf("tb321fu display: busy %s\n", line);
+    }
+}
+
 static void swapReport(void *, wait_result_t)
 {
     for (;;) {
@@ -136,6 +186,16 @@ static void swapReport(void *, wait_result_t)
                native_legacy_swap_accepted_count, native_legacy_swap_rejected_count, formats[0], formats[1], formats[2],
                formats[3], formats[4], formats[8], formats[9], native_legacy_copy_count,
                native_legacy_retirement_calls, native_legacy_client_opens);
+        IOService *root = IOService::getServiceRoot();
+        UInt32 busy = root ? root->getBusyState() : 0;
+        if (!root) {
+            printf("tb321fu display: IOKit busy ?\n");
+        } else {
+            printf("tb321fu display: IOKit busy %u\n", (unsigned)busy);
+        }
+        if (busy) {
+            busyLeaves();
+        }
     }
 }
 
@@ -271,7 +331,7 @@ void native_legacy_client_observed(IOReturn status, IOUserClient *client)
         native_legacy_client_opens = native_legacy_client_opens + 1;
     }
     if (native_legacy_client_calls <= kClientLines) {
-        printf("tb321fu display: user client %s for pid %d, status %#x\n",
+        printf("tb321fu display: user client %.64s for pid %d, status %#x\n",
                client ? client->getMetaClass()->getClassName() : "none", native_legacy_client_pid, status);
     }
 }
@@ -476,6 +536,7 @@ void native_legacy_display_late_probe(void)
     if (!native_legacy_meta_status) {
         native_software_aes_start();
         native_ethernet_start();
+        startSwapReport();
     }
     IOService *display = pendingDisplay;
     if (!display) {
@@ -559,7 +620,6 @@ void native_legacy_display_late_probe(void)
                     native_legacy_stage = 10;
                     finishUnitScalePolicy(true);
                     OSSafeReleaseNULL(armIO);
-                    startSwapReport();
                     return;
                 }
             }

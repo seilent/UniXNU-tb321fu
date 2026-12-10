@@ -283,7 +283,10 @@ loads IOMobileGraphicsFamily and registers the class. At the end of `bsd_autocon
 for the IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named
 `gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm.
 `offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line
-with its result, and from the start a line every 10 s counts the swaps by format and path.
+with its result. Once the classes have registered, a line every 10 s counts the swaps by format and path, whether or not
+the display started, and the next line gives IOKit's busy count, which is 0 once every service has finished matching.
+While it is above 0, up to 8 of the busy services with no busy child follow, 3 to a line, each with its class and its
+own count. Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
@@ -497,6 +500,8 @@ changed them. The host's `cdc_acm` driver sends the line coding once when the po
 is opened and drops them when it is closed; the console answers these requests and acts on DTR alone. It ends after
 `--seconds` (900) or 60 s after the port went away: rc 0 with bytes, 2 when the port never came, 4 when it came and
 never opened, 3 when it opened and sent nothing.
+
+The console cuts a kernel line after 255 bytes. Lines from user space, such as launchd's, arrive whole.
 
 The port needs read access for the user, and ModemManager kept off it:
 
