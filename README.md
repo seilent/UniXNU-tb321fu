@@ -98,9 +98,9 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` is defined,
   `proc_prepareexit`, which `proc_handle_critical_exit` is inlined into, calls it, and the kernel holds the
   `initproc-trace` and `initproc-trace: pid %d pc ...` strings, so the initproc trace is compiled in. The
-  `security.mac.lockdown_mode_state_public` OID has the number and kind of the `security.mac.lockdown_mode_state` OID,
-  so the public lockdown mode sysctl is compiled in. `scripts/pack-tb321fu-kernel.py` expands the stream again and
-  compares it with `kernel.macho` before it writes it.
+  `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and points at the same
+  `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode sysctl is compiled
+  in. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first to 7c and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -241,11 +241,12 @@ With `initproc-trace=1`, `tb321fu-initproc-trace.patch` has `proc_handle_critica
 lines with the exiting thread's pc, lr, fp and sp, dyld's image count, the shared cache base and slide, and the main
 image. Then it walks the frame pointer chain for up to 32 frames. lr and each frame's return address print as the call
 site, 4 bytes before it, as `<offset> in <image path>` through dyld's image list, as `cache + <offset>` from the shared
-cache base inside the shared region, or as `unresolved`. An image it cannot read prints its own skipped line. Then it
-prints the `message` and `message2` of every loaded image's `__crash_info`, which `abort` callers such as `__assert_rtn`
-set. It runs only in launchd's own thread, pointers lose their top 17 bits, every read is a checked `copyin`, control
-characters print as spaces, and a line longer than the console keeps goes on in `initproc-trace+` lines. Without the
-trace, the stage 7c-first boot of 2026-12-10 (image ed462439) ended with launchd's `exit reason namespace 2 subcode 0x6,
+cache base inside the shared region, or as `unresolved`. An image it cannot read prints its own skipped line. It reads
+at most 1024 entries of the list, and prints the main image only when the first entry reads. Then it prints the
+`message` and `message2` of every loaded image's `__crash_info`, which `abort` callers such as `__assert_rtn` set. It
+runs only in launchd's own thread, pointers lose their top 17 bits, every read is a checked `copyin`, control characters
+print as spaces, and a line longer than the console keeps goes on in `initproc-trace+` lines. Without the trace, the
+stage 7c-first boot of 2026-12-10 (image ed462439) ended with launchd's `exit reason namespace 2 subcode 0x6,
 description none` and no line saying why. With it (image 28da81cb), the trace printed libsystem_c's `__crash_info`
 message `lockdown_mode.c:os_lockdown_mode_enabled_block_invoke:47: No such file or directory`, and its frames went back
 to launchd's call to `os_lockdown_mode_enabled` at offset `0x1f25c`.
@@ -460,7 +461,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
   `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
   `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch` and `tb321fu-lockdown-mode-state-public.patch`: changes
-  to Apple's XNU, each with a dated notice line in every file it changes. The `IOBlockStorageDevice.cpp` that
+  to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
+  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
