@@ -70,7 +70,7 @@ jobs:
             | grep -v '^== ' > "$out/members.txt"
           tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/ipsw-trustcache.bin"
           python3 - "$out" ../device/scripts/check-tb321fu-payload.py <<'PY'
-          import hashlib, importlib.util, json, sys
+          import hashlib, importlib.util, json, struct, sys
           from pathlib import Path
           out = Path(sys.argv[1]).resolve()
           def module(name, path):
@@ -79,6 +79,14 @@ jobs:
               spec.loader.exec_module(loaded)
               return loaded
           runtime, check = module('boot_runtime', 'scripts/build-boot-runtime.py'), module('check', sys.argv[2])
+          def defaults(value):
+              node = struct.pack('<II', 2, 0)
+              for key, data in ((b'name', b'defaults\0'), (b'kern.maxvnodes', struct.pack('<I', value))):
+                  node += struct.pack('<32sI', key, len(data)) + data + bytes(-len(data) % 4)
+              return struct.pack('<II', 0, 1) + node
+          if check.vnode_failures(defaults(check.MAXVNODES)) or not check.vnode_failures(defaults(check.CONFIG_VNODES)):
+              raise SystemExit(f'the payload check takes /defaults kern.maxvnodes {check.CONFIG_VNODES} or refuses '
+                               f'{check.MAXVNODES}')
           work = out / 'shims'
           work.mkdir()
           addon = runtime.build_boot_shims(work).replace(out / 'boot-shims.bin')

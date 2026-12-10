@@ -38,6 +38,7 @@ DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 
            'offline-legacy-transfer': '1', 'offline-legacy-phase': '4', 'offline-legacy-cpu-present': '1',
            'fb-half': '2', 'vsync': '60'}
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
+MAXVNODES, CONFIG_VNODES = 32768, 1024
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
@@ -139,6 +140,14 @@ def root_record_failures(memory, vmm):
     if vmm != struct.pack('<I', 1):
         failures.append('/defaults vmm-present is not 1, so AMFI waits for a PMGR')
     return failures
+
+
+def vnode_failures(blob):
+    value = adt_child(adt_node(blob)[0], 'defaults')[0].get('kern.maxvnodes')
+    if value == struct.pack('<I', MAXVNODES):
+        return []
+    return [f'/defaults kern.maxvnodes is not {MAXVNODES}, so desiredvnodes takes the kernel\'s CONFIG_VNODES of '
+            f'{CONFIG_VNODES}']
 
 
 def addon_files(blob):
@@ -332,10 +341,11 @@ def main():
                 failures.append(f'{entry["path"]}.adt is not in the payload')
             else:
                 try:
-                    chip, memory, vmm = adt_facts((unixnu / f'{entry["path"]}.adt').read_bytes())
+                    blob = (unixnu / f'{entry["path"]}.adt').read_bytes()
+                    chip, memory, vmm = adt_facts(blob)
                     records = sorted({'RAMDisk', 'PackedRAMDisk'} & memory)
                     if root:
-                        failures += root_record_failures(memory, vmm)
+                        failures += root_record_failures(memory, vmm) + vnode_failures(blob)
                     read = True
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')

@@ -94,3 +94,4 @@ kernel-ctrr-to-be-enabled = 0
 
 [adt.defaults.u32]
 vmm-present = 1
+"kern.maxvnodes" = 32768

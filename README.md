@@ -400,11 +400,17 @@ iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asse
 `unixnu build payload` then builds a storage root payload with the packed kernel. macOS also reads it as running in a
 virtual machine.
 
+`/defaults` `kern.maxvnodes` is 32768 in the same table. The kernel is built for UniXNU's BCM2837 machine configuration,
+which caps the vnode table at 1024. The macOS desktop needs more, and with 1024 the kernel kills daemons for vnodes from
+about 5 minutes into the boot. XNU reads this value before it applies that cap. Before it builds the boot shim, the
+package workflow checks that `check-tb321fu-payload.py` takes a `/defaults` node with 32768 and refuses one with 1024.
+
 The payload carries the root policies as `kernel.macho.vroot` (`root_policies` in `board.toml`). Every payload build
 takes `root-policies.bin` of the kernel artifact from `build/tb321fu-source-storage` in the UniXNU tree. From stage 6a
 `check-tb321fu-payload.py` takes it with `--root-policies` and `source-storage.json` with `--storage-report`. It refuses
 a bundle other than the report's, a header other than the committed one in `scripts/policies/26C5035r`, a key other
-than the committed public key, a device tree without the `RootPolicies` record, and a `vmm-present` other than 1.
+than the committed public key, a device tree without the `RootPolicies` record, a `vmm-present` other than 1, and a
+`kern.maxvnodes` other than 32768.
 
 From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. DarwinBoot hands
