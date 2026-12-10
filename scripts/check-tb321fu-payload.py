@@ -30,9 +30,10 @@ WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
-OPTIONAL = {'exec-log': ('1', ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
-            'initproc-trace': ('1', ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
-            'crash-trace': ('1', ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g'))}
+OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
+            'initproc-trace': (('1',), ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
+            'crash-trace': (('1',), ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
+            'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g'))}
 DISPLAY_STAGES, DISPLAY_AUTORESET = ('7f-first', '7f', '7g-first', '7g'), '480'
 LOG_STAGES = ('7g-first', '7g')
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -82,15 +83,16 @@ def argument_failures(arguments, stage):
         name, _, value = argument.partition('=')
         values.setdefault(name, []).append(value)
     wanted = expected(stage)
-    optional = {name: value for name, (value, stages) in OPTIONAL.items() if stage in stages}
+    optional = {name: wants for name, (wants, stages) in OPTIONAL.items() if stage in stages}
     allowed = {'-v', 'vc-text', *wanted, *optional} | (set() if stage == 'routine' else {'autoreset'}) | (
         {'uefi-watchdog-hang'} if stage == '3' else set())
     failures = [f'{name} given {len(found)} times' for name, found in values.items() if len(found) > 1]
     failures += [f'{name} is not an argument of stage {stage}' for name in values if name not in allowed]
     failures += [f'{name}={values.get(name, [None])[0]} where stage {stage} needs {want}'
                  for name, want in wanted.items() if values.get(name, [None])[0] != want]
-    failures += [f'{name}={values[name][0]} where stage {stage} takes only {name}={want}'
-                 for name, want in optional.items() if name in values and values[name][0] != want]
+    failures += [f'{name}={values[name][0]} where stage {stage} takes only ' +
+                 ' or '.join(f'{name}={want}' for want in wants)
+                 for name, wants in optional.items() if name in values and values[name][0] not in wants]
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
                  for name in ONE_CORE if name in values and 'smp' in values]
     if values.get('vc-text', ['1'])[0] != '1':

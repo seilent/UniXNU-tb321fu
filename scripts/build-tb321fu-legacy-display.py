@@ -550,10 +550,13 @@ def main():
            f'{net_slots} IOEthernetController entries signed with the original diversities and each IOService entry '
            f'on kernel code, {len(net_bindings)} original bindings, the controller of {net_abi["instance_size"]} '
            'bytes; fixtures with ' + ', '.join(net_reds) + ' refused')
+    gpu_source = device / 'package/gpu/Gpu.cpp'
+    gpu = out / 'Gpu.o'
+    compile_source(build, target, record, gpu_source, gpu, includes)
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
-    objects = [late, *originals, *aes_objects, *net_objects, display]
+    objects = [late, *originals, *aes_objects, *net_objects, gpu, display]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     failures, resolved, signed = hook_failures(nm, objects, storage)
@@ -575,8 +578,8 @@ def main():
     archive.unlink(missing_ok=True)
     run(['xcrun', 'ar', 'rcs', archive, *objects])
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
-               [source, aes_source, net_source, fixture, aes_fixture, net_fixture, *sorted(headers.glob('*.h')),
-                Path(__file__).resolve()])
+               [source, aes_source, net_source, gpu_source, fixture, aes_fixture, net_fixture,
+                *sorted(headers.glob('*.h')), Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),
                   kernelcache_sha256=abi['kernelcache_sha256'], compiled_object_sha256=sha(obj),

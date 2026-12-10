@@ -14,7 +14,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_keyevents_allocate', '_native_initproc_trace', '_native_legacy_display_probe',
            '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard',
            '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start',
-           '_native_crash_exit_trace')
+           '_native_crash_exit_trace', '_native_tb321fu_gpu_start')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
@@ -23,6 +23,8 @@ TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx f
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0')
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
 NET = (b'tb321fu net: Ethernet controller started, hardware address',)
+GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level %u %s, %s\n',
+       b'tb321fu gpu: level 3 step %u %s, %s\n')
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
            'com.apple.iokit.IOTimeSyncFamily')
@@ -37,7 +39,8 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_
          ('_native_legacy_display_probe', '_native_ethernet_load'),
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_Ethernet.cpp'),
          ('_native_legacy_display_late_probe', '_native_software_aes_start'),
-         ('_native_legacy_display_late_probe', '_native_ethernet_start'))
+         ('_native_legacy_display_late_probe', '_native_ethernet_start'),
+         ('_native_legacy_display_late_probe', '_native_tb321fu_gpu_start'))
 WINDOW = ('_native_legacy_display_probe', '__ZN11OSMetaClass10preModLoadEPKc', '__ZN11OSMetaClass11postModLoadEPv',
           ('_native_software_aes_load', '_native_ethernet_load'),
           ('__GLOBAL__sub_I_NativeAES.cpp', '__GLOBAL__sub_I_Ethernet.cpp'))
@@ -183,7 +186,7 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET if text not in data]
+              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET + GPU if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
@@ -278,7 +281,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET:
+    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET + GPU:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -337,6 +340,7 @@ def main():
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')
     print('en0: ' + ', '.join(repr(text) for text in NET) + ' in the kernel; each with a changed byte refused')
+    print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')
     entries = fileset_entries(data)
     print(f'kernel collection: {len(entries)} fileset entries, ' + ', '.join(FILESET) + ' among them, each with a '
           f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')

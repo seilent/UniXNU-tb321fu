@@ -116,10 +116,13 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
   its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the
-  `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet controller is compiled in. The
-  kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily and
-  IOTimeSyncFamily, and the check prints whether it holds IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the
-  stream again and compares it with `kernel.macho` before it writes it.
+  `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet controller is compiled in.
+  `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and the kernel holds the
+  `tb321fu-gpu`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu: level 3 step %u %s, %s`
+  strings, so the GPU power ladder is compiled in. The kernel collection holds IOMobileGraphicsFamily, IOSurface,
+  IOCryptoAcceleratorFamily, IONetworkingFamily and IOTimeSyncFamily, and the check prints whether it holds
+  IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before
+  it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
   6c-first to 7g and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
@@ -325,6 +328,34 @@ primary interface with the fixed address 02:00:00:00:00:01, reports the link up,
 The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds it to macOS 27.3's
 IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
+The Adreno 750 GPU has no driver yet, and it has no chip id register: its identity comes from the device tree. With
+`tb321fu-gpu=<n>` the late probe also starts `package/gpu/Gpu.cpp` on a thread of its own. After 10 s it climbs the
+GPU's power ladder to level `<n>`, 1 to 3, and prints one `tb321fu gpu: level <n> ok, ...` line per level, or `refused
+(<reason>)` on the level that stops it. Levels 1 and 2 start with a `tb321fu gpu: level <n> start` line. Level 1 only
+reads: the GCC's GPU clock branches and its GPLL0 vote, the GPU clock controller's power and clock registers when its
+configuration clock counts as on, the state of the apps RSC's DRV 2 and its TCS 0, whether the GIC has the apps RSC's
+interrupts enabled, and the CX level resource `cx.lvl` in the AOP's command database. Level 2 turns the configuration
+clock `gcc_gpu_cfg_ahb_clk` on, as Linux's clock driver does at start, and it has no clock source to set. It then reads
+the GPU clock controller's words and the configuration clock again, and refuses only when the enable bit stays clear,
+the configuration clock or the CX power word reads ffffffff, or a window does not map. Under hardware clock gating the
+configuration clock reads as off while nothing uses it, so with its enable and gating bits set it counts as on at levels
+1 and 2, as in Linux, which never reads its off bit. Level 3 votes `cx.lvl` through TCS 0 at 0x180, the level the
+tablet's own device tree gives the GPU clock controller's CX supply, only when `cx.lvl` lists that level and none of the
+apps RSC's interrupts is enabled. It then powers the GPU's CX domain and turns on the GPU SMMU's clocks in its device
+tree order. Before the AHB clock it sets the GPU clock controller's hub clock to 200 MHz from GPLL0, the rate Linux's
+GPU driver sets for this GPU. Its AHB step line also shows `gpu_cc_crc_ahb_clk`, `gpu_cc_hub_aon_clk`,
+`gpu_cc_hub_cx_int_clk`, `gpu_cc_cxo_aon_clk` and `gpu_cc_demet_clk`, read before the AHB clock's write. Linux sets the
+AHB clock's enable bit, waits 10 us and reads nothing back, and on this tablet Linux runs the GMU and the GPU SMMU while
+that bit reads clear. So level 3 counts the AHB clock as on when its word is not ffffffff and its off bit is clear, and
+it prints the enable bit without testing it. That test and the order of the SMMU read follow breezeczz/UniXNU-caihong:
+the read starts with the first identity register and refuses when it reads 0 or ffffffff, before the other two identity
+registers and the control and fault registers. Linux's probe of this SMMU finds 24 stream match groups and 22 context
+banks, the low bytes of the first two identity registers. Before each of its seven steps that touch the hardware, level
+3 prints a `tb321fu gpu: level 3 step <n> <name>, ...` line with the values it starts from. The ladder waits 100 ms
+after each start and step line, so the last line on the console names the step that stopped. Each step follows Linux's
+GCC, GPU clock, power domain, RSC, SMMU and GPU drivers, and none programs a PLL.
+Every line fits in the 255 bytes the USB console keeps of a kernel line.
+
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
 other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
@@ -465,6 +496,7 @@ service (Kernel). Stages 7f-first to 7g also carry the display arguments, `offli
 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1
 offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`
 (Kernel). Stages 7c-first to 7g may also carry `initproc-trace=1` and `crash-trace=1`, the initproc and crash traces
+(Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first levels of the GPU's power ladder
 (Kernel). Stages 6a to 7g may also carry `exec-log=1`, and no other stage: the kernel then prints every program it
 starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other
 value. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first and 7g also carry
@@ -578,17 +610,19 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   parts, after those parts of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`,
   from UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of
   UniXNU/UniXNU-sheng@1dea4c65, `scripts/software-aes-26C5035r.json`, from that commit, `package/network/Ethernet.cpp`,
-  written after `package/ShengEthernet.cpp` of that commit, `scripts/net-ether-26C5035r.json`, from that commit, and
-  `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d. The
-  kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
-  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents
-  contributors, whose `LICENSE` is BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5
-  and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each Copyright (c) 2026, ArmVirtPlatform contributors, whose
-  `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with `build_boot_shims` of
-  `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d,
-  which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of `scripts/check-tb321fu-payload.py` are
-  written after `addon_hashes` and the trust module read of `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d,
-  Copyright (c) 2026, UniXNU contributors.
+  written after `package/ShengEthernet.cpp` of that commit, `scripts/net-ether-26C5035r.json`, from that commit,
+  `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d, and
+  `package/gpu/Gpu.cpp`, written after `PadA750ClockObserve.inc`, `PadA750RpmhObserve.inc` and `PadA750SmmuObserve.inc`
+  in `package` of breezeczz/UniXNU-caihong@53670d2, Copyright (c) 2026, UniXNU contributors, whose `LICENSE` is
+  BSD-2-Clause-Patent. The kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is
+  BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026,
+  NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` of
+  UniXNU/GopFramebuffer@b0d812d5 and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each Copyright (c) 2026,
+  ArmVirtPlatform contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
+  `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
+  both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
+  `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
+  `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from
@@ -598,10 +632,12 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, and `osfmk/arm64/tb321fu_usb_console.c` of
-  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code
-  comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
-  (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c`
-  of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
-  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row,
-  with its open rule in `package/BootLogOpen.h`. The trustcache artifact's `apfs_boot_util` is built from
-  `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names MIT.
+  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
+  from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
+  (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of
+  UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
+  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row, with
+  its open rule in `package/BootLogOpen.h`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
+  `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
+  `LICENSE` is MIT. The trustcache artifact's `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c`
+  of UniXNU@0c1bac3d, whose SPDX line names MIT.

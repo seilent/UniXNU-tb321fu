@@ -28,6 +28,7 @@ extern "C" bool native_software_aes_load(kern_return_t *result);
 extern "C" void native_software_aes_start(void);
 extern "C" bool native_ethernet_load(kern_return_t *result);
 extern "C" void native_ethernet_start(void);
+extern "C" void native_tb321fu_gpu_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" OSObject *native_legacy_surface_create(OSObject *, void *, OSDictionary *);
@@ -597,6 +598,7 @@ void native_legacy_display_probe(void)
 
 void native_legacy_display_late_probe(void)
 {
+    native_tb321fu_gpu_start();
     if (!native_legacy_meta_status) {
         native_software_aes_start();
         native_ethernet_start();
