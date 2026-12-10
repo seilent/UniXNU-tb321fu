@@ -287,19 +287,27 @@ def symbols(nm, paths):
 
 
 def weak_imports(nm, paths):
-    found = set()
+    found, signed = set(), set()
     for path in paths:
+        imported = symbols(nm, [path])[1]
         for line in run([nm, '-m', path]).splitlines():
             if '(undefined)' in line and ' weak ' in f' {line} ':
-                found.add(line.split()[-1])
-    return found
+                name = line.split()[-1]
+                if name.startswith('l_') and name.endswith('.ptrauth'):
+                    signed.add(name)
+                    target = name[1:-len('.ptrauth')]
+                    require(target in imported, f'{name} reads as the signed pointer to {target}, which {path.name} '
+                            'does not import')
+                    name = target
+                found.add(name)
+    return found, signed
 
 
 def hook_failures(nm, objects, storage, drop=()):
     defined, wanted = symbols(nm, objects)
     defined -= set(drop)
     elsewhere = symbols(nm, [storage])[0]
-    weak = weak_imports(nm, objects)
+    weak, signed = weak_imports(nm, objects)
     found = [f'{name} is not defined in the archive' for name in DEFINED if name not in defined]
     found += [f'{name} is imported and defined neither in the archive nor in {storage.name}'
               for name in sorted(wanted - defined - elsewhere) if name.startswith(BOARD)]
@@ -307,7 +315,7 @@ def hook_failures(nm, objects, storage, drop=()):
               'link refuses' for name in sorted(weak - defined - elsewhere)]
     resolved = sorted(name for name in (wanted | weak) - defined if name in elsewhere and
                       (name.startswith(BOARD) or name in weak))
-    return found, resolved
+    return found, resolved, signed
 
 
 def main():
@@ -374,7 +382,7 @@ def main():
     objects = [late, out / 'original-bindings.o', out / 'original-addresses.o', display]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
-    failures, resolved = hook_failures(nm, objects, storage)
+    failures, resolved, signed = hook_failures(nm, objects, storage)
     red = hook_failures(nm, objects[:-1], storage)[0]
     off = hook_failures(nm, objects, storage, OFF_STATE)[0]
     weak_red = [name for name in OFF_STATE if any(line.startswith(f'{name} is a weak import') for line in off)]
@@ -384,7 +392,9 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without its four off-state definitions passes']))
     passed('imports: every native_ and sheng_ import and every weak import of the archive is defined in it or, for ' +
-           (', '.join(resolved) or 'none') + f', in {storage.name}; the probes, the guard and the mapping hook are '
+           (', '.join(resolved) or 'none') + f', in {storage.name}, with ' +
+           (', '.join(sorted(signed)) or 'no signed pointer entry') + ' read as the imports they sign, each an '
+           'import of its object; the probes, the guard and the mapping hook are '
            'defined; the archive without Display.o refused, and without the four off-state definitions refused (' +
            ', '.join(weak_red) + ' as weak imports)')
     archive = out / 'libNativeLegacyDisplay.late.a'
