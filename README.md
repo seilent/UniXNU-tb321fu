@@ -30,8 +30,10 @@ and every watchdog bite lands in fastboot. On the tablet:
   stage 7c-first image cc9d977d). No display service runs there. Stages 7f-first and 7f add the display (Kernel): it
   registers and starts, and WindowServer runs to the 480 s deadline without opening it (2026-12-10, port d41e9ff, stage
   7f-first image 81277da5). After that port the display also starts the software AES provider and the Ethernet
-  controller that WindowServer waits on (Kernel). Stages 7g-first and 7g differ from 7f-first and 7f only in the log
-  stream job (USB console), and no image of them has booted yet.
+  controller that WindowServer waits on (Kernel), and WindowServer opens the display and then aborts (2026-12-10, stage
+  7g-first image 46730694). Stages 7g-first and 7g differ from 7f-first and 7f only in the log stream job (USB console).
+  The crash trace (Kernel) shows WindowServer aborting on SkyLight's `No suitable Metal devices present after 30
+  seconds.` (2026-12-11, stage 7f-first image 28d702f6 with `crash-trace=1`).
 
 ## Build
 
