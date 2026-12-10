@@ -268,15 +268,16 @@ and macOS-DroidVM add it under that name.
 The display is UniXNU's GopFramebuffer driver, `NativeLegacyDisplay`, a subclass of macOS's own
 `IOMobileFramebufferLegacy`. It scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000: the CPU
 copies each frame WindowServer presents into it. `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` links the driver and calls its two
-board hooks, which `package/Display.cpp` holds. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1`
-the kernel loads IOMobileGraphicsFamily and registers the class. After `bsd_autoconf` it loads IOSurface, waits up to
-5 s for the IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named
-`gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm.
-`offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line
-with its result, and from the start a line every 10 s counts the swaps by format and path.
-`scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
-`scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
-the original class code is reached at its fixed collection address.
+board hooks, which `package/Display.cpp` holds. This board builds no GPU driver, so `Display.cpp` also answers the
+driver's GPU fence and GPU trace calls the way UniXNU's Adreno740 does before its GPU is published: no fence, and the
+trace off. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily
+and registers the class. After `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
+display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service
+carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a
+display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result, and from the start a line
+every 10 s counts the swaps by format and path. `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS
+27.3's class with `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication
+diversity, and the original class code is reached at its fixed collection address.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no

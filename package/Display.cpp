@@ -377,6 +377,28 @@ uint64_t native_legacy_surface_allocation(OSObject *surface)
     return memory ? memory->getLength() : 0;
 }
 
+bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *detail)
+{
+    if (detail) {
+        detail[0] = detail[1] = detail[2] = 0;
+    }
+    return false;
+}
+
+bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
+{
+    return native_adreno_fences_detail(submitted, retired, nullptr);
+}
+
+int native_gpu_trace_enabled(void)
+{
+    return 0;
+}
+
+void native_gpu_trace_record(uint32_t event, uint32_t pid, const uint64_t *values, uint32_t count)
+{
+}
+
 void native_legacy_display_probe(void)
 {
     if (native_legacy_stage) {

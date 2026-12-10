@@ -17,6 +17,7 @@ INIT = '__GLOBAL__sub_I_NativeLegacyDisplay.cpp'
 DATA = {'__ZN25IOMobileFramebufferLegacy10gMetaClassE', '__ZTV25IOMobileFramebufferLegacy'}
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
           'NativeHalfCodes.h')
+BOARD = ('_native_', '_sheng_')
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
            '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', INIT)
 
@@ -268,21 +269,27 @@ def binding_sources(bindings):
     return text, addresses
 
 
-def hook_failures(nm, objects):
+def symbols(nm, paths):
     defined, wanted = set(), set()
-    for path in objects:
+    for path in paths:
         for line in run([nm, '-P', path]).splitlines():
             parts = line.split()
             if len(parts) < 2:
                 continue
-            if parts[1] == 'U':
+            if parts[1] in ('U', 'w', 'v'):
                 wanted.add(parts[0])
-            elif parts[1] in ('T', 't', 'D', 'd', 'S', 's', 'B', 'b', 'C', 'A'):
+            elif parts[1] in ('T', 't', 'D', 'd', 'S', 's', 'B', 'b', 'C', 'A', 'W', 'V'):
                 defined.add(parts[0])
+    return defined, wanted
+
+
+def hook_failures(nm, objects, storage):
+    defined, wanted = symbols(nm, objects)
+    elsewhere = symbols(nm, [storage])[0]
     found = [f'{name} is not defined in the archive' for name in DEFINED if name not in defined]
-    found += [f'{name} is imported and not defined in the archive' for name in sorted(wanted - defined)
-              if name.startswith('_native_legacy_')]
-    return found
+    found += [f'{name} is imported and defined neither in the archive nor in {storage.name}'
+              for name in sorted(wanted - defined - elsewhere) if name.startswith(BOARD)]
+    return found, sorted(name for name in wanted - defined if name in elsewhere and name.startswith(BOARD))
 
 
 def main():
@@ -347,12 +354,15 @@ def main():
         raise SystemExit(result.stdout[-6000:])
     target.check_object(display.read_bytes(), source.name)
     objects = [late, out / 'original-bindings.o', out / 'original-addresses.o', display]
-    failures = hook_failures(nm, objects)
-    red = hook_failures(nm, objects[:-1])
-    if failures or not any(line.endswith('is imported and not defined in the archive') for line in red):
-        raise SystemExit(f'the display hooks: {failures or "an archive without Display.o passes"}')
-    passed('hooks: every native_legacy import of NativeLegacyDisplay.o is defined in the archive, and the probes, '
-           'the guard and the mapping hook are; the archive without Display.o refused')
+    storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
+    require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
+    failures, resolved = hook_failures(nm, objects, storage)
+    red = hook_failures(nm, objects[:-1], storage)[0]
+    if failures or not any(f'nor in {storage.name}' in line for line in red):
+        raise SystemExit('the display imports:\n' + '\n'.join(failures or ['an archive without Display.o passes']))
+    passed('imports: every native_ and sheng_ import of the archive is defined in it or, for ' +
+           (', '.join(resolved) or 'none') + f', in {storage.name}; the probes, the guard and the mapping hook are '
+           'defined; the archive without Display.o refused')
     archive = out / 'libNativeLegacyDisplay.late.a'
     archive.unlink(missing_ok=True)
     run(['xcrun', 'ar', 'rcs', archive, *objects])
