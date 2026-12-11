@@ -3,4 +3,5 @@ xbl_config_a | xbl_config_a partition | scripts/gen-board-dts.py, scripts/check-
 dtb/006.dtb | stock dtb partition, the seventh device tree, the one the ABL picks | scripts/build-tb321fu-bootimg.py
 live.dts | /sys/firmware/fdt of the running tablet, decompiled | scripts/gen-board-dts.py
 sm8650-lenovo-tb321fu.dtb | the MicroOS board device tree, built against Linux at the upstream.toml commit | scripts/gen-board-dts.py
-firmware/gmu_gen70900.bin | /vendor/firmware/gmu_gen70900.bin of vendor_a in super, hashed in place on the tablet | UniXNU's scripts/addon-add-dir.py in the boot image job, for the GPU addon of stages 7i-first and 7i
+firmware/gmu_gen70900.bin | /vendor/firmware/gmu_gen70900.bin of vendor_a in super, hashed in place on the tablet | UniXNU's scripts/addon-add-dir.py in the boot image job, for the GPU addon of stages 7i-first to 7j
+firmware/gen70900_sqe.fw | /vendor/firmware/gen70900_sqe.fw of vendor_a in super, hashed in place on the tablet | UniXNU's scripts/addon-add-dir.py in the boot image job, for the GPU addon of stages 7j-first and 7j
