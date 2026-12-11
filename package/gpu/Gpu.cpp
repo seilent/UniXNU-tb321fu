@@ -67,7 +67,64 @@ static const uint32_t kFirmwareMode = 0644, kFirmwareBytes = 78588;
 __attribute__((used)) static const char kFirmwareName[] = "firmware/gmu_gen70900.bin";
 __attribute__((used)) static const char kFirmwareSha256[] =
     "9685f62c42543befcaee68d25355e16bf55cdb0d573bddcc9f6633f59eec3f72";
-static const unsigned kMaxLevel = 6, kArcLevels = 32;
+static const unsigned kMaxLevel = 8, kArcLevels = 32;
+
+static const uint32_t kHostSet = 0x14650, kSptprac = 0x14340, kGxOff = 3, kGxCfgGdscr = 0x9060, kGdscDone = 1u << 16;
+static const uint32_t kOobSet = 1u << 30, kOobAck = 1u << 31, kFenceCtrl = 0x24c40, kFenceStatus = 0x24c4c;
+static const uint32_t kCxBusyStatus = 0x24c30, kCxBusyMask = 0x24c38, kUnmaskedStatus = 0x24c54, kSwFuse = 0x1000;
+static const uint32_t kCgcMode = 0x24c24, kCgcDelay = 0x24c28, kCgcHyst = 0x24c2c;
+static const uint32_t kPowerEnable = 0x14100, kPowerSelect0 = 0x14104, kPowerSelect1 = 0x14108;
+static const uint32_t kHfiQueueDwords = 1024, kHfiAckDwords = 19, kHfiErrorId = 100, kHfiPerfTable = 4;
+static const uint32_t kHfiBwTable = 3, kHfiCoreFwStart = 14, kHfiStart = 10, kHfiPerfVote = 30;
+static const uint32_t kGpuLevels = 12, kGmuLevels = 3, kBwLevels = 7, kBcms = 4, kDdrBcms = 3, kAcv = 2, kBcmSlave = 5;
+static const uint32_t kPerfDwords = 59, kBwDwords = 160, kPerfmode = 1u << 2, kPerfmodeBw = 10687500;
+static const uint32_t kVoteLevel = 1, kVoteBw = 0x097f0101;
+static const uint32_t kGpuOpp[kGpuLevels][2] = {{0, 0},         {231000, 52},  {310000, 56},  {366000, 60},
+                                                {422000, 64},   {500000, 80},  {578000, 128}, {629000, 144},
+                                                {680000, 192},  {720000, 224}, {770000, 256}, {834000, 320}};
+static const uint32_t kGmuOpp[kGmuLevels][2] = {{0, 0}, {260000, 64}, {625000, 128}};
+static const uint32_t kBandwidths[kBwLevels] = {0, 2136718, 6074218, 8171875, 10687500, 12449218, 14398437};
+static const uint32_t kBusWidths[kDdrBcms] = {16, 4, 1};
+static const uint64_t kGpu = 0x03d00000, kGpuBytes = 0x40000, kTrapBase = 0x1fffffffff000ull;
+static const uint32_t kRRbbmGbifHalt = 0x16, kRTsbCntl = 0xf803, kRTsbBase = 0xf800, kRTsbSize = 0xf802;
+static const uint32_t kRClockGlobal = 0xad, kRCgcLoad = 0x11e, kRCgcTrig = 0x11f, kRCgcStatus = 0x122, kRQos = 0x11;
+static const uint32_t kRUcheGbif = 0xe3a, kRBusyMasked = 0x50b, kRTrapBase = 0xe09, kRWriteThru = 0xe07;
+static const uint32_t kRGmemMin = 0xe0b, kRGmemMax = 0xe0d, kRCacheWays = 0xe17, kRCpAhb = 0x98d, kRPerfCntl = 0x500;
+static const uint32_t kRCpSel = 0x8d0, kRRbNc = 0x8e08, kRTpl1Nc = 0xb604, kRSpNc = 0xae02, kRAperture = 0xa00;
+static const uint32_t kRGrasNc = 0x8602, kRUcheMode = 0xe01, kRRbbmNc = 0x534, kRHangCntl = 0x1f, kRClientPf = 0xe19;
+static const uint32_t kRProtectCntl = 0x84f, kRProtect = 0x850, kRCmdqConfig = 0xe3c, kRApriv = 0x844;
+static const uint32_t kRBvApriv = 0xad0, kRLpacApriv = 0xb31, kRRbCmpEco = 0x8e28, kRTpl1Eco = 0xb602, kRIntMask = 0x38;
+static const uint32_t kRIntStatus = 0x201, kRStatus = 0x210, kRStatus3 = 0x213, kRSqeBase = 0x830, kRRbBase = 0x800;
+static const uint32_t kRRbCntl = 0x802, kRRbRptrAddr = 0x804, kRBvRptrAddr = 0xa98, kRSqeCntl = 0x808;
+static const uint32_t kRRbRptr = 0x806, kRRbWptr = 0x807, kRHwFault = 0x821, kRCpInterrupt = 0x823;
+static const uint32_t kRProtectStatus = 0x824;
+static const uint32_t kProtect[] = {0x13fc0000, 0x160050b, 0x8000050e, 0x80000510, 0x80000534, 0x27405fb, 0x87a40699,
+                                    0x802008a0, 0x809008ab, 0x800408de, 0x52c08e7, 0x81340900, 0x82c8098d,
+                                    0x86f80a41, 0x80040df0, 0x80000e01, 0x80200e07, 0x830c3c00, 0x7ffc3cc4,
+                                    0x873c8630, 0x80008e00, 0x80008e08, 0x807c8e50, 0x8a008e80, 0x876c9624,
+                                    0x80009e40, 0x80349e64, 0x861c9e78, 0x873ca630, 0x8000ae02, 0x803cae50,
+                                    0x800cae66, 0x800cae6f, 0x800cb604, 0xbffcec00, 0x7ffcfc00, 0x814d8400, 0x118454,
+                                    0xfffd8459, 0xfffda459, 0xfffdc459, 0x910df400, 0x1edf844, 0x8001f860,
+                                    0x80a9f878, 0, 0, 0x8001f8c0};
+static const uint32_t kPwrupRegs[] = {0xe09, 0xe0a, 0xe07, 0xe08, 0xe0b, 0xe0c, 0xe0d, 0xe0e, 0xe17, 0xe01, 0x8e08,
+                                      0x8e28, 0x8e50, 0xe3a, 0xe19, 0xb602};
+static const uint32_t kIfpcRegs[] = {0xb608, 0xb609, 0xb60a, 0xb60b, 0xb60c, 0x500, 0xb604, 0xae02, 0x843, 0x84f,
+                                     0x850, 0x851, 0x852, 0x853, 0x854, 0x855, 0x856, 0x857, 0x858, 0x859, 0x85a,
+                                     0x85b, 0x85c, 0x85d, 0x85e, 0x85f, 0x860, 0x861, 0x862, 0x863, 0x864, 0x865,
+                                     0x866, 0x867, 0x868, 0x869, 0x86a, 0x86b, 0x86c, 0x86d, 0x86e, 0x86f, 0x870,
+                                     0x871, 0x872, 0x873, 0x874, 0x875, 0x876, 0x877, 0x878, 0x879, 0x87a, 0x87b,
+                                     0x87c, 0x87d, 0x87e, 0x87f};
+static const uint32_t kCpInitDwords = 10;
+static const uint32_t kCpInit[kCpInitDwords] = {0x70970001, 0x08000000, 0x70c80007, 0x14b,      0x3,
+                                                0x20000000, 0x2,        0x00000000, 0x00000000, 0x80000000};
+static const uint32_t kCpTableBytes = 0x4000, kCpInputBits = 39, kCpAsid = 2, kCb0Irq = 1u << 5, kGpuIrq = 1u << 12;
+static const uint64_t kScmGpuInitRegs = 0x42002801, kScmIsAvailable = 0x42000601, kScmApertureCall = 0x02000c1b;
+static const uint64_t kScmSmc64 = 0x40000000, kScmInterrupted = 1, kGpuInitRegs = 0x9;
+static const int64_t kScmBusy = -12;
+static const uint32_t kSqeMode = 0644, kSqeBytes = 85364;
+__attribute__((used)) static const char kSqeName[] = "firmware/gen70900_sqe.fw";
+__attribute__((used)) static const char kSqeSha256[] =
+    "f756bafe5f69a87161c7c53385386374a791861a574c244e845baba677993842";
 
 struct Window {
     IOMemoryDescriptor *descriptor;
@@ -101,14 +158,27 @@ struct Buffer {
 
 struct Extent {
     uint32_t iova, bytes;
-    bool cached, privileged;
+    bool cached;
+    unsigned permissions;
 };
 
 enum { kIcache, kDummy, kLog, kHfi, kDebug, kBuffers };
 
-static const Extent kExtents[kBuffers] = {{0x00004000, 0x00ffc000, true, true}, {0x60000000, 0x4000, false, true},
-                                          {0x60004000, 0x4000, false, false}, {0x60008000, 0x4000, false, false},
-                                          {0x60400000, 0x7000, false, true}};
+static const unsigned kReadWriteExecute = ArmSmmu4KRead | ArmSmmu4KWrite | ArmSmmu4KExecute;
+static const Extent kExtents[kBuffers] = {{0x00004000, 0x00ffc000, true, kReadWriteExecute | ArmSmmu4KPrivileged},
+                                          {0x60000000, 0x4000, false, kReadWriteExecute | ArmSmmu4KPrivileged},
+                                          {0x60004000, 0x4000, false, kReadWriteExecute},
+                                          {0x60008000, 0x4000, false, kReadWriteExecute},
+                                          {0x60400000, 0x7000, false, kReadWriteExecute | ArmSmmu4KPrivileged}};
+
+enum { kSqe, kRing, kShadow, kPwrup, kScratch, kCpBuffers };
+
+static const Extent kCpExtents[kCpBuffers] = {
+    {0x00100000, 0x15000, false, ArmSmmu4KRead | ArmSmmu4KExecute},
+    {0x00200000, 0x8000, false, ArmSmmu4KRead | ArmSmmu4KExecute | ArmSmmu4KPrivileged},
+    {0x00300000, 0x1000, false, kReadWriteExecute | ArmSmmu4KPrivileged},
+    {0x00301000, 0x2000, false, kReadWriteExecute | ArmSmmu4KPrivileged},
+    {0x00303000, 0x1000, false, kReadWriteExecute}};
 
 struct Target {
     uint32_t base, bytes, tcm;
@@ -119,8 +189,15 @@ static const Target kTargets[] = {{0x00000000, 0x4000, kItcm, -1}, {0x10004000, 
                                   {0x00004000, 0x00ffc000, 0, kIcache}, {0x60000000, 0x4000, 0, kDummy}};
 
 struct Gmu {
-    Window core, rscc, misc, smmu, pdc, gbif;
-    Buffer buffers[kBuffers], tables;
+    Window core, rscc, misc, smmu, pdc, gbif, gpu;
+    Buffer buffers[kBuffers], tables, cp[kCpBuffers], cpTables;
+    ArmSmmu4KConfig cpConfig;
+    ArmSmmu4KResult cpResult;
+    ArmSmmu4KContextConfig cpContext;
+    ArmSmmu4KStreamState cpRoute;
+    ArmSmmu4KStream cpStreams[2];
+    uint32_t cb0, seq, acks, hfiError;
+    bool oobHeld, cpStarted, scmDead;
     ArmSmmu4KMmio mmio;
     ArmSmmu4KIo io;
     ArmSmmu4KConfig tableConfig;
@@ -147,6 +224,28 @@ struct Rcg {
 struct KitWords {
     const char *busy, *overlap, *mismatch, *fault;
 };
+
+struct Pin {
+    const char *name;
+    size_t nameBytes;
+    uint32_t mode, bytes;
+    const char *sha256, *absent, *notPinned;
+};
+
+struct Entry {
+    uint32_t address;
+    size_t length, aux;
+};
+
+struct Votes {
+    unsigned gfx, sec, cx;
+    uint32_t gx[kGpuLevels], cxVotes[kGmuLevels], bcm[kBcms], ddr[kBwLevels][kDdrBcms];
+};
+
+static const Pin kGmuPin = {kFirmwareName, sizeof(kFirmwareName), kFirmwareMode, kFirmwareBytes, kFirmwareSha256,
+                            "refused (firmware absent)", "refused (firmware not pinned)"};
+static const Pin kSqePin = {kSqeName, sizeof(kSqeName), kSqeMode, kSqeBytes, kSqeSha256, "refused (sqe absent)",
+                            "refused (sqe not pinned)"};
 
 static Ladder ladder;
 static Gmu gmu;
@@ -801,12 +900,12 @@ static bool bufferOn(Buffer &buffer, uint32_t bytes, bool cached)
     return true;
 }
 
-static bool tablesOn(Buffer &tables)
+static bool tablesOn(Buffer &tables, uint32_t bytes)
 {
     const IOOptionBits options = static_cast<IOOptionBits>(kIODirectionInOut) |
                                  static_cast<IOOptionBits>(kIOMemoryMapperNone) |
                                  static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous);
-    tables.memory = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, options, kTableBytes,
+    tables.memory = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, options, bytes,
                                                                      (kOutputLimit - 1) & ~(uint64_t)(kCpuPage - 1));
     if (tables.memory && tables.memory->prepare() != kIOReturnSuccess) {
         OSSafeReleaseNULL(tables.memory);
@@ -817,11 +916,11 @@ static bool tablesOn(Buffer &tables)
     IOByteCount contiguous = 0;
     tables.cpu = static_cast<uint8_t *>(tables.memory->getBytesNoCopy());
     tables.physical = tables.memory->getPhysicalSegment(0, &contiguous, kIOMemoryMapperNone);
-    if (!tables.cpu || !tables.physical || (tables.physical & (kGpuPage - 1)) || contiguous < kTableBytes ||
-        tables.physical > kOutputLimit - kTableBytes) {
+    if (!tables.cpu || !tables.physical || (tables.physical & (kGpuPage - 1)) || contiguous < bytes ||
+        tables.physical > kOutputLimit - bytes) {
         return false;
     }
-    memset(tables.cpu, 0, kTableBytes);
+    memset(tables.cpu, 0, bytes);
     return true;
 }
 
@@ -855,50 +954,47 @@ static void firmwareOff()
     }
 }
 
-static const char *memoryOn()
+static const char *memoryOn(Buffer *buffers, const Extent *extents, unsigned extentCount, Buffer &tables,
+                            uint32_t tableBytes, unsigned inputBits, ArmSmmu4KConfig &config, ArmSmmu4KResult &result)
 {
     size_t capacity = 0, count = 0, leaves = 0;
-    for (const auto &extent : kExtents) {
-        capacity += extent.bytes / kGpuPage;
+    for (unsigned index = 0; index < extentCount; index++) {
+        capacity += extents[index].bytes / kGpuPage;
     }
-    for (unsigned index = 0; index < kBuffers; index++) {
-        if (!bufferOn(gmu.buffers[index], kExtents[index].bytes, kExtents[index].cached)) {
+    for (unsigned index = 0; index < extentCount; index++) {
+        if (!bufferOn(buffers[index], extents[index].bytes, extents[index].cached)) {
             return "refused (no memory)";
         }
     }
     auto *ranges = static_cast<ArmSmmu4KRange *>(IOMallocData(capacity * sizeof(ArmSmmu4KRange)));
-    if (!ranges || !tablesOn(gmu.tables)) {
+    if (!ranges || !tablesOn(tables, tableBytes)) {
         if (ranges) {
             IOFreeData(ranges, capacity * sizeof(ArmSmmu4KRange));
         }
         return "refused (no memory)";
     }
-    for (unsigned index = 0; index < kBuffers; index++) {
-        const Extent &extent = kExtents[index];
-        const unsigned permissions = ArmSmmu4KRead | ArmSmmu4KWrite | ArmSmmu4KExecute |
-                                     (extent.privileged ? ArmSmmu4KPrivileged : 0);
+    for (unsigned index = 0; index < extentCount; index++) {
+        const Extent &extent = extents[index];
         const size_t first = count;
         for (uint32_t offset = 0; offset < extent.bytes; offset += kGpuPage) {
             IOByteCount segment = 0;
-            const uint64_t page =
-                gmu.buffers[index].memory->getPhysicalSegment(offset, &segment, kIOMemoryMapperNone);
+            const uint64_t page = buffers[index].memory->getPhysicalSegment(offset, &segment, kIOMemoryMapperNone);
             if (count > first && ranges[count - 1].physical + ranges[count - 1].bytes == page) {
                 ranges[count - 1].bytes += kGpuPage;
             } else {
-                ranges[count++] = {extent.iova + offset, page, kGpuPage, permissions, 0, 2};
+                ranges[count++] = {extent.iova + offset, page, kGpuPage, extent.permissions, 0, 2};
             }
             leaves++;
         }
     }
-    gmu.tableConfig = {32, 36, gmu.tables.physical, leaves};
-    const ArmSmmu4KStatus built = ArmSmmu4KBuild(&gmu.tableConfig, ranges, count,
-                                                 reinterpret_cast<uint64_t *>(gmu.tables.cpu), kTableBytes / kGpuPage,
-                                                 &gmu.tableResult);
+    config = {inputBits, 36, tables.physical, leaves};
+    const ArmSmmu4KStatus built = ArmSmmu4KBuild(&config, ranges, count, reinterpret_cast<uint64_t *>(tables.cpu),
+                                                 tableBytes / kGpuPage, &result);
     IOFreeData(ranges, capacity * sizeof(ArmSmmu4KRange));
     if (built != ArmSmmu4KSuccess) {
         return "refused (tables)";
     }
-    flush_dcache64(reinterpret_cast<addr64_t>(gmu.tables.cpu), kTableBytes, false);
+    flush_dcache64(reinterpret_cast<addr64_t>(tables.cpu), tableBytes, false);
     barrier();
     return nullptr;
 }
@@ -911,7 +1007,7 @@ static const char *levelFive(Ladder &, char *fields, size_t size)
                                      "refused (gmu smmu fault)"};
     static const KitWords attach = {"refused (smmu busy)", "refused (sid 5 routed)", "refused (route readback)",
                                     "refused (gmu smmu fault)"};
-    char text[96];
+    char text[128];
     uint32_t id0 = 0, id1 = 0, id2 = 0, smr = 0, s2cr = 0, sgfsr = 0, sctlr = 0, tcr = 0, actlr = 0, fsr = 0;
     uint64_t ttbr0 = 0, far = 0;
     unsigned slot = 0, slots = 0, kitStatus = 0, kitPhase = 0;
@@ -1001,7 +1097,8 @@ static const char *levelFive(Ladder &, char *fields, size_t size)
         snprintf(text, sizeof(text), "buffers %u bytes %08x, tables %u", (unsigned)kBuffers, total,
                  kTableBytes / kGpuPage);
         stepLine(5, 3, "gmu memory", text);
-        verdict = memoryOn();
+        verdict = memoryOn(gmu.buffers, kExtents, kBuffers, gmu.tables, kTableBytes, 32, gmu.tableConfig,
+                           gmu.tableResult);
     }
     ArmSmmu4KContextImage image = {};
     if (!verdict) {
@@ -1011,8 +1108,9 @@ static const char *levelFive(Ladder &, char *fields, size_t size)
         }
     }
     if (!verdict) {
-        snprintf(text, sizeof(text), "ttbr0 %016llx tcr %08x mair %08x, actlr %08x", (unsigned long long)image.ttbr0,
-                 image.tcr, image.mair0, mmioRead(gmu.smmu, gmu.cb1 + kCbActlr));
+        snprintf(text, sizeof(text), "ttbr0 %016llx tcr %08x mair %08x, actlr %08x, fsr %08x far %016llx",
+                 (unsigned long long)image.ttbr0, image.tcr, image.mair0, mmioRead(gmu.smmu, gmu.cb1 + kCbActlr),
+                 mmioRead(gmu.smmu, gmu.cb1 + kCbFsr), (unsigned long long)mmioRead64(gmu.smmu, gmu.cb1 + kCbFar));
         stepLine(5, 4, "cb1 program", text);
         programmed = true;
         mmioWrite(gmu.smmu, gmu.cb1 + kCbActlr, kActlr);
@@ -1096,50 +1194,58 @@ static bool inflateEntry(const uint8_t *packed, uint64_t packedBytes, uint8_t *d
     return result == Z_STREAM_END && stream.total_out == bytes && !stream.avail_in;
 }
 
-static const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries)
+static const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin,
+                                uint8_t *&out)
 {
     uint64_t at = 24;
     for (uint32_t index = 0; index < entries; index++) {
         if (at > bytes || bytes - at < 24) {
-            return "refused (firmware absent)";
+            return pin.absent;
         }
         const uint32_t length = le32(addon + at), mode = le32(addon + at + 4);
         const uint64_t size = le64(addon + at + 8), packed = le64(addon + at + 16), name = at + 24;
         const uint64_t data = name + ((length + 7ull) & ~7ull);
         if (length < 2 || data > bytes || packed > bytes - data) {
-            return "refused (firmware absent)";
+            return pin.absent;
         }
         at = data + ((packed + 7) & ~7ull);
-        if (length != sizeof(kFirmwareName) || memcmp(addon + name, kFirmwareName, sizeof(kFirmwareName)) != 0) {
+        if (length != pin.nameBytes || memcmp(addon + name, pin.name, pin.nameBytes) != 0) {
             continue;
         }
-        if (mode != kFirmwareMode || size != kFirmwareBytes) {
-            return "refused (firmware not pinned)";
+        if (mode != pin.mode || size != pin.bytes) {
+            return pin.notPinned;
         }
-        gmu.firmware = static_cast<uint8_t *>(IOMallocData(kFirmwareBytes));
-        if (!gmu.firmware) {
+        out = static_cast<uint8_t *>(IOMallocData(pin.bytes));
+        if (!out) {
             return "refused (no memory)";
         }
-        if (!inflateEntry(addon + data, packed, gmu.firmware, kFirmwareBytes)) {
-            firmwareOff();
-            return "refused (firmware not pinned)";
-        }
         uint8_t digest[SHA256_DIGEST_LENGTH];
-        SHA256_CTX hash;
-        SHA256_Init(&hash);
-        SHA256_Update(&hash, gmu.firmware, kFirmwareBytes);
-        SHA256_Final(digest, &hash);
-        char hex[2 * SHA256_DIGEST_LENGTH + 1];
-        for (unsigned byte = 0; byte < SHA256_DIGEST_LENGTH; byte++) {
-            snprintf(hex + 2 * byte, 3, "%02x", digest[byte]);
+        char hex[2 * SHA256_DIGEST_LENGTH + 1] = {};
+        if (inflateEntry(addon + data, packed, out, pin.bytes)) {
+            SHA256_CTX hash;
+            SHA256_Init(&hash);
+            SHA256_Update(&hash, out, pin.bytes);
+            SHA256_Final(digest, &hash);
+            for (unsigned byte = 0; byte < SHA256_DIGEST_LENGTH; byte++) {
+                snprintf(hex + 2 * byte, 3, "%02x", digest[byte]);
+            }
         }
-        if (strcmp(hex, kFirmwareSha256) != 0) {
-            firmwareOff();
-            return "refused (firmware not pinned)";
+        if (strcmp(hex, pin.sha256) != 0) {
+            IOFreeData(out, pin.bytes);
+            out = nullptr;
+            return pin.notPinned;
         }
         return nullptr;
     }
-    return "refused (firmware absent)";
+    return pin.absent;
+}
+
+static bool addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries)
+{
+    const bool found = native_ram_block_gpu_addon(&addon, &bytes) && addon && bytes >= 24 &&
+                       memcmp(addon, "NGPUADD2", 8) == 0 && le64(addon + 16) == bytes;
+    entries = found ? le32(addon + 8) : 0;
+    return found;
 }
 
 static bool firmwareBlocks(bool load)
@@ -1212,9 +1318,10 @@ static void rscOn()
 static void hfiTable()
 {
     const uint32_t iova = kExtents[kHfi].iova;
-    const uint32_t words[] = {0, 6 * 4 + 2 * 12 * 4, 6, 12, 2, 2,
+    const uint32_t words[] = {0, 6 * 4 + 3 * 12 * 4, 6, 12, 3, 3,
                               1, iova + 0x1000, 10u << 8, 0x1000 >> 2, 0, 0, 1, 1, 1, 0, 0, 0,
-                              1, iova + 0x2000, (10u << 8) | 1, 0x1000 >> 2, 0, 0, 1, 1, 1, 0, 0, 0};
+                              1, iova + 0x2000, (10u << 8) | 1, 0x1000 >> 2, 0, 0, 1, 1, 1, 0, 0, 0,
+                              1, iova + 0x3000, (10u << 8) | 2, 0x1000 >> 2, 0, 0, 1, 1, 1, 0, 0, 0};
     memcpy(gmu.buffers[kHfi].cpu, words, sizeof(words));
     barrier();
 }
@@ -1257,12 +1364,11 @@ static const char *levelSix(Ladder &, char *fields, size_t size)
     bool released = false, noInit = false, noStart = false;
     const uint8_t *addon = nullptr;
     uint64_t addonBytes = 0;
-    const bool found = native_ram_block_gpu_addon(&addon, &addonBytes) && addon && addonBytes >= 24 &&
-                       memcmp(addon, "NGPUADD2", 8) == 0 && le64(addon + 16) == addonBytes;
-    const uint32_t entries = found ? le32(addon + 8) : 0;
+    uint32_t entries = 0;
+    const bool found = addonFind(addon, addonBytes, entries);
     snprintf(text, sizeof(text), "addon %u bytes, entries %u", (unsigned)addonBytes, entries);
     stepLine(6, 1, "firmware", text);
-    const char *verdict = found ? firmwareRead(addon, addonBytes, entries) : "refused (firmware absent)";
+    const char *verdict = found ? firmwareRead(addon, addonBytes, entries, kGmuPin, gmu.firmware) : kGmuPin.absent;
     if (!verdict && !firmwareBlocks(false)) {
         firmwareOff();
         verdict = "refused (firmware block)";
@@ -1329,7 +1435,7 @@ static const char *levelSix(Ladder &, char *fields, size_t size)
         mmioWrite(gmu.core, kSysReset, 0);
         barrier();
         released = true;
-        for (unsigned waited = 0; ((init = mmioRead(gmu.core, kInitResult)) & mask) != value && waited < 10000;
+        for (unsigned waited = 0; ((init = mmioRead(gmu.core, kInitResult)) & mask) != value && waited < 100000;
              waited += 100) {
             IODelay(100);
             elapsed += 100;
@@ -1372,10 +1478,802 @@ static const char *levelSix(Ladder &, char *fields, size_t size)
     return verdict ? verdict : "ok";
 }
 
+static uint32_t hfiQueue(unsigned queue, unsigned word)
+{
+    return reinterpret_cast<volatile uint32_t *>(gmu.buffers[kHfi].cpu)[6 + 12 * queue + word];
+}
+
+static void hfiQueueSet(unsigned queue, unsigned word, uint32_t value)
+{
+    reinterpret_cast<volatile uint32_t *>(gmu.buffers[kHfi].cpu)[6 + 12 * queue + word] = value;
+}
+
+static volatile uint32_t *hfiData(unsigned queue)
+{
+    return reinterpret_cast<volatile uint32_t *>(gmu.buffers[kHfi].cpu + 0x1000 * (queue + 1));
+}
+
+static bool faulted(uint32_t *set)
+{
+    faultReads(set);
+    return (set[2] & kFsrFault) || set[4] || (set[0] & kAoFaults) || (set[1] & kCm3Fault);
+}
+
+static const char *hfiSend(uint32_t id, uint32_t *message, uint32_t dwords, uint32_t *set)
+{
+    const uint32_t seq = gmu.seq % 0xfff + 1;
+    message[0] = seq << 20 | dwords << 8 | id;
+    const uint32_t read = hfiQueue(0, 10), write = hfiQueue(0, 11);
+    const uint32_t padded = (dwords + 3) & ~3u;
+    if (((read - write - 1) & (kHfiQueueDwords - 1)) < padded) {
+        return "refused (hfi queue full)";
+    }
+    volatile uint32_t *data = hfiData(0);
+    for (uint32_t word = 0; word < padded; word++) {
+        data[(write + word) & (kHfiQueueDwords - 1)] = word < dwords ? message[word] : 0xfafafafa;
+    }
+    barrier();
+    hfiQueueSet(0, 11, (write + padded) & (kHfiQueueDwords - 1));
+    barrier();
+    gmu.seq = seq;
+    mmioWrite(gmu.core, kHostSet, 1);
+    for (unsigned polls = 0; polls < 10000; polls++) {
+        if (faulted(set)) {
+            return "refused (hfi no ack)";
+        }
+        if (!(mmioRead(gmu.core, kHostInfo) & 1)) {
+            IODelay(100);
+            continue;
+        }
+        mmioWrite(gmu.core, kHostClear, 1);
+        barrier();
+        const uint32_t head = hfiQueue(1, 10) & (kHfiQueueDwords - 1);
+        if (head == (hfiQueue(1, 11) & (kHfiQueueDwords - 1))) {
+            IODelay(100);
+            continue;
+        }
+        volatile uint32_t *reply = hfiData(1);
+        uint32_t ack[kHfiAckDwords] = {};
+        ack[0] = reply[head];
+        const uint32_t size = (ack[0] >> 8) & 0xff;
+        if (!size || size > kHfiAckDwords) {
+            gmu.hfiError = ack[0];
+            return "refused (hfi error)";
+        }
+        for (uint32_t word = 1; word < size; word++) {
+            ack[word] = reply[(head + word) & (kHfiQueueDwords - 1)];
+        }
+        barrier();
+        hfiQueueSet(1, 10, ((head + size + 3) & ~3u) & (kHfiQueueDwords - 1));
+        if ((ack[0] & 0xff) == kHfiErrorId) {
+            gmu.hfiError = ack[1];
+            return "refused (hfi error)";
+        }
+        if ((ack[1] >> 20) != seq) {
+            gmu.hfiError = ack[1];
+            return "refused (hfi seqnum)";
+        }
+        gmu.hfiError = ack[2];
+        if (ack[2]) {
+            return "refused (hfi error)";
+        }
+        gmu.acks |= 1u << (seq - 1);
+        return nullptr;
+    }
+    return "refused (hfi no ack)";
+}
+
+static int findEntry(const uint8_t *db, size_t bytes, const char *name, uint16_t slave, Entry &entry)
+{
+    static const uint8_t magic[] = {0xdb, 0x30, 0x03, 0x0c};
+    const size_t data = 144;
+    if (bytes < data || memcmp(db + 4, magic, sizeof(magic)) != 0) {
+        return -1;
+    }
+    char id[8] = {};
+    strlcpy(id, name, sizeof(id));
+    for (unsigned header = 0; header < 8; header++) {
+        const uint8_t *rsc = db + 8 + 16 * header;
+        if (!le16(rsc)) {
+            break;
+        }
+        const size_t entries = data + le16(rsc + 2), aux = data + le16(rsc + 4), count = le16(rsc + 6);
+        if (entries > bytes || count * 24 > bytes - entries) {
+            return -1;
+        }
+        for (size_t index = 0; index < count; index++) {
+            const uint8_t *found = db + entries + 24 * index;
+            if (memcmp(found, id, sizeof(id)) != 0) {
+                continue;
+            }
+            entry.address = le32(found + 16);
+            entry.length = le16(found + 20);
+            entry.aux = aux + le16(found + 22);
+            const bool good = le16(rsc) == slave && ((entry.address >> 16) & 0xf) == slave && entry.aux <= bytes &&
+                              entry.length <= bytes - entry.aux;
+            return good ? 0 : -1;
+        }
+    }
+    return 1;
+}
+
+static int readLevels(const uint8_t *db, size_t bytes, const char *name, Arc &arc)
+{
+    Entry entry = {};
+    const int found = findEntry(db, bytes, name, kArcSlave, entry);
+    if (found) {
+        return found;
+    }
+    if (entry.length / 2 > kArcLevels) {
+        return -1;
+    }
+    arc.address = entry.address;
+    arc.count = static_cast<unsigned>(entry.length / 2);
+    for (unsigned index = 0; index < arc.count; index++) {
+        arc.levels[index] = le16(db + entry.aux + 2 * index);
+    }
+    while (arc.count && !arc.levels[arc.count - 1]) {
+        arc.count--;
+    }
+    return arc.count ? 0 : -1;
+}
+
+static bool arcVote(const Arc &primary, const Arc &secondary, uint32_t level, uint32_t &vote)
+{
+    unsigned pindex = 0;
+    while (pindex < primary.count && primary.levels[pindex] < level) {
+        pindex++;
+    }
+    if (pindex == primary.count) {
+        return false;
+    }
+    unsigned sindex = 0;
+    while (sindex + 1 < secondary.count && secondary.levels[sindex] < primary.levels[pindex]) {
+        sindex++;
+    }
+    vote = (uint32_t)primary.levels[pindex] << 16 | sindex << 8 | pindex;
+    return true;
+}
+
+static uint32_t bcmCommand(bool commit, bool valid, uint32_t x, uint32_t y)
+{
+    return (commit ? 1u << 30 : 0) | (valid ? 1u << 29 : 0) | (x & 0x3fff) << 14 | (y & 0x3fff);
+}
+
+static const char *buildVotes(const uint8_t *db, size_t bytes, Votes &votes)
+{
+    Arc gfx = {}, sec = {}, cx = {}, mx = {};
+    if (readLevels(db, bytes, "gfx.lvl", gfx) || readLevels(db, bytes, "cx.lvl", cx) ||
+        readLevels(db, bytes, "mx.lvl", mx)) {
+        return "refused (gfx.lvl absent)";
+    }
+    const int gmxc = readLevels(db, bytes, "gmxc.lvl", sec);
+    if (gmxc < 0) {
+        return "refused (gfx.lvl absent)";
+    }
+    if (gmxc > 0) {
+        sec = mx;
+    }
+    votes.gfx = gfx.count;
+    votes.sec = sec.count;
+    votes.cx = cx.count;
+    for (unsigned index = 0; index < kGpuLevels; index++) {
+        if (!arcVote(gfx, sec, kGpuOpp[index][1], votes.gx[index])) {
+            return "refused (vote no level)";
+        }
+    }
+    for (unsigned index = 0; index < kGmuLevels; index++) {
+        if (!arcVote(cx, mx, kGmuOpp[index][1], votes.cxVotes[index])) {
+            return "refused (vote no level)";
+        }
+    }
+    static const char *const names[kBcms] = {"SH0", "MC0", "ACV", "CN0"};
+    uint32_t unit[kBcms] = {}, width[kBcms] = {}, vcd[kBcms] = {};
+    for (unsigned index = 0; index < kBcms; index++) {
+        Entry entry = {};
+        if (findEntry(db, bytes, names[index], kBcmSlave, entry) || entry.length < 8) {
+            return "refused (bcm absent)";
+        }
+        votes.bcm[index] = entry.address;
+        unit[index] = le32(db + entry.aux);
+        width[index] = le16(db + entry.aux + 4);
+        vcd[index] = db[entry.aux + 6];
+        if (index < kAcv && !unit[index]) {
+            return "refused (bcm absent)";
+        }
+    }
+    for (unsigned level = 0; level < kBwLevels; level++) {
+        for (unsigned index = 0; index < kDdrBcms; index++) {
+            const bool commit = index + 1 == kDdrBcms || vcd[index] != vcd[index + 1];
+            const uint64_t bw = kBandwidths[level];
+            uint32_t &word = votes.ddr[level][index];
+            if (!bw) {
+                word = bcmCommand(commit, false, 0, 0);
+            } else if (index == kAcv) {
+                word = bcmCommand(commit, true, 0, bw >= kPerfmodeBw ? kPerfmode : 0);
+            } else {
+                uint64_t peak = bw * width[index] / kBusWidths[index];
+                peak = peak * 1000 / unit[index];
+                const uint32_t vote = peak < 1 ? 1 : peak > 0x3fff ? 0x3fff : (uint32_t)peak;
+                word = bcmCommand(commit, true, vote, vote);
+            }
+        }
+    }
+    return nullptr;
+}
+
+static void oobClear()
+{
+    if (gmu.oobHeld) {
+        mmioWrite(gmu.core, kHostSet, kOobAck);
+        gmu.oobHeld = false;
+    }
+}
+
+static bool gxWords(uint32_t &status, uint32_t &gdscr, uint32_t &fence)
+{
+    Window cc = {};
+    const bool mapped = mapWindow(cc, kGpuCc, kGpuCcBytes, false);
+    status = mmioRead(gmu.core, kSptprac);
+    gdscr = mapped ? mmioRead(cc, kGxCfgGdscr) : UINT32_MAX;
+    unmapWindow(cc);
+    fence = mmioRead(gmu.core, kFenceCtrl);
+    return mapped;
+}
+
+static bool portFailure(const char *verdict)
+{
+    static const char *const failures[] = {"refused (cmd-db unmapped)", "refused (hfi queue full)",
+                                           "refused (gpucc unmapped)",  "refused (gicd unmapped)",
+                                           "refused (gpu unmapped)",    "refused (no memory)",
+                                           "refused (tables)",          "refused (smmu layout)",
+                                           "refused (smmu io)",         "refused (sqe absent)",
+                                           "refused (sqe not pinned)"};
+    for (const char *failure : failures) {
+        if (verdict && !strcmp(verdict, failure)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char *levelSeven(Ladder &, char *fields, size_t size)
+{
+    char text[128];
+    uint32_t set[5] = {}, info = 0, elapsed = 0, status = 0, gdscr = 0, fence = 0;
+    Votes votes = {};
+    Window db = {};
+    uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
+                                                              : nullptr;
+    const char *verdict = copy ? nullptr : "refused (cmd-db unmapped)";
+    if (copy) {
+        for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
+            const uint32_t word = mmioRead(db, offset);
+            memcpy(copy + offset, &word, sizeof(word));
+        }
+        verdict = buildVotes(copy, kCmdDbBytes, votes);
+        IOFreeData(copy, kCmdDbBytes);
+    }
+    unmapWindow(db);
+    bool reads = false;
+    if (!verdict) {
+        snprintf(text, sizeof(text), "gfx %u sec %u cx %u, bcm %05x %05x %05x %05x, vote %08x", votes.gfx, votes.sec,
+                 votes.cx, votes.bcm[0], votes.bcm[1], votes.bcm[2], votes.bcm[3], votes.gx[1]);
+        stepLine(7, 1, "cmd-db votes", text);
+        snprintf(text, sizeof(text), "perf %u %u, bw %u, queue %08x %08x", kGpuLevels, kGmuLevels, kBwLevels,
+                 hfiQueue(0, 10), hfiQueue(0, 11));
+        stepLine(7, 2, "hfi tables", text);
+        reads = true;
+        uint32_t perf[kPerfDwords] = {0, kGpuLevels, kGmuLevels};
+        for (unsigned index = 0; index < kGpuLevels; index++) {
+            perf[3 + 3 * index] = votes.gx[index];
+            perf[4 + 3 * index] = UINT32_MAX;
+            perf[5 + 3 * index] = kGpuOpp[index][0];
+        }
+        for (unsigned index = 0; index < kGmuLevels; index++) {
+            perf[51 + 2 * index] = votes.cxVotes[index];
+            perf[52 + 2 * index] = kGmuOpp[index][0];
+        }
+        verdict = hfiSend(kHfiPerfTable, perf, kPerfDwords, set);
+    }
+    if (!verdict) {
+        uint32_t bw[kBwDwords] = {0, kBwLevels, 1, kDdrBcms, 1};
+        for (unsigned index = 0; index < kDdrBcms; index++) {
+            bw[5] |= (votes.ddr[0][index] & (1u << 30)) ? 1u << index : 0;
+            bw[24 + index] = votes.bcm[index];
+        }
+        bw[6] = votes.bcm[kBcms - 1];
+        bw[12] = bcmCommand(true, false, 0, 0);
+        bw[18] = bcmCommand(true, true, 0, 1);
+        for (unsigned level = 0; level < kBwLevels; level++) {
+            for (unsigned index = 0; index < kDdrBcms; index++) {
+                bw[32 + 8 * level + index] = votes.ddr[level][index];
+            }
+        }
+        verdict = hfiSend(kHfiBwTable, bw, kBwDwords, set);
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "acks %04x seq %u", gmu.acks, gmu.seq);
+        stepLine(7, 3, "hfi start", text);
+        uint32_t start[2] = {0, 0};
+        verdict = hfiSend(kHfiCoreFwStart, start, 2, set);
+        if (!verdict) {
+            verdict = hfiSend(kHfiStart, start, 1, set);
+        }
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "level %u bw %08x", kVoteLevel, kVoteBw);
+        stepLine(7, 4, "perf vote", text);
+        uint32_t vote[4] = {0, 1, kVoteLevel, kVoteBw};
+        verdict = hfiSend(kHfiPerfVote, vote, 4, set);
+    }
+    if (!verdict) {
+        info = mmioRead(gmu.core, kHostInfo);
+        const bool mapped = gxWords(status, gdscr, fence);
+        snprintf(text, sizeof(text), "info %08x status %08x gdscr %08x fence %08x", info, status, gdscr, fence);
+        stepLine(7, 5, "gx on", text);
+        if (!mapped) {
+            verdict = "refused (gpucc unmapped)";
+        } else if (info & kOobAck) {
+            verdict = "refused (gx oob stale)";
+        } else {
+            mmioWrite(gmu.core, kHostSet, kOobSet);
+            bool acked = false;
+            for (; elapsed < 10000 && !faulted(set); elapsed += 100) {
+                if ((info = mmioRead(gmu.core, kHostInfo)) & kOobAck) {
+                    acked = true;
+                    break;
+                }
+                IODelay(100);
+            }
+            mmioWrite(gmu.core, kHostClear, kOobAck);
+            gmu.oobHeld = acked;
+            const bool again = gxWords(status, gdscr, fence);
+            if (!again) {
+                verdict = "refused (gpucc unmapped)";
+            } else if (!acked) {
+                verdict = "refused (gx oob no ack)";
+            } else if ((status & kGxOff) || gdscr == UINT32_MAX || !(gdscr & kGdscDone)) {
+                verdict = "refused (gx off)";
+            } else if (fence) {
+                verdict = "refused (fence closed)";
+            }
+        }
+    }
+    if (reads) {
+        faultReads(set);
+        if ((set[2] & kFsrFault) || set[4]) {
+            verdict = "refused (gmu smmu fault)";
+        } else if (!portFailure(verdict) && ((set[0] & kAoFaults) || (set[1] & kCm3Fault))) {
+            verdict = "refused (gmu fault)";
+        }
+        if (verdict) {
+            oobClear();
+        }
+    }
+    snprintf(fields, size, "acks %04x seq %u err %08x, oob %08x %u us, gx %08x gdscr %08x fence %08x, gmu %08x %08x, "
+             "smmu %08x %08x %08x", gmu.acks, gmu.seq, gmu.hfiError, info, elapsed, status, gdscr, fence, set[0],
+             set[1], set[2], set[3], set[4]);
+    return verdict ? verdict : "ok";
+}
+
+struct Smc {
+    uint64_t x0, x1;
+};
+
+static Smc smcOnce(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t &a6)
+{
+    uint64_t regs[8] = {a0, a1, a2, a3, a4, a5, a6, 0};
+    __asm__ volatile("ldp x0, x1, [%0]\n"
+                     "ldp x2, x3, [%0, #16]\n"
+                     "ldp x4, x5, [%0, #32]\n"
+                     "ldp x6, x7, [%0, #48]\n"
+                     "smc #0\n"
+                     "stp x0, x1, [%0]\n"
+                     "str x6, [%0, #48]"
+                     :
+                     : "r"(regs)
+                     : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14",
+                       "x15", "x16", "x17", "memory");
+    a6 = regs[6];
+    return {regs[0], regs[1]};
+}
+
+static int64_t smcCall(uint64_t function, uint64_t arguments, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5,
+                       uint64_t &result)
+{
+    for (unsigned retries = 0;; retries++) {
+        uint64_t cookie = 0, first = function;
+        Smc answer = {};
+        do {
+            answer = smcOnce(first, arguments, a2, a3, a4, a5, cookie);
+            first = kScmInterrupted;
+        } while (answer.x0 == kScmInterrupted);
+        if (static_cast<int64_t>(answer.x0) == kScmBusy && retries <= 20) {
+            IOSleep(30);
+            continue;
+        }
+        result = answer.x1;
+        return static_cast<int64_t>(answer.x0);
+    }
+}
+
+static uint32_t gpuRead(uint32_t reg)
+{
+    return mmioRead(gmu.gpu, 4 * reg);
+}
+
+static void gpuWrite(uint32_t reg, uint32_t value)
+{
+    mmioWrite(gmu.gpu, 4 * reg, value);
+}
+
+static void gpuWrite64(uint32_t reg, uint64_t value)
+{
+    gpuWrite(reg, static_cast<uint32_t>(value));
+    gpuWrite(reg + 1, static_cast<uint32_t>(value >> 32));
+}
+
+static void gpuInit(uint32_t &p2s)
+{
+    mmioWrite(gmu.gbif, kGbifHalt, 0);
+    mmioRead(gmu.gbif, kGbifHalt);
+    gpuWrite(kRRbbmGbifHalt, 0);
+    gpuRead(kRRbbmGbifHalt);
+    gpuWrite(kRTsbCntl, 0);
+    gpuWrite64(kRTsbBase, 0);
+    gpuWrite(kRTsbSize, 0);
+    mmioWrite(gmu.core, kCgcMode, 0x00020202);
+    mmioWrite(gmu.core, kCgcDelay, 0x10111);
+    mmioWrite(gmu.core, kCgcHyst, 0x5555);
+    gpuWrite(kRClockGlobal, 1);
+    gpuWrite(kRCgcLoad, 1);
+    gpuWrite(kRCgcTrig, 1);
+    for (unsigned polls = 0; polls <= 10 && !((p2s = gpuRead(kRCgcStatus)) & 1); polls++) {
+        IODelay(1);
+    }
+    if (p2s & 1) {
+        gpuWrite(kRClockGlobal, 0);
+    }
+    gpuWrite(kRQos, 0x2120212);
+    gpuWrite(kRUcheGbif, 0x10240e0);
+    gpuWrite(kRBusyMasked, 0xffffffff);
+    gpuWrite64(kRTrapBase, kTrapBase);
+    gpuWrite64(kRWriteThru, kTrapBase);
+    gpuWrite64(kRGmemMin, 0x1000000);
+    gpuWrite64(kRGmemMax, 0x12fffff);
+    gpuWrite(kRCacheWays, 1u << 23);
+    gpuWrite(kRCpAhb, 1);
+    gpuWrite(kRPerfCntl, 1);
+    mmioWrite(gmu.core, kPowerSelect1, 4);
+    gpuWrite(kRCpSel, 0);
+    gpuWrite(kRRbNc, 0x816);
+    gpuWrite(kRTpl1Nc, 0x6);
+    gpuWrite(kRSpNc, 0x26);
+    for (uint32_t pipe = 1; pipe <= 2; pipe++) {
+        gpuWrite(kRAperture, pipe << 12);
+        gpuWrite(kRGrasNc, 0x60);
+    }
+    gpuWrite(kRAperture, 0);
+    gpuWrite(kRUcheMode, 0x600000);
+    gpuWrite(kRRbbmNc, 1);
+    gpuWrite(kRHangCntl, 0x40cfffff);
+    gpuWrite(kRClientPf, 0x81);
+    mmioWrite(gmu.core, kCxBusyMask, 0xff000000);
+    mmioWrite(gmu.core, kPowerSelect0, (mmioRead(gmu.core, kPowerSelect0) & ~0xffu) | 0x20);
+    mmioWrite(gmu.core, kPowerEnable, 1);
+    gpuWrite(kRProtectCntl, 0xb);
+    for (unsigned index = 0; index + 1 < sizeof(kProtect) / sizeof(kProtect[0]); index++) {
+        if (kProtect[index]) {
+            gpuWrite(kRProtect + index, kProtect[index]);
+        }
+    }
+    gpuWrite(kRProtect + 47, kProtect[47]);
+    gpuWrite(kRCmdqConfig, 0x6690e);
+    gpuWrite(kRApriv, 0x6f);
+    gpuWrite(kRBvApriv, 0xf);
+    gpuWrite(kRLpacApriv, 0xf);
+    gpuWrite(kRRbCmpEco, gpuRead(kRRbCmpEco) | 1u << 19);
+    gpuWrite(kRTpl1Eco, 0xc0700);
+    gpuWrite(kRIntMask, 0);
+    barrier();
+}
+
+static void pwrupList()
+{
+    volatile uint32_t *list = reinterpret_cast<volatile uint32_t *>(gmu.cp[kPwrup].cpu);
+    const unsigned ifpc = sizeof(kIfpcRegs) / sizeof(kIfpcRegs[0]), pwrup = sizeof(kPwrupRegs) / sizeof(kPwrupRegs[0]);
+    list[0] = 0;
+    list[1] = 0;
+    list[2] = 0;
+    list[3] = ifpc | pwrup << 8 | 2u << 16;
+    unsigned at = 4;
+    for (unsigned index = 0; index < ifpc; index++) {
+        list[at++] = kIfpcRegs[index];
+        list[at++] = gpuRead(kIfpcRegs[index]);
+    }
+    for (unsigned index = 0; index < pwrup; index++) {
+        list[at++] = kPwrupRegs[index];
+        list[at++] = gpuRead(kPwrupRegs[index]);
+    }
+    for (uint32_t pipe = 1; pipe <= 2; pipe++) {
+        gpuWrite(kRAperture, pipe << 12);
+        list[at++] = pipe << 12;
+        list[at++] = kRGrasNc;
+        list[at++] = gpuRead(kRGrasNc);
+    }
+    gpuWrite(kRAperture, 0);
+    barrier();
+}
+
+static void wptrFenced(uint32_t value)
+{
+    for (unsigned window = 0; window < 2; window++) {
+        gpuWrite(kRRbWptr, value);
+        barrier();
+        for (unsigned waited = 0; waited < 1000; waited += 10) {
+            if (!(mmioRead(gmu.core, kFenceStatus) & 1)) {
+                return;
+            }
+            IODelay(10);
+            gpuWrite(kRRbWptr, value);
+            barrier();
+        }
+    }
+}
+
+static bool cpIdle(uint32_t &elapsed)
+{
+    volatile uint32_t *shadow = reinterpret_cast<volatile uint32_t *>(gmu.cp[kShadow].cpu);
+    for (unsigned waited = 0; shadow[0] != kCpInitDwords; waited += 100, elapsed += 100) {
+        if (waited >= 1000000) {
+            return false;
+        }
+        IODelay(100);
+    }
+    for (unsigned waited = 0; mmioRead(gmu.core, kCxBusyStatus) & (1u << 23); waited += 100, elapsed += 100) {
+        if (waited >= 1000000) {
+            return false;
+        }
+        IODelay(100);
+    }
+    for (unsigned waited = 0; gpuRead(kRStatus) & ~1u; waited += 100, elapsed += 100) {
+        if (waited >= 1000000) {
+            return false;
+        }
+        IODelay(100);
+    }
+    return true;
+}
+
+static const char *sqeLoad()
+{
+    const uint8_t *addon = nullptr;
+    uint64_t addonBytes = 0;
+    uint32_t entries = 0;
+    uint8_t *sqe = nullptr;
+    const char *verdict = addonFind(addon, addonBytes, entries) ? firmwareRead(addon, addonBytes, entries, kSqePin, sqe)
+                                                                : kSqePin.absent;
+    if (!verdict) {
+        memcpy(gmu.cp[kSqe].cpu, sqe + 4, kSqeBytes - 4);
+        flush_dcache64(reinterpret_cast<addr64_t>(gmu.cp[kSqe].cpu), kSqeBytes - 4, false);
+        barrier();
+    }
+    if (sqe) {
+        IOFreeData(sqe, kSqeBytes);
+    }
+    return verdict;
+}
+
+static const char *levelEight(Ladder &, char *fields, size_t size)
+{
+    static const KitWords check = {"refused (smmu busy)", "refused (sid 0 routed)", "refused (smmu policy)",
+                                   "refused (gmu smmu fault)"};
+    static const KitWords program = {"refused (cb0 enabled)", "refused (sid 0 routed)", "refused (cb0 readback)",
+                                     "refused (cb0 fault)"};
+    static const KitWords attach = {"refused (smmu busy)", "refused (sid 0 routed)", "refused (route readback)",
+                                    "refused (cb0 fault)"};
+    char text[128], aperture[3][24] = {"none", "none", "none"};
+    uint32_t slots[2] = {}, s2cr[2] = {}, sgfsr = 0, gic = 0, p2s = 0, elapsed = 0, status = 0, gdscr = 0, fence = 0;
+    uint64_t result = 0;
+    bool idle = true;
+    const uint32_t layout = mmioRead(gmu.smmu, 0x24);
+    gmu.cb0 = (1u << (((layout >> 28) & 7) + 1)) * ((layout >> 31) ? 0x10000 : 0x1000);
+    snprintf(text, sizeof(text), "fuse %08x", mmioRead(gmu.misc, kSwFuse));
+    stepLine(8, 1, "gpu scm", text);
+    const int64_t scm = smcCall(kScmGpuInitRegs, 1, kGpuInitRegs, 0, 0, 0, result);
+    const char *verdict = scm ? "refused (scm init regs)" : nullptr;
+    gmu.scmDead = scm != 0;
+    if (!verdict) {
+        const uint32_t id0 = mmioRead(gmu.smmu, 0x20), id1 = mmioRead(gmu.smmu, 0x24), id2 = mmioRead(gmu.smmu, 0x28);
+        const unsigned count = id0 & 0xff;
+        unsigned found = 0;
+        bool routed = false;
+        for (unsigned index = 0; index < count; index++) {
+            const uint32_t entry = mmioRead(gmu.smmu, kSmr + 4 * index);
+            if (!(entry & kSmrValid)) {
+                if (found < 2) {
+                    slots[found++] = index;
+                }
+                continue;
+            }
+            for (uint32_t sid = 0; sid <= 1; sid++) {
+                routed |= !((sid ^ (entry & kSidMask)) & ~((entry >> 16) & kSidMask) & kSidMask);
+            }
+        }
+        for (unsigned index = 0; index < found; index++) {
+            s2cr[index] = mmioRead(gmu.smmu, kS2cr + 4 * slots[index]);
+        }
+        sgfsr = mmioRead(gmu.smmu, kSgfsr);
+        const uint32_t bank = gicEnabled(kIsEnabler22, kCb0Irq), cp = gicEnabled(kIsEnabler10, kGpuIrq);
+        gic = bank == UINT32_MAX || cp == UINT32_MAX ? UINT32_MAX : bank | cp;
+        snprintf(text, sizeof(text), "scm %d fuse %08x, slots %u %u s2cr %08x %08x, sgfsr %08x, gic %x", (int)scm,
+                 mmioRead(gmu.misc, kSwFuse), slots[0], slots[1], s2cr[0], s2cr[1], sgfsr, gic);
+        stepLine(8, 2, "gpu bank", text);
+        if (gic == UINT32_MAX) {
+            verdict = "refused (gicd unmapped)";
+        } else if (routed) {
+            verdict = "refused (sid 0 routed)";
+        } else if (found < 2) {
+            verdict = "refused (no free slot)";
+        } else if (bank) {
+            verdict = "refused (smmu irq enabled)";
+        } else if (cp) {
+            verdict = "refused (gpu irq enabled)";
+        } else if (!(id1 & 0xff) || gmu.cb0 > kSmmuBytes - 0x1000) {
+            verdict = "refused (smmu layout)";
+        } else if (mmioRead(gmu.smmu, gmu.cb0) & 1) {
+            verdict = "refused (cb0 enabled)";
+        }
+        if (!verdict) {
+            gmu.cpStreams[0] = {slots[0], 0};
+            gmu.cpStreams[1] = {slots[1], 1};
+            ArmSmmu4KStreamResult streams = {};
+            verdict = kitRefusal(ArmSmmu4KCheckFaultedStreams(&gmu.io, gmu.cpStreams, 2, 0, &streams), check);
+        }
+        if (!verdict) {
+            verdict = memoryOn(gmu.cp, kCpExtents, kCpBuffers, gmu.cpTables, kCpTableBytes, kCpInputBits,
+                               gmu.cpConfig, gmu.cpResult);
+        }
+        ArmSmmu4KContextImage image = {};
+        if (!verdict) {
+            gmu.cpContext = {&gmu.cpConfig, nullptr, &gmu.cpResult, nullptr, id0, id2, kCpAsid, 1, 0, 1, 0};
+            if (ArmSmmu4KEncodeContext(&gmu.cpContext, &image) != ArmSmmu4KSuccess) {
+                verdict = "refused (smmu layout)";
+            }
+        }
+        if (!verdict) {
+            mmioWrite(gmu.smmu, gmu.cb0 + kCbActlr, kActlr);
+            barrier();
+            ArmSmmu4KProgramResult programmed = {};
+            verdict = kitRefusal(ArmSmmu4KProgramDisabledContext(&gmu.io, 0, &gmu.cpContext, 100000, &programmed),
+                                 program);
+        }
+        if (!verdict) {
+            ArmSmmu4KStreamResult routedTo = {};
+            verdict = kitRefusal(
+                ArmSmmu4KAttachStreams(&gmu.io, &gmu.cpRoute, gmu.cpStreams, 2, 0, &gmu.cpContext, &routedTo), attach);
+        }
+    }
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "gx %08x, gbif %08x %08x", mmioRead(gmu.core, kSptprac),
+                 mmioRead(gmu.gbif, kGbifHalt), mmioRead(gmu.gbif, kGbifHaltAck));
+        stepLine(8, 3, "gpu init", text);
+        if (!mapWindow(gmu.gpu, kGpu, kGpuBytes, true)) {
+            verdict = "refused (gpu unmapped)";
+        } else {
+            gpuInit(p2s);
+            if (!gmu.scmDead) {
+                const int64_t available = smcCall(kScmIsAvailable, 1, kScmApertureCall, 0, 0, 0, result);
+                snprintf(aperture[0], sizeof(aperture[0]), "%d", (int)available);
+                snprintf(aperture[1], sizeof(aperture[1]), "%u", (unsigned)result);
+                gmu.scmDead = available != 0;
+                if (!available && result) {
+                    const int64_t applied = smcCall(kScmApertureCall | kScmSmc64, 4, 0xffff0000, 0xffffffff,
+                                                    0xffffffff, 0xffffffff, result);
+                    snprintf(aperture[2], sizeof(aperture[2]), "%d", (int)applied);
+                    gmu.scmDead = applied != 0;
+                }
+            }
+        }
+    }
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "gx %08x, sqe %u bytes, ring %08x rptr %08x, p2s %08x, aperture %s %s %s",
+                 mmioRead(gmu.core, kSptprac), kSqeBytes, kCpExtents[kRing].iova, kCpExtents[kShadow].iova, p2s,
+                 aperture[0], aperture[1], aperture[2]);
+        stepLine(8, 4, "sqe", text);
+        verdict = sqeLoad();
+    }
+    if (!verdict) {
+        gpuWrite64(kRSqeBase, kCpExtents[kSqe].iova);
+        gpuWrite64(kRRbBase, kCpExtents[kRing].iova);
+        gpuWrite(kRRbCntl, 0x20c);
+        gpuWrite64(kRRbRptrAddr, kCpExtents[kShadow].iova);
+        gpuWrite64(kRBvRptrAddr, kCpExtents[kShadow].iova + 8);
+        gpuWrite(kRSqeCntl, 1);
+        barrier();
+        gmu.cpStarted = true;
+    }
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "gx %08x, rptr %08x wptr %08x, status %08x int %08x", mmioRead(gmu.core, kSptprac),
+                 gpuRead(kRRbRptr), gpuRead(kRRbWptr), gpuRead(kRStatus), gpuRead(kRIntStatus));
+        stepLine(8, 5, "cp init", text);
+        pwrupList();
+        volatile uint32_t *ring = reinterpret_cast<volatile uint32_t *>(gmu.cp[kRing].cpu);
+        for (unsigned word = 0; word < kCpInitDwords; word++) {
+            ring[word] = kCpInit[word];
+        }
+        ring[7] = kCpExtents[kPwrup].iova;
+        ring[8] = 0;
+        barrier();
+        wptrFenced(kCpInitDwords);
+        idle = cpIdle(elapsed);
+    }
+    uint32_t set[5] = {};
+    if (!gxWords(status, gdscr, fence) && !portFailure(verdict)) {
+        verdict = "refused (gpucc unmapped)";
+    }
+    faultReads(set);
+    snprintf(text, sizeof(text), "gx %08x %08x %08x, gmu %08x %08x, cb1 %08x", status, gdscr, fence, set[0], set[1],
+             set[2]);
+    stepLine(8, 6, "after", text);
+    const uint32_t fsr = mmioRead(gmu.smmu, gmu.cb0 + kCbFsr);
+    const uint64_t far = mmioRead64(gmu.smmu, gmu.cb0 + kCbFar);
+    sgfsr = mmioRead(gmu.smmu, kSgfsr);
+    const uint32_t unmasked = mmioRead(gmu.core, kUnmaskedStatus), busy = mmioRead(gmu.core, kCxBusyStatus);
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    uint32_t words[8] = {};
+    const bool gx = !verdict;
+    if (gx) {
+        const uint32_t regs[8] = {kRRbRptr, kRRbWptr, kRStatus, kRStatus3, kRIntStatus, kRHwFault, kRProtectStatus,
+                                  kRCpInterrupt};
+        for (unsigned index = 0; index < 8; index++) {
+            words[index] = gpuRead(regs[index]);
+        }
+    }
+    const char *own = verdict;
+    if (gmu.cpStarted && (fsr & kFsrFault)) {
+        verdict = "refused (gpu smmu fault)";
+    } else if ((set[2] & kFsrFault) || sgfsr) {
+        verdict = "refused (gmu smmu fault)";
+    } else if (portFailure(own)) {
+        verdict = own;
+    } else if ((set[0] & kAoFaults) || (set[1] & kCm3Fault)) {
+        verdict = "refused (gmu fault)";
+    } else if (!own && (words[5] || words[6] || words[7])) {
+        verdict = "refused (cp fault)";
+    } else if (!own && !idle) {
+        verdict = "refused (cp init no idle)";
+    }
+    oobClear();
+    if (gx) {
+        snprintf(fields, size, "scm %d, rptr %08x wptr %08x, status %08x %08x int %08x %08x, busy %08x, fault %08x "
+                 "protect %08x cp %08x, cb0 %08x %016llx, sgfsr %08x, %u us", (int)scm, words[0], words[1], words[2],
+                 words[3], words[4], unmasked, busy, words[5], words[6], words[7], fsr, (unsigned long long)far, sgfsr,
+                 elapsed);
+    } else {
+        snprintf(fields, size, "scm %d, rptr none wptr none, status none none int none %08x, busy %08x, fault none "
+                 "protect none cp none, cb0 %08x %016llx, sgfsr %08x, %u us", (int)scm, unmasked, busy, fsr,
+                 (unsigned long long)far, sgfsr, elapsed);
+    }
+    return verdict ? verdict : "ok";
+}
+
 static void runLadder(void *, wait_result_t)
 {
-    static const char *(*const levels[kMaxLevel])(Ladder &, char *, size_t) = {levelOne, levelTwo, levelThree,
-                                                                                 levelFour, levelFive, levelSix};
+    static const char *(*const levels[kMaxLevel])(Ladder &, char *, size_t) = {
+        levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight};
     char fields[224];
     IOSleep(10000);
     for (unsigned level = 1; level <= ladder.last; level++) {
@@ -1390,6 +2288,7 @@ static void runLadder(void *, wait_result_t)
             break;
         }
     }
+    oobClear();
     thread_terminate(current_thread());
 }
 

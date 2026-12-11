@@ -31,13 +31,14 @@ def firmware_pin():
                                                   Path(__file__).resolve().with_name('check-tb321fu-payload.py'))
     payload = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(payload)
-    return payload.GMU_FIRMWARE
+    return (payload.GMU_FIRMWARE, 'kFirmware'), (payload.SQE_FIRMWARE, 'kSqe')
 
 
-PIN = firmware_pin()
+PINS = firmware_pin()
 GPU_SOURCE = Path(__file__).resolve().parents[1] / 'package/gpu/Gpu.cpp'
 GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level %u %s, %s\n',
-       b'tb321fu gpu: level %u step %u %s, %s\n', PIN[0].encode() + b'\0', PIN[3].encode() + b'\0')
+       b'tb321fu gpu: level %u step %u %s, %s\n',
+       *(text.encode() + b'\0' for pin, _ in PINS for text in (pin[0], pin[3])))
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
            'com.apple.iokit.IOTimeSyncFamily')
@@ -195,10 +196,9 @@ def window_failures(data, table):
 
 
 def pin_failures(source):
-    if f'kFirmwareMode = 0{PIN[1]:o}, kFirmwareBytes = {PIN[2]};' in source:
-        return []
-    return [f'{GPU_SOURCE.name} does not pin {PIN[0]} at mode 0{PIN[1]:o} and {PIN[2]} bytes, the pin of '
-            'check-tb321fu-payload.py']
+    return [f'{GPU_SOURCE.name} does not pin {pin[0]} at mode 0{pin[1]:o} and {pin[2]} bytes, the pin of '
+            'check-tb321fu-payload.py' for pin, prefix in PINS
+            if f'{prefix}Mode = 0{pin[1]:o}, {prefix}Bytes = {pin[2]};' not in source]
 
 
 def failures(data, table, key, headers):
@@ -266,8 +266,9 @@ def main():
     found = failures(data, table, key, headers) + pin_failures(source)
     if found:
         raise SystemExit(f'{args.kernel}:\n' + '\n'.join(found))
-    if not pin_failures(source.replace(f'kFirmwareBytes = {PIN[2]};', f'kFirmwareBytes = {PIN[2] + 1};')):
-        raise SystemExit(f'the check takes a {GPU_SOURCE.name} with another firmware size than the pin')
+    for pin, prefix in PINS:
+        if not pin_failures(source.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')):
+            raise SystemExit(f'the check takes a {GPU_SOURCE.name} with another size of {pin[0]} than the pin')
     for name, flip in (('_verified_root_key', 1), ('_PE_builtin_boot_args', 0x20)):
         at = offset(data, table[name][0][0], 1)
         data[at] ^= flip
@@ -364,8 +365,9 @@ def main():
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')
     print('en0: ' + ', '.join(repr(text) for text in NET) + ' in the kernel; each with a changed byte refused')
     print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')
-    print(f'gpu pin: {PIN[0]} mode 0{PIN[1]:o}, {PIN[2]} bytes, sha256 {PIN[3][:16]} in check-tb321fu-payload.py, '
-          f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')
+    for pin, _ in PINS:
+        print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
+              f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')
     entries = fileset_entries(data)
     print(f'kernel collection: {len(entries)} fileset entries, ' + ', '.join(FILESET) + ' among them, each with a '
           f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')
