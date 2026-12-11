@@ -11,7 +11,8 @@ description = "Lenovo Legion Y700 (2025), UEFI bring-up"
 example = false
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "AppleKeyStoreState", "GopFramebuffer", "SoftwareAES"]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "AppleKeyStoreState", "GopFramebuffer", "SoftwareAES",
+           "ArmSmmu4K"]
 
 [kernel]
 defconfig = "tb321fu_macos_defconfig"

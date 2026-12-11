@@ -33,6 +33,7 @@ KERNEL_TEXT = ('d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
           'NativeHalfCodes.h')
 BOARD = ('_native_', '_sheng_')
+KIT = ('ArmSmmu4K', 'ArmSmmu4KContext', 'ArmSmmu4KProgram', 'ArmSmmu4KStreams', 'ArmSmmu4KMmio')
 OFF_STATE = ('_native_adreno_fences', '_native_adreno_fences_detail', '_native_gpu_trace_enabled',
              '_native_gpu_trace_record')
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
@@ -550,13 +551,26 @@ def main():
            f'{net_slots} IOEthernetController entries signed with the original diversities and each IOService entry '
            f'on kernel code, {len(net_bindings)} original bindings, the controller of {net_abi["instance_size"]} '
            'bytes; fixtures with ' + ', '.join(net_reds) + ' refused')
+    kit = tree / 'kits/ArmSmmu4K'
+    kit_sources = [kit / f'{name}.c' for name in KIT]
+    require(all(path.is_file() for path in kit_sources) and (kit / 'LICENSE').is_file(),
+            f'{kit} lacks the ArmSmmu4K sources or their LICENSE: board.toml includes ArmSmmu4K so that the build '
+            'tree links it')
+    c_recipe = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
+    c_record = json.loads(c_recipe.read_text().strip().rstrip(','))
+    kit_out = out / 'arm-smmu-4k'
+    kit_out.mkdir()
+    kit_objects = [kit_out / f'{name}.o' for name in KIT]
+    for kit_source, kit_object in zip(kit_sources, kit_objects):
+        compile_source(build, target, c_record, kit_source, kit_object, ['-I', str(kit)])
+    passed(f'arm-smmu-4k: {", ".join(KIT)} of {kit} with the kernel C recipe, for the GMU context bank of Gpu.cpp')
     gpu_source = device / 'package/gpu/Gpu.cpp'
     gpu = out / 'Gpu.o'
-    compile_source(build, target, record, gpu_source, gpu, includes)
+    compile_source(build, target, record, gpu_source, gpu, ['-I', str(kit), *includes])
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
-    objects = [late, *originals, *aes_objects, *net_objects, gpu, display]
+    objects = [late, *originals, *aes_objects, *net_objects, *kit_objects, gpu, display]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     failures, resolved, signed = hook_failures(nm, objects, storage)
@@ -578,7 +592,7 @@ def main():
     archive.unlink(missing_ok=True)
     run(['xcrun', 'ar', 'rcs', archive, *objects])
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
-               [source, aes_source, net_source, gpu_source, fixture, aes_fixture, net_fixture,
+               [source, aes_source, net_source, *kit_sources, gpu_source, fixture, aes_fixture, net_fixture,
                 *sorted(headers.glob('*.h')), Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),
