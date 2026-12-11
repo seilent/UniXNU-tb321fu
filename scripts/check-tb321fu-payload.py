@@ -16,9 +16,9 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
-                   '7c', '7f-first', '7f', '7g-first', '7g')
+                   '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
-          '7f-first', '7f', '7g-first', '7g', 'routine')
+          '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -30,12 +30,17 @@ WINDOWS = ('OS', 'SystemOS', 'App')
 ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
-OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
-            'initproc-trace': (('1',), ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
-            'crash-trace': (('1',), ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g')),
+OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', '7c-first', '7c', '7f-first', '7f', '7g-first', '7g',
+                              '7i-first', '7i')),
+            'initproc-trace': (('1',), ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i')),
+            'crash-trace': (('1',), ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i')),
             'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g'))}
-DISPLAY_STAGES, DISPLAY_AUTORESET = ('7f-first', '7f', '7g-first', '7g'), '480'
+REQUIRED = {'tb321fu-gpu': (('4', '5', '6'), ('7i-first', '7i'))}
+DISPLAY_STAGES, DISPLAY_AUTORESET = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i'), '480'
 LOG_STAGES = ('7g-first', '7g')
+FIRMWARE_STAGES = ('7i-first', '7i')
+GMU_FIRMWARE = ('firmware/gmu_gen70900.bin', 0o644, 78588,
+                '9685f62c42543befcaee68d25355e16bf55cdb0d573bddcc9f6633f59eec3f72')
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
            'offline-legacy-unit-scale': '2', 'offline-legacy-pm': '1', 'offline-legacy-validate': '1',
            'offline-legacy-transfer': '1', 'offline-legacy-phase': '4', 'offline-legacy-cpu-present': '1',
@@ -67,7 +72,7 @@ def expected(stage):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
-    if stage in ('6c-first', '7c-first', '7f-first', '7g-first'):
+    if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
@@ -85,7 +90,8 @@ def argument_failures(arguments, stage):
         values.setdefault(name, []).append(value)
     wanted = expected(stage)
     optional = {name: wants for name, (wants, stages) in OPTIONAL.items() if stage in stages}
-    allowed = {'-v', 'vc-text', *wanted, *optional} | (set() if stage == 'routine' else {'autoreset'}) | (
+    required = {name: wants for name, (wants, stages) in REQUIRED.items() if stage in stages}
+    allowed = {'-v', 'vc-text', *wanted, *optional, *required} | (set() if stage == 'routine' else {'autoreset'}) | (
         {'uefi-watchdog-hang'} if stage == '3' else set())
     failures = [f'{name} given {len(found)} times' for name, found in values.items() if len(found) > 1]
     failures += [f'{name} is not an argument of stage {stage}' for name in values if name not in allowed]
@@ -94,6 +100,9 @@ def argument_failures(arguments, stage):
     failures += [f'{name}={values[name][0]} where stage {stage} takes only ' +
                  ' or '.join(f'{name}={want}' for want in wants)
                  for name, wants in optional.items() if name in values and values[name][0] not in wants]
+    failures += [f'{name}={values.get(name, [None])[0]} where stage {stage} needs ' +
+                 ' or '.join(f'{name}={want}' for want in wants)
+                 for name, wants in required.items() if values.get(name, [None])[0] not in wants]
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
                  for name in ONE_CORE if name in values and 'smp' in values]
     if values.get('vc-text', ['1'])[0] != '1':
@@ -245,16 +254,30 @@ def trust_entries(bundle):
     return entries
 
 
-def shim_failures(addon, trust, logs=False):
+def shim_failures(addon, trust, logs=False, firmware=False):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
-    with_logs = sorted([SHIM, *LOGS])
-    if sorted(files) != with_logs and (logs or sorted(files) != [SHIM]):
-        wanted = f'{SHIM} with the log stream job' if logs else f'{SHIM} alone or with the log stream job'
+    extra = sorted(name for name in files if name.startswith('firmware/'))
+    if extra and not firmware:
+        return [f'the GPU addon holds {extra}, which only stages {" and ".join(FIRMWARE_STAGES)} take'], None
+    pinned = [GMU_FIRMWARE[0]] if firmware else []
+    with_logs = sorted([SHIM, *LOGS, *pinned])
+    if sorted(files) != with_logs and (logs or sorted(files) != sorted([SHIM, *pinned])):
+        shim = f'{SHIM} and {GMU_FIRMWARE[0]}' if firmware else SHIM
+        wanted = f'{shim} with the log stream job' if logs else f'{shim} alone or with the log stream job'
         return [f'the GPU addon holds {sorted(files)}, not {wanted}'], None
     mode, body = files[SHIM]
     failures = [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
+    if firmware:
+        name, want_mode, size, digest = GMU_FIRMWARE
+        mode, blob = files[name]
+        if mode != want_mode:
+            failures.append(f'{name} has mode {mode:o}, not {want_mode:o}')
+        if len(blob) != size:
+            failures.append(f'{name} holds {len(blob)} bytes, not the pinned {size}')
+        elif hashlib.sha256(blob).hexdigest() != digest:
+            failures.append(f'{name} has another sha256 than the pin {digest[:16]}')
     for name, path in LOGS.items():
         if name in files:
             mode, carried = files[name]
@@ -405,7 +428,8 @@ def main():
             elif not trust.is_file():
                 policies.append('the payload carries no trust cache for the apfs_boot_util shim')
             else:
-                found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES)
+                found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES,
+                                            firmware=args.stage in FIRMWARE_STAGES)
                 policies += found
         inputs = {}
         for key, name in INPUTS.items():
