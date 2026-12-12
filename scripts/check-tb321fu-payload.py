@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import plistlib
 import re
 import struct
 import sys
@@ -10,15 +11,18 @@ import tempfile
 import tomllib
 import zlib
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
-                   '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k')
+                   '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
+                   '7l-first', '7l')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
-          '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', 'routine')
+          '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
+          'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -31,14 +35,17 @@ ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
-                '7k')
+                '7k', '7l-first', '7l')
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
             'crash-trace': (('1',), TRACE_STAGES),
             'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g'))}
+METAL_STAGES = ('7l-first', '7l')
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
-                           (('9',), ('7k-first', '7k')))}
-DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k')
+                           (('9',), ('7k-first', '7k')), (('10',), METAL_STAGES)),
+            'gpu-addon': ((('1',), METAL_STAGES),)}
+DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
+                  '7l')
 DISPLAY_AUTORESET = '480'
 LOG_STAGES = ('7g-first', '7g')
 GMU_FIRMWARE = ('firmware/gmu_gen70900.bin', 0o644, 78588,
@@ -49,7 +56,9 @@ ZAP_FIRMWARE = ('firmware/gen70900_zap.mbn', 0o644, 12088,
                 '50d71a72a54155d5e8bd178151d333320b5b628fd17bc0da69691e2b5aeb227d')
 FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first': (GMU_FIRMWARE, SQE_FIRMWARE),
                    '7j': (GMU_FIRMWARE, SQE_FIRMWARE), '7k-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
-                   '7k': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
+                   '7k': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7l-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7l': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
               for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -60,6 +69,9 @@ ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 MAXVNODES, CONFIG_VNODES = 32768, 1024
 CORES = 8
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
+BUNDLES, BUNDLE = 'GPUBundles/', 'GPUBundles/NativeAdrenoMetal.bundle/'
+BUNDLE_PLIST, BUNDLE_EXECUTABLE = f'{BUNDLE}Contents/Info.plist', f'{BUNDLE}Contents/MacOS/NativeAdrenoMetal'
+BUNDLE_CLASS, MARKER, MARKER_MODE = 'NativeAdrenoMetalDevice', 'GPUBundles/NativeAdrenoMetal.publish', 0o644
 LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist',
                    'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
@@ -83,7 +95,7 @@ def expected(stage):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
-    if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first'):
+    if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
@@ -265,7 +277,39 @@ def trust_entries(bundle):
     return entries
 
 
-def shim_failures(addon, trust, logs=False, firmware=()):
+def bundle_failures(files, entries):
+    bundled = sorted(name for name in files if name.startswith(BUNDLES))
+    stray = [name for name in bundled if name != MARKER and not name.startswith(BUNDLE)]
+    if stray:
+        return [f'the GPU addon holds {stray}, outside {BUNDLE} and {MARKER}']
+    if BUNDLE_PLIST not in files or BUNDLE_EXECUTABLE not in files:
+        return [f'the GPU addon holds no {BUNDLE} with {BUNDLE_PLIST[len(BUNDLE):]} and '
+                f'{BUNDLE_EXECUTABLE[len(BUNDLE):]}, which stages {" and ".join(METAL_STAGES)} require']
+    failures = []
+    if MARKER not in files:
+        failures.append(f'the GPU addon holds no {MARKER}, which stages {" and ".join(METAL_STAGES)} require')
+    else:
+        mode, marker = files[MARKER]
+        if mode != MARKER_MODE:
+            failures.append(f'{MARKER} has mode {mode:o}, not {MARKER_MODE:o}')
+        if marker:
+            failures.append(f'{MARKER} holds {len(marker)} bytes, not 0')
+    try:
+        info = plistlib.loads(files[BUNDLE_PLIST][1])
+    except (ValueError, ExpatError):
+        info = None
+    principal = info.get('NSPrincipalClass') if isinstance(info, dict) else None
+    if principal != BUNDLE_CLASS:
+        failures.append(f'{BUNDLE_PLIST} names NSPrincipalClass {principal}, not {BUNDLE_CLASS}')
+    digest = cdhash(files[BUNDLE_EXECUTABLE][1])
+    if digest is None:
+        failures.append(f'{BUNDLE_EXECUTABLE} has no one SHA-256 CodeDirectory')
+    elif entries is not None and entries.get(digest) != SHA256:
+        failures.append(f'the trust cache holds no SHA-256 entry for CDHash {digest.hex()} of {BUNDLE_EXECUTABLE}')
+    return failures
+
+
+def shim_failures(addon, trust, logs=False, firmware=(), metal=False):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
@@ -275,13 +319,19 @@ def shim_failures(addon, trust, logs=False, firmware=()):
         stages = sorted({stage for name in foreign for stage in PIN_STAGES[name]}, key=STAGES.index)
         named = ', '.join(stages[:-1]) + f' and {stages[-1]}'
         return [f'the GPU addon holds {foreign}, which only stages {named} take'], None
+    bundled = sorted(name for name in files if name.startswith(BUNDLES))
+    if bundled and not metal:
+        return [f'the GPU addon holds {bundled}, which only stages {" and ".join(METAL_STAGES)} take'], None
+    entries = trust_entries(trust)
+    failures = bundle_failures(files, entries) if metal else []
+    others = sorted(name for name in files if not name.startswith(BUNDLES))
     with_logs = sorted([SHIM, *LOGS, *pinned])
-    if sorted(files) != with_logs and (logs or sorted(files) != sorted([SHIM, *pinned])):
+    if others != with_logs and (logs or others != sorted([SHIM, *pinned])):
         shim = ' and '.join([SHIM, *pinned])
         wanted = f'{shim} with the log stream job' if logs else f'{shim} alone or with the log stream job'
-        return [f'the GPU addon holds {sorted(files)}, not {wanted}'], None
+        return failures + [f'the GPU addon holds {others}, not {wanted}'], None
     mode, body = files[SHIM]
-    failures = [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
+    failures += [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
     for name, want_mode, size, digest in firmware:
         mode, blob = files[name]
         if mode != want_mode:
@@ -300,7 +350,6 @@ def shim_failures(addon, trust, logs=False, firmware=()):
     digest = cdhash(body)
     if digest is None:
         return failures + [f'{SHIM} has no one SHA-256 CodeDirectory'], None
-    entries = trust_entries(trust)
     if entries is None:
         failures.append('the trust cache is no bundle of version 2 modules')
     elif entries.get(digest) != SHA256:
@@ -326,8 +375,8 @@ def seed_failures(logical, stage):
     if logical is None:
         return [f'the entry carries no Data seed, which stage {stage} mounts']
     if stage in RAM_STAGES and logical > RAM_SEED_MAX:
-        return [f'the Data seed holds {logical} bytes, above {RAM_SEED_MAX:#x}, half the 2 GiB the kernel runs in: '
-                f'stage {stage} keeps Data in RAM']
+        return [f'the Data seed holds {logical} bytes, above {RAM_SEED_MAX:#x}, the 1 GiB of data-ram.dbr, a sixth of '
+                f'the 6 GiB the kernel runs in: stage {stage} keeps Data in RAM']
     if store_stage(stage) and logical <= RAM_PATH_MAX:
         return [f'the Data seed holds {logical} bytes, not above {RAM_PATH_MAX:#x}, which NativeRamBlock keeps in RAM: '
                 f'stage {stage} takes the store\'s seed']
@@ -441,7 +490,8 @@ def main():
                 policies.append('the payload carries no trust cache for the apfs_boot_util shim')
             else:
                 found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES,
-                                            firmware=FIRMWARE_STAGES.get(args.stage, ()))
+                                            firmware=FIRMWARE_STAGES.get(args.stage, ()),
+                                            metal=args.stage in METAL_STAGES)
                 policies += found
         inputs = {}
         for key, name in INPUTS.items():
