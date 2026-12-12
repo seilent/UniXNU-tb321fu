@@ -9,8 +9,11 @@
 #include <libkern/libkern.h>
 #include <libkern/zlib.h>
 #include <pexpert/pexpert.h>
-#include "ArmSmmu4KMmio.h"
-#include "ArmSmmu4KStreams.h"
+#include "Gpu.h"
+#include "NativeAdrenoCpInit.h"
+#include "NativeAdrenoGpuContext.h"
+
+using namespace tb321fu;
 
 static const uint64_t kGccVotePage = 0x00152000, kGccGpuPage = 0x00171000, kGpuCc = 0x03d90000, kSmmu = 0x03da0000;
 static const uint64_t kRscDrv2 = 0x17a20000, kCmdDb = 0x81c60000, kGicd = 0x17100000;
@@ -49,9 +52,9 @@ static const uint32_t kItcm = 0x3000, kDtcm = 0x7000, kFwVersion = 0xafe0, kHfiV
 static const uint32_t kIcacheConfig = 0x13000, kDcacheConfig = 0x13004, kSysBusConfig = 0x1303c;
 static const uint32_t kSysReset = 0x14000, kBootConfig = 0x14004, kInitResult = 0x14070, kCm3Cfg = 0x140b4;
 static const uint32_t kFal = 0x143c0, kFalNext = 0x143c4, kHfiStatus = 0x14600, kQtblInfo = 0x14610;
-static const uint32_t kQtblAddr = 0x14614, kHfiInit = 0x14618, kHostClear = 0x14644, kHostInfo = 0x14648;
+static const uint32_t kQtblAddr = 0x14614, kHfiInit = 0x14618, kHostClear = 0x14644;
 static const uint32_t kGeneral8 = 0x14734, kGeneral9 = 0x14738, kGeneral10 = 0x1473c;
-static const uint32_t kAoClear = 0x24c10, kAoStatus = 0x24c14, kAoMask = 0x24c18, kFenceRange = 0x24c44;
+static const uint32_t kAoClear = 0x24c10, kAoMask = 0x24c18, kFenceRange = 0x24c44;
 static const uint32_t kHostMask = 0x1464c;
 static const uint32_t kAoFaults = (1u << 0) | (1u << 3) | (1u << 5), kCm3Fault = 1u << 23;
 static const uint32_t kRscStatus0 = 0x010, kRscSeqStart = 0x020, kRscMatchLo = 0x024, kRscMatchHi = 0x028;
@@ -60,18 +63,18 @@ static const uint32_t kRscSeqBusy = 0x404, kRscSeqMem = 0x550, kPdcEnable = 0x45
 static const uint32_t kRscSequence[] = {0xeaaae5a0, 0xe1a1ebab, 0xa2e0a581, 0xecac82e2, 0x0020edad};
 static const uint32_t kTcmRet = 0xe4, kQsbSide0 = 0x00c, kQsbSide3 = 0x018, kGbifHalt = 0x114, kGbifHaltAck = 0x118;
 static const uint32_t kQsbValue = 0x00071620, kFence = (1u << 31) | (0x32u << 18) | 0x8a0, kChipId = 0x07090100;
-static const uint32_t kSmr = 0x800, kS2cr = 0xc00, kSgfsr = 0x48, kSmrValid = 1u << 31, kSidMask = 0x7fff;
-static const uint32_t kCbActlr = 0x04, kCbTtbr0 = 0x20, kCbTcr = 0x30, kCbFsr = 0x58, kCbFar = 0x60;
-static const uint32_t kFsrFault = 0xc00001fe, kActlr = 0x32b, kGmuSid = 5, kGmuBank = 1;
+static const uint32_t kSmr = 0x800, kS2cr = 0xc00, kSmrValid = 1u << 31, kSidMask = 0x7fff;
+static const uint32_t kCbActlr = 0x04, kCbTtbr0 = 0x20, kCbTcr = 0x30;
+static const uint32_t kActlr = 0x32b, kGmuSid = 5, kGmuBank = 1;
 static const uint32_t kGpuPage = 0x1000, kCpuPage = 0x4000, kTableBytes = 0xd000;
 static const uint32_t kFirmwareMode = 0644, kFirmwareBytes = 78588;
 __attribute__((used)) static const char kFirmwareName[] = "firmware/gmu_gen70900.bin";
 __attribute__((used)) static const char kFirmwareSha256[] =
     "9685f62c42543befcaee68d25355e16bf55cdb0d573bddcc9f6633f59eec3f72";
-static const unsigned kMaxLevel = 9, kArcLevels = 32;
+static const unsigned kMaxLevel = 10, kArcLevels = 32;
 
-static const uint32_t kHostSet = 0x14650, kSptprac = 0x14340, kGxOff = 3, kGxCfgGdscr = 0x9060, kGdscDone = 1u << 16;
-static const uint32_t kOobSet = 1u << 30, kOobAck = 1u << 31, kFenceCtrl = 0x24c40, kFenceStatus = 0x24c4c;
+static const uint32_t kGxCfgGdscr = 0x9060, kGdscDone = 1u << 16;
+static const uint32_t kOobSet = 1u << 30, kFenceCtrl = 0x24c40, kFenceStatus = 0x24c4c;
 static const uint32_t kCxBusyStatus = 0x24c30, kCxBusyMask = 0x24c38, kUnmaskedStatus = 0x24c54, kSwFuse = 0x1000;
 static const uint32_t kCgcMode = 0x24c24, kCgcDelay = 0x24c28, kCgcHyst = 0x24c2c;
 static const uint32_t kPowerEnable = 0x14100, kPowerSelect0 = 0x14104, kPowerSelect1 = 0x14108;
@@ -94,11 +97,8 @@ static const uint32_t kRGmemMin = 0xe0b, kRGmemMax = 0xe0d, kRCacheWays = 0xe17,
 static const uint32_t kRCpSel = 0x8d0, kRRbNc = 0x8e08, kRTpl1Nc = 0xb604, kRSpNc = 0xae02, kRAperture = 0xa00;
 static const uint32_t kRGrasNc = 0x8602, kRUcheMode = 0xe01, kRRbbmNc = 0x534, kRHangCntl = 0x1f, kRClientPf = 0xe19;
 static const uint32_t kRProtectCntl = 0x84f, kRProtect = 0x850, kRCmdqConfig = 0xe3c, kRApriv = 0x844;
-static const uint32_t kRBvApriv = 0xad0, kRLpacApriv = 0xb31, kRRbCmpEco = 0x8e28, kRTpl1Eco = 0xb602, kRIntMask = 0x38;
-static const uint32_t kRIntStatus = 0x201, kRStatus = 0x210, kRStatus3 = 0x213, kRSqeBase = 0x830, kRRbBase = 0x800;
-static const uint32_t kRRbCntl = 0x802, kRRbRptrAddr = 0x804, kRBvRptrAddr = 0xa98, kRSqeCntl = 0x808;
-static const uint32_t kRRbRptr = 0x806, kRRbWptr = 0x807, kRHwFault = 0x821, kRCpInterrupt = 0x823;
-static const uint32_t kRProtectStatus = 0x824;
+static const uint32_t kRBvApriv = 0xad0, kRLpacApriv = 0xb31, kRRbCmpEco = 0x8e28, kRTpl1Eco = 0xb602;
+static const uint32_t kRStatus3 = 0x213, kRSqeBase = 0x830, kRBvRptrAddr = 0xa98, kRSqeCntl = 0x808;
 static const uint32_t kProtect[] = {0x13fc0000, 0x160050b, 0x8000050e, 0x80000510, 0x80000534, 0x27405fb, 0x87a40699,
                                     0x802008a0, 0x809008ab, 0x800408de, 0x52c08e7, 0x81340900, 0x82c8098d,
                                     0x86f80a41, 0x80040df0, 0x80000e01, 0x80200e07, 0x830c3c00, 0x7ffc3cc4,
@@ -115,10 +115,8 @@ static const uint32_t kIfpcRegs[] = {0xb608, 0xb609, 0xb60a, 0xb60b, 0xb60c, 0x5
                                      0x866, 0x867, 0x868, 0x869, 0x86a, 0x86b, 0x86c, 0x86d, 0x86e, 0x86f, 0x870,
                                      0x871, 0x872, 0x873, 0x874, 0x875, 0x876, 0x877, 0x878, 0x879, 0x87a, 0x87b,
                                      0x87c, 0x87d, 0x87e, 0x87f};
-static const uint32_t kCpInitDwords = 10;
-static const uint32_t kCpInit[kCpInitDwords] = {0x70970001, 0x08000000, 0x70c80007, 0x14b,      0x3,
-                                                0x20000000, 0x2,        0x00000000, 0x00000000, 0x80000000};
-static const uint32_t kCpTableBytes = 0x4000, kCpInputBits = 39, kCpAsid = 2, kCb0Irq = 1u << 5, kGpuIrq = 1u << 12;
+static const uint32_t kCpInitDwords = 10, kCpAsid = 2, kCb0Irq = 1u << 5, kGpuIrq = 1u << 12;
+static const size_t kCpBytes[kCpBuffers] = {0x15000, GpuRingBytes, GpuPageBytes, GpuPageBytes, GpuPageBytes};
 static const uint64_t kScmGpuInitRegs = 0x42002801, kScmIsAvailable = 0x42000601, kScmApertureCall = 0x02000c1b;
 static const uint64_t kScmSmc64 = 0x40000000, kScmInterrupted = 1, kGpuInitRegs = 0x9;
 static const int64_t kScmBusy = -12;
@@ -135,12 +133,6 @@ static const uint64_t kScmPasMem = 0x42000202, kScmPasAuth = 0x42000205, kScmPas
 static const uint32_t kZapRegion = 0x2000, kZapPas = 13, kPtLoad = 1, kMdtType = 0x07000000, kMdtHash = 0x02000000;
 static const uint32_t kMdtRelocatable = 1u << 27, kSecureMode = 0x70e60001, kSecureDwords = 12;
 static const uint32_t kUnmaskedFaults = 0xffed7efe, kVoteMax = 0x3fff;
-
-struct Window {
-    IOMemoryDescriptor *descriptor;
-    IOMemoryMap *map;
-    volatile uint8_t *base;
-};
 
 struct Arc {
     uint32_t address;
@@ -159,20 +151,11 @@ struct Ladder {
     uint32_t cxIndex, mxIndex, rscIrqs;
 };
 
-struct Buffer {
-    IOBufferMemoryDescriptor *memory;
-    IOMemoryMap *map;
-    uint8_t *cpu;
-    uint64_t physical;
-};
-
 struct Extent {
     uint32_t iova, bytes;
     bool cached;
     unsigned permissions;
 };
-
-enum { kIcache, kDummy, kLog, kHfi, kDebug, kBuffers };
 
 static const unsigned kReadWriteExecute = ArmSmmu4KRead | ArmSmmu4KWrite | ArmSmmu4KExecute;
 static const Extent kExtents[kBuffers] = {{0x00004000, 0x00ffc000, true, kReadWriteExecute | ArmSmmu4KPrivileged},
@@ -181,15 +164,6 @@ static const Extent kExtents[kBuffers] = {{0x00004000, 0x00ffc000, true, kReadWr
                                           {0x60008000, 0x4000, false, kReadWriteExecute},
                                           {0x60400000, 0x7000, false, kReadWriteExecute | ArmSmmu4KPrivileged}};
 
-enum { kSqe, kRing, kShadow, kPwrup, kScratch, kCpBuffers };
-
-static const Extent kCpExtents[kCpBuffers] = {
-    {0x00100000, 0x15000, false, ArmSmmu4KRead | ArmSmmu4KExecute},
-    {0x00200000, 0x8000, false, ArmSmmu4KRead | ArmSmmu4KExecute | ArmSmmu4KPrivileged},
-    {0x00300000, 0x1000, false, kReadWriteExecute | ArmSmmu4KPrivileged},
-    {0x00301000, 0x2000, false, kReadWriteExecute | ArmSmmu4KPrivileged},
-    {0x00303000, 0x1000, false, kReadWriteExecute}};
-
 struct Target {
     uint32_t base, bytes, tcm;
     int buffer;
@@ -197,27 +171,6 @@ struct Target {
 
 static const Target kTargets[] = {{0x00000000, 0x4000, kItcm, -1}, {0x10004000, 0x4000, kDtcm, -1},
                                   {0x00004000, 0x00ffc000, 0, kIcache}, {0x60000000, 0x4000, 0, kDummy}};
-
-struct Gmu {
-    Window core, rscc, misc, smmu, pdc, gbif, gpu;
-    Buffer buffers[kBuffers], tables, cp[kCpBuffers], cpTables, meta;
-    ArmSmmu4KConfig cpConfig;
-    ArmSmmu4KResult cpResult;
-    ArmSmmu4KContextConfig cpContext;
-    ArmSmmu4KStreamState cpRoute;
-    ArmSmmu4KStream cpStreams[2];
-    uint32_t cb0, seq, acks, hfiError;
-    bool oobHeld, cpStarted, scmDead;
-    ArmSmmu4KMmio mmio;
-    ArmSmmu4KIo io;
-    ArmSmmu4KConfig tableConfig;
-    ArmSmmu4KResult tableResult;
-    ArmSmmu4KContextConfig context;
-    ArmSmmu4KStreamState route;
-    ArmSmmu4KStream stream;
-    uint32_t cb1;
-    uint8_t *firmware;
-};
 
 struct Rail {
     const char *name, *step, *absent, *noProxy;
@@ -289,22 +242,14 @@ static const Bcm kCrypto[kCryptoBcms] = {{"CE0", 8, 0},  {"SN3", 16, 0}, {"SN0",
                                          {"SH0", 16, 0}, {"ACV", 0, 1},  {"MC0", 4, 0}};
 
 static Ladder ladder;
-static Gmu gmu;
+
+namespace tb321fu {
+Gmu gmu;
+NativeAdrenoRing cpRing;
+}
 
 extern "C" int native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes);
 extern "C" void flush_dcache64(addr64_t addr, unsigned count, int phys);
-
-static uint32_t mmioRead(const Window &window, uint32_t offset)
-{
-    uint32_t value;
-    __asm__ volatile("ldr %w0, [%1]" : "=r"(value) : "r"(window.base + offset) : "memory");
-    return value;
-}
-
-static void mmioWrite(const Window &window, uint32_t offset, uint32_t value)
-{
-    __asm__ volatile("str %w0, [%1]" : : "r"(value), "r"(window.base + offset) : "memory");
-}
 
 static bool mmioWriteSync(const Window &window, uint32_t offset, uint32_t value)
 {
@@ -352,17 +297,6 @@ static uint32_t le32(const uint8_t *bytes)
 static uint64_t le64(const uint8_t *bytes)
 {
     return (uint64_t)le32(bytes) | (uint64_t)le32(bytes + 4) << 32;
-}
-
-static uint64_t mmioRead64(const Window &window, uint32_t offset)
-{
-    const uint32_t low = mmioRead(window, offset);
-    return (uint64_t)mmioRead(window, offset + 4) << 32 | low;
-}
-
-static void barrier()
-{
-    __asm__ volatile("dsb sy" ::: "memory");
 }
 
 static int findArc(const uint8_t *db, size_t bytes, const char *name, Arc &arc)
@@ -575,12 +509,6 @@ static bool branchOn(const Window &window, uint32_t offset, uint32_t bit, Halt h
         return true;
     }
     return branchWait(window, offset, halt, value);
-}
-
-static void stepLine(unsigned level, unsigned number, const char *what, const char *fields)
-{
-    printf("tb321fu gpu: level %u step %u %s, %s\n", level, number, what, fields);
-    IOSleep(100);
 }
 
 static bool rscLayout(const Ladder &state, unsigned count)
@@ -1424,15 +1352,6 @@ static void loadOn()
     barrier();
 }
 
-static void faultReads(uint32_t *set)
-{
-    set[0] = mmioRead(gmu.core, kAoStatus);
-    set[1] = mmioRead(gmu.core, kHostInfo);
-    set[2] = mmioRead(gmu.smmu, gmu.cb1 + kCbFsr);
-    set[3] = mmioRead(gmu.smmu, gmu.cb1 + kCbFar);
-    set[4] = mmioRead(gmu.smmu, kSgfsr);
-}
-
 static const char *levelSix(Ladder &, char *fields, size_t size)
 {
     char text[96];
@@ -1779,14 +1698,6 @@ static const char *buildVotes(const uint8_t *db, size_t bytes, Votes &votes)
     return nullptr;
 }
 
-static void oobClear()
-{
-    if (gmu.oobHeld) {
-        mmioWrite(gmu.core, kHostSet, kOobAck);
-        gmu.oobHeld = false;
-    }
-}
-
 static bool gxWords(uint32_t &status, uint32_t &gdscr, uint32_t &fence)
 {
     Window cc = {};
@@ -1800,17 +1711,20 @@ static bool gxWords(uint32_t &status, uint32_t &gdscr, uint32_t &fence)
 
 static bool portFailure(const char *verdict)
 {
-    static const char *const failures[] = {"refused (cmd-db unmapped)", "refused (hfi queue full)",
-                                           "refused (gpucc unmapped)",  "refused (gicd unmapped)",
-                                           "refused (gpu unmapped)",    "refused (no memory)",
-                                           "refused (tables)",          "refused (smmu layout)",
-                                           "refused (smmu io)",         "refused (sqe absent)",
-                                           "refused (sqe not pinned)",  "refused (gpu smmu fault)",
-                                           "refused (gmu smmu fault)",  "refused (zap absent)",
-                                           "refused (zap not pinned)",  "refused (zap format)",
-                                           "refused (zap unmapped)",    "refused (zap readback)",
-                                           "refused (rsc unmapped)",    "refused (bcm word)",
-                                           "refused (tcs0 readback)"};
+    static const char *const failures[] = {"refused (cmd-db unmapped)",    "refused (hfi queue full)",
+                                           "refused (gpucc unmapped)",     "refused (gicd unmapped)",
+                                           "refused (gpu unmapped)",       "refused (no memory)",
+                                           "refused (tables)",             "refused (smmu layout)",
+                                           "refused (smmu io)",            "refused (sqe absent)",
+                                           "refused (sqe not pinned)",     "refused (gpu smmu fault)",
+                                           "refused (gmu smmu fault)",     "refused (zap absent)",
+                                           "refused (zap not pinned)",     "refused (zap format)",
+                                           "refused (zap unmapped)",       "refused (zap readback)",
+                                           "refused (rsc unmapped)",       "refused (bcm word)",
+                                           "refused (tcs0 readback)",      "refused (gpu vm)",
+                                           "refused (ring rptr)",          "refused (ring attach)",
+                                           "refused (cp init base)",       "refused (cp init)",
+                                           "refused (secure mode submit)"};
     for (const char *failure : failures) {
         if (verdict && !strcmp(verdict, failure)) {
             return true;
@@ -1980,16 +1894,6 @@ static int64_t smcCall(uint64_t function, uint64_t arguments, uint64_t a2, uint6
     }
 }
 
-static uint32_t gpuRead(uint32_t reg)
-{
-    return mmioRead(gmu.gpu, 4 * reg);
-}
-
-static void gpuWrite(uint32_t reg, uint32_t value)
-{
-    mmioWrite(gmu.gpu, 4 * reg, value);
-}
-
 static void gpuWrite64(uint32_t reg, uint64_t value)
 {
     gpuWrite(reg, static_cast<uint32_t>(value));
@@ -2063,7 +1967,7 @@ static void gpuInit(uint32_t &p2s)
 
 static void pwrupList()
 {
-    volatile uint32_t *list = reinterpret_cast<volatile uint32_t *>(gmu.cp[kPwrup].cpu);
+    volatile uint32_t *list = reinterpret_cast<volatile uint32_t *>(gmu.cp[kPwrup]);
     const unsigned ifpc = sizeof(kIfpcRegs) / sizeof(kIfpcRegs[0]), pwrup = sizeof(kPwrupRegs) / sizeof(kPwrupRegs[0]);
     list[0] = 0;
     list[1] = 0;
@@ -2106,7 +2010,7 @@ static void wptrFenced(uint32_t value)
 
 static bool cpIdle(uint32_t rptr, uint32_t &elapsed)
 {
-    volatile uint32_t *shadow = reinterpret_cast<volatile uint32_t *>(gmu.cp[kShadow].cpu);
+    volatile uint32_t *shadow = reinterpret_cast<volatile uint32_t *>(gmu.cp[kShadow]);
     for (unsigned waited = 0; shadow[0] != rptr; waited += 100, elapsed += 100) {
         if (waited >= 1000000) {
             return false;
@@ -2137,8 +2041,8 @@ static const char *sqeLoad()
     const char *verdict = addonFind(addon, addonBytes, entries) ? firmwareRead(addon, addonBytes, entries, kSqePin, sqe)
                                                                 : kSqePin.absent;
     if (!verdict) {
-        memcpy(gmu.cp[kSqe].cpu, sqe + 4, kSqeBytes - 4);
-        flush_dcache64(reinterpret_cast<addr64_t>(gmu.cp[kSqe].cpu), kSqeBytes - 4, false);
+        memcpy(gmu.cp[kSqe], sqe + 4, kSqeBytes - 4);
+        flush_dcache64(reinterpret_cast<addr64_t>(gmu.cp[kSqe]), kSqeBytes - 4, false);
         barrier();
     }
     if (sqe) {
@@ -2147,18 +2051,97 @@ static const char *sqeLoad()
     return verdict;
 }
 
-static const char *levelEight(Ladder &, char *fields, size_t size)
+static int ringWrite(void *, uint32_t reg, uint32_t value)
 {
-    static const KitWords check = {"refused (smmu busy)", "refused (sid 0 routed)", "refused (smmu policy)",
-                                   "refused (gmu smmu fault)"};
+    if (reg == kRRbWptr) {
+        wptrFenced(value);
+    } else {
+        gpuWrite(reg, value);
+    }
+    return 0;
+}
+
+static int ringRead(void *, uint32_t reg, uint32_t *value)
+{
+    *value = gpuRead(reg);
+    return 0;
+}
+
+static int ringBarrier(void *)
+{
+    barrier();
+    return 0;
+}
+
+static int ringPublish(void *, const volatile uint32_t *, size_t)
+{
+    __asm__ volatile("dsb oshst" ::: "memory");
+    return 0;
+}
+
+static int ringAcquire(void *, volatile uint32_t *, size_t)
+{
+    __asm__ volatile("dmb oshld" ::: "memory");
+    return 0;
+}
+
+static const NativeAdrenoRingIo kRingIo = {nullptr, ringWrite, ringRead, ringBarrier, nullptr, nullptr};
+static const NativeAdrenoRingCache kRingCache = {nullptr, ringPublish, ringAcquire};
+
+static const char *contextOn(const unsigned *slots, NativeAdrenoGmuContextReport &report)
+{
     static const KitWords program = {"refused (cb0 enabled)", "refused (sid 0 routed)", "refused (cb0 readback)",
                                      "refused (cb0 fault)"};
     static const KitWords attach = {"refused (smmu busy)", "refused (sid 0 routed)", "refused (route readback)",
                                     "refused (cb0 fault)"};
+    const IOReturn status = NativeAdrenoGpuContextBringup(gmu.smmu.base, kSmmuBytes, 0, kCpAsid, slots[0], 0, slots[1],
+                                                          1, nullptr, &report);
+    const char *verdict = nullptr;
+    if (status) {
+        switch (report.step) {
+        case NativeAdrenoGpuContext::Prepare:
+            return "refused (tables)";
+        case NativeAdrenoGpuContext::Program:
+            verdict = kitRefusal(static_cast<ArmSmmu4KStatus>(report.program_status), program);
+            return verdict ? verdict : "refused (smmu layout)";
+        case NativeAdrenoGpuContext::Attach:
+            verdict = kitRefusal(static_cast<ArmSmmu4KStatus>(report.route_status), attach);
+            return verdict ? verdict : "refused (smmu layout)";
+        case NativeAdrenoGpuContext::VmAttach:
+        case NativeAdrenoGpuContext::Map:
+            return "refused (gpu vm)";
+        default:
+            if (!report.output_bits) {
+                return status == kIOReturnIOError ? "refused (smmu io)" : "refused (smmu layout)";
+            }
+            return "refused (no memory)";
+        }
+    }
+    NativeAdrenoGpuContext *context = NativeAdrenoGpuContextObject();
+    if (!context || context->inputBits() != kCpInputBits || report.output_bits != kCpOutputBits) {
+        return "refused (smmu layout)";
+    }
+    for (unsigned index = 0; index < kCpBuffers; index++) {
+        const NativeAdrenoMemory &buffer = context->buffer(index);
+        gmu.cp[index] = static_cast<uint8_t *>(buffer.mapping());
+        if (!gmu.cp[index] || buffer.bytes() != kCpBytes[index]) {
+            return "refused (gpu vm)";
+        }
+    }
+    return nullptr;
+}
+
+static const char *levelEight(Ladder &, char *fields, size_t size)
+{
+    static const KitWords check = {"refused (smmu busy)", "refused (sid 0 routed)", "refused (smmu policy)",
+                                   "refused (gmu smmu fault)"};
     char text[128], aperture[3][24] = {"none", "none", "none"};
     uint32_t slots[2] = {}, s2cr[2] = {}, sgfsr = 0, gic = 0, p2s = 0, elapsed = 0, status = 0, gdscr = 0, fence = 0;
     uint64_t result = 0;
     bool idle = true;
+    NativeAdrenoGmuContextReport report = {};
+    gmu.aperture[0] = 0;
+    gmu.aperture[1] = UINT32_MAX;
     const uint32_t layout = mmioRead(gmu.smmu, 0x24);
     gmu.cb0 = (1u << (((layout >> 28) & 7) + 1)) * ((layout >> 31) ? 0x10000 : 0x1000);
     snprintf(text, sizeof(text), "fuse %08x", mmioRead(gmu.misc, kSwFuse));
@@ -2167,7 +2150,7 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
     const char *verdict = scm ? "refused (scm init regs)" : nullptr;
     gmu.scmDead = scm != 0;
     if (!verdict) {
-        const uint32_t id0 = mmioRead(gmu.smmu, 0x20), id1 = mmioRead(gmu.smmu, 0x24), id2 = mmioRead(gmu.smmu, 0x28);
+        const uint32_t id0 = mmioRead(gmu.smmu, 0x20), id1 = mmioRead(gmu.smmu, 0x24);
         const unsigned count = id0 & 0xff;
         unsigned found = 0;
         bool routed = false;
@@ -2214,35 +2197,18 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
             verdict = kitRefusal(ArmSmmu4KCheckFaultedStreams(&gmu.io, gmu.cpStreams, 2, 0, &streams), check);
         }
         if (!verdict) {
-            verdict = memoryOn(gmu.cp, kCpExtents, kCpBuffers, gmu.cpTables, kCpTableBytes, kCpInputBits,
-                               gmu.cpConfig, gmu.cpResult);
-        }
-        ArmSmmu4KContextImage image = {};
-        if (!verdict) {
-            gmu.cpContext = {&gmu.cpConfig, nullptr, &gmu.cpResult, nullptr, id0, id2, kCpAsid, 1, 0, 1, 0};
-            if (ArmSmmu4KEncodeContext(&gmu.cpContext, &image) != ArmSmmu4KSuccess) {
-                verdict = "refused (smmu layout)";
-            }
-        }
-        if (!verdict) {
             mmioWrite(gmu.smmu, gmu.cb0 + kCbActlr, kActlr);
             barrier();
-            ArmSmmu4KProgramResult programmed = {};
-            verdict = kitRefusal(ArmSmmu4KProgramDisabledContext(&gmu.io, 0, &gmu.cpContext, 100000, &programmed),
-                                 program);
-        }
-        if (!verdict) {
-            ArmSmmu4KStreamResult routedTo = {};
-            verdict = kitRefusal(
-                ArmSmmu4KAttachStreams(&gmu.io, &gmu.cpRoute, gmu.cpStreams, 2, 0, &gmu.cpContext, &routedTo), attach);
+            verdict = contextOn(slots, report);
         }
     }
     if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
         verdict = "refused (gx off)";
     }
     if (!verdict) {
-        snprintf(text, sizeof(text), "gx %08x, gbif %08x %08x", mmioRead(gmu.core, kSptprac),
-                 mmioRead(gmu.gbif, kGbifHalt), mmioRead(gmu.gbif, kGbifHaltAck));
+        snprintf(text, sizeof(text), "gx %08x, gbif %08x %08x, ctx %u %u %u", mmioRead(gmu.core, kSptprac),
+                 mmioRead(gmu.gbif, kGbifHalt), mmioRead(gmu.gbif, kGbifHaltAck), report.spans,
+                 NativeAdrenoGpuContextInputBits(), report.output_bits);
         stepLine(8, 3, "gpu init", text);
         if (!mapWindow(gmu.gpu, kGpu, kGpuBytes, true)) {
             verdict = "refused (gpu unmapped)";
@@ -2253,10 +2219,12 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
                 snprintf(aperture[0], sizeof(aperture[0]), "%d", (int)available);
                 snprintf(aperture[1], sizeof(aperture[1]), "%u", (unsigned)result);
                 gmu.scmDead = available != 0;
+                gmu.aperture[0] = !available && result == 1;
                 if (!available && result) {
                     const int64_t applied = smcCall(kScmApertureCall | kScmSmc64, 4, 0xffff0000, 0xffffffff,
                                                     0xffffffff, 0xffffffff, result);
                     snprintf(aperture[2], sizeof(aperture[2]), "%d", (int)applied);
+                    gmu.aperture[1] = static_cast<uint32_t>(applied);
                     gmu.scmDead = applied != 0;
                 }
             }
@@ -2267,17 +2235,23 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
     }
     if (!verdict) {
         snprintf(text, sizeof(text), "gx %08x, sqe %u bytes, ring %08x rptr %08x, p2s %08x, aperture %s %s %s",
-                 mmioRead(gmu.core, kSptprac), kSqeBytes, kCpExtents[kRing].iova, kCpExtents[kShadow].iova, p2s,
-                 aperture[0], aperture[1], aperture[2]);
+                 mmioRead(gmu.core, kSptprac), kSqeBytes, static_cast<uint32_t>(GpuRingIova),
+                 static_cast<uint32_t>(GpuMemptrsIova), p2s, aperture[0], aperture[1], aperture[2]);
         stepLine(8, 4, "sqe", text);
         verdict = sqeLoad();
     }
     if (!verdict) {
-        gpuWrite64(kRSqeBase, kCpExtents[kSqe].iova);
-        gpuWrite64(kRRbBase, kCpExtents[kRing].iova);
-        gpuWrite(kRRbCntl, 0x20c);
-        gpuWrite64(kRRbRptrAddr, kCpExtents[kShadow].iova);
-        gpuWrite64(kRBvRptrAddr, kCpExtents[kShadow].iova + 8);
+        gpuWrite64(kRSqeBase, GpuSqeIova);
+        const IOReturn ringStatus = cpRing.attach(&kRingIo, &kRingCache, gmu.cp[kRing], GpuRingBytes, GpuRingIova,
+                                                  gmu.cp[kShadow], GpuPageBytes, GpuMemptrsIova);
+        if (ringStatus == kIOReturnIOError) {
+            verdict = "refused (ring rptr)";
+        } else if (ringStatus) {
+            verdict = "refused (ring attach)";
+        }
+    }
+    if (!verdict) {
+        gpuWrite64(kRBvRptrAddr, GpuMemptrsIova + 8);
         gpuWrite(kRSqeCntl, 1);
         barrier();
         gmu.cpStarted = true;
@@ -2290,15 +2264,15 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
                  gpuRead(kRRbRptr), gpuRead(kRRbWptr), gpuRead(kRStatus), gpuRead(kRIntStatus));
         stepLine(8, 5, "cp init", text);
         pwrupList();
-        volatile uint32_t *ring = reinterpret_cast<volatile uint32_t *>(gmu.cp[kRing].cpu);
-        for (unsigned word = 0; word < kCpInitDwords; word++) {
-            ring[word] = kCpInit[word];
+        NativeAdrenoCpInit init;
+        const NativeAdrenoCpInitConfig config = {GpuSqeIova, GpuPwrupIova, 1};
+        uint32_t unfenced = 0;
+        if (init.run(&kRingIo, &cpRing, &config, &unfenced, false)) {
+            const uint64_t base = (uint64_t)gpuRead(kRSqeBase + 1) << 32 | gpuRead(kRSqeBase);
+            verdict = base != GpuSqeIova ? "refused (cp init base)" : "refused (cp init)";
+        } else {
+            idle = cpIdle(kCpInitDwords, elapsed);
         }
-        ring[7] = kCpExtents[kPwrup].iova;
-        ring[8] = 0;
-        barrier();
-        wptrFenced(kCpInitDwords);
-        idle = cpIdle(kCpInitDwords, elapsed);
     }
     uint32_t set[5] = {};
     if (!gxWords(status, gdscr, fence) && !portFailure(verdict)) {
@@ -2668,12 +2642,12 @@ static const char *levelNine(Ladder &state, char *fields, size_t size)
         snprintf(text, sizeof(text), "auth %d %d, gx %08x, rptr %08x wptr %08x, status %08x", (int)pas.x0, (int)pas.x1,
                  mmioRead(gmu.core, kSptprac), gpuRead(kRRbRptr), gpuRead(kRRbWptr), gpuRead(kRStatus));
         stepLine(9, 6, "secure mode", text);
-        volatile uint32_t *ring = reinterpret_cast<volatile uint32_t *>(gmu.cp[kRing].cpu);
-        ring[kCpInitDwords] = kSecureMode;
-        ring[kCpInitDwords + 1] = 0;
-        barrier();
-        wptrFenced(kSecureDwords);
-        idle = cpIdle(kSecureDwords, elapsed);
+        const uint32_t secure[2] = {kSecureMode, 0};
+        if (cpRing.submitUnfenced(secure, 2)) {
+            verdict = "refused (secure mode submit)";
+        } else {
+            idle = cpIdle(kSecureDwords, elapsed);
+        }
     }
     if (!gxWords(status, gdscr, fence) && !portFailure(verdict)) {
         verdict = "refused (gpucc unmapped)";
@@ -2742,7 +2716,7 @@ static const char *levelNine(Ladder &state, char *fields, size_t size)
 static void runLadder(void *, wait_result_t)
 {
     static const char *(*const levels[kMaxLevel])(Ladder &, char *, size_t) = {
-        levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight, levelNine};
+        levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight, levelNine, levelTen};
     char fields[224];
     IOSleep(10000);
     for (unsigned level = 1; level <= ladder.last; level++) {

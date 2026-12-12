@@ -680,17 +680,23 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   UniXNU/UniXNU-sheng@1dea4c65, `scripts/software-aes-26C5035r.json`, from that commit, `package/network/Ethernet.cpp`,
   written after `package/ShengEthernet.cpp` of that commit, `scripts/net-ether-26C5035r.json`, from that commit,
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d, and
-  `package/gpu/Gpu.cpp`, written after `PadA750ClockObserve.inc`, `PadA750RpmhObserve.inc`, `PadA750SmmuObserve.inc`,
-  `PadA750GmuClocks.inc`, `PadA750GmuDma.inc`, `PadA750GmuFirmware.inc`, `PadA750HfiStartup.inc`, `PadA750GpuDma.inc`,
-  `PadA750Cp.inc` and `PadA750Zap.inc` in `package` of breezeczz/UniXNU-caihong@53670d2, Copyright (c) 2026, UniXNU
-  contributors, whose `LICENSE` is BSD-2-Clause-Patent. The kernel built here carries ShengUfs, Copyright (c) 2026,
-  blu-sharky, whose `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d,
-  Copyright (c) 2026, NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and
-  `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5 and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each
-  Copyright (c) 2026, ArmVirtPlatform contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds
-  the boot shim with `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with
-  `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and
-  `trust_entries` of `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
+  `package/gpu/Gpu.cpp`, `Gpu.h` and `Metal.cpp`, written after `PadA750ClockObserve.inc`, `PadA750RpmhObserve.inc`,
+  `PadA750SmmuObserve.inc`, `PadA750GmuClocks.inc`, `PadA750GmuDma.inc`, `PadA750GmuFirmware.inc`,
+  `PadA750HfiStartup.inc`, `PadA750GpuDma.inc`, `PadA750Cp.inc`, `PadA750Zap.inc`, `PadA750ClientVm.inc` and
+  `PadA750Graphics.inc` in `package` of breezeczz/UniXNU-caihong@53670d2, with its publish order and interrupt handler,
+  and its coherence proof after `PadA750Coherence.inc` and `PadA750ImportedRead.inc` of the same commit, and the views
+  of UniXNU's Adreno740 sources in `scripts/build-tb321fu-legacy-display.py`, written after `pad_a750_vm_sources.py` and
+  `build_pad_a750_dma.py` in its `scripts`, Copyright (c) 2026, UniXNU contributors, whose `LICENSE` is
+  BSD-2-Clause-Patent. The kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is
+  BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026,
+  NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` and
+  `NativeGOPPresenter.cpp` of UniXNU/GopFramebuffer@b0d812d5 and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each
+  Copyright (c) 2026, ArmVirtPlatform contributors, whose `LICENSE` is BSD-2-Clause-Patent.
+  `scripts/build-tb321fu-legacy-display.py` runs `scripts/build-adreno740-accelerator.py` and loads
+  `scripts/xnu_symbols.py` of UniXNU@0c1bac3d from the build tree. The package workflow builds the boot shim with
+  `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
+  both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
+  `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
   `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
@@ -709,7 +715,12 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   its open rule in `package/BootLogOpen.h`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
   `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
   `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
-  `ArmSmmu4KStreams.c` and `ArmSmmu4KMmio.c` of `kits/ArmSmmu4K` in UniXNU@0c1bac3d, Copyright (c) 2026 ArmSmmu4K
-  contributors, whose `LICENSE` is MIT, which `scripts/build-tb321fu-legacy-display.py` compiles from the UniXNU
-  checkout. The trustcache artifact's `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c` of
-  UniXNU@0c1bac3d, whose SPDX line names MIT.
+  `ArmSmmu4KStreams.c`, `ArmSmmu4KMmio.c` and `ArmSmmu4KLive.c` of `kits/ArmSmmu4K` in UniXNU@0c1bac3d, Copyright (c)
+  2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which `scripts/build-tb321fu-legacy-display.py` compiles from
+  the UniXNU checkout. Its Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them
+  through that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose
+  `LICENSE` is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit,
+  Copyright (c) 2026 NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links `AdrenoPM4.c` of
+  `kits/AdrenoPM4`, Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache artifact's
+  `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names
+  MIT.

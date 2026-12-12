@@ -9,6 +9,7 @@ import os
 import shutil
 import struct
 import subprocess
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,14 +32,169 @@ NET_HEADERS_GIT = 'https://github.com/apple-oss-distributions/IONetworkingFamily
 KERNEL_TEXT = ('d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9',
                0xfffffe000ba90000, 0xfffffe000c4a0000)
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
-          'NativeHalfCodes.h')
+          'NativeHalfCodes.h', 'NativeGOPPresenter.cpp')
 BOARD = ('_native_', '_sheng_')
-KIT = ('ArmSmmu4K', 'ArmSmmu4KContext', 'ArmSmmu4KProgram', 'ArmSmmu4KStreams', 'ArmSmmu4KMmio')
-OFF_STATE = ('_native_adreno_fences', '_native_adreno_fences_detail', '_native_gpu_trace_enabled',
-             '_native_gpu_trace_record')
+KIT = ('ArmSmmu4K', 'ArmSmmu4KContext', 'ArmSmmu4KProgram', 'ArmSmmu4KStreams', 'ArmSmmu4KMmio', 'ArmSmmu4KLive')
+GOP_INIT = '__GLOBAL__sub_I_NativeGOPPresenter.cpp'
+ACCELERATOR_INIT = '__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp'
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
            '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', INIT, '_native_software_aes_load',
-           '_native_software_aes_start', AES_INIT, '_native_ethernet_load', '_native_ethernet_start', NET_INIT)
+           '_native_software_aes_start', AES_INIT, '_native_ethernet_load', '_native_ethernet_start', NET_INIT,
+           GOP_INIT, ACCELERATOR_INIT)
+ADRENO = ('NativeAdrenoGpuContext', 'NativeAdrenoSmmuContext', 'NativeAdrenoSmmuMemory', 'NativeAdrenoPool',
+          'NativeAdrenoCpu', 'NativeAdrenoRing', 'NativeAdrenoCpInit', 'NativeAdrenoPreempt', 'NativeAdrenoPwrup',
+          'NativeAdrenoSha256', 'NativeAdrenoTimer', 'NativeAdrenoVm', 'NativeAdrenoUserClient', 'NativeAdrenoMemory',
+          'NativeAdrenoSubmit', 'NativeAdrenoPublish')
+ACCELERATOR = ('NativeAdrenoAccelerator.late.o', 'original-bindings.o', 'original-addresses.o')
+ACCELERATOR_FIXTURE = f'ioaccelerator-base-abi-{BUILD}.json'
+VIEWS = {
+    'NativeAdrenoGpuContext.cpp': (
+        ('static const uint64_t kIovas[GpuBufferCount]={GpuSqeIova,GpuRingIova,GpuMemptrsIova,'
+         'GpuPwrupIova,GpuScratchIova,\n'
+         '    GpuPreemptRecordIova,GpuPreemptRecord1Iova,GpuPreemptSmmuIova,GpuPreemptSmmu1Iova,'
+         'GpuRing1Iova,GpuMemptrs1Iova};\n'
+         'static const size_t kBytes[GpuBufferCount]={GpuSqeBytes,GpuRingBytes,GpuPageBytes,'
+         'GpuPageBytes,GpuPageBytes,\n'
+         '    GpuPreemptRecordBytes,GpuPreemptRecordBytes,GpuPageBytes,GpuPageBytes,GpuRingBytes,'
+         'GpuPageBytes};\n',
+         'static const unsigned kKernelBuffers=5;\n'
+         'static const uint64_t kIovas[kKernelBuffers]={GpuSqeIova,GpuRingIova,GpuMemptrsIova,'
+         'GpuPwrupIova,GpuScratchIova};\n'
+         'static const size_t kBytes[kKernelBuffers]={0x15000,GpuRingBytes,GpuPageBytes,GpuPageBytes,'
+         'GpuPageBytes};\n'
+         'static const unsigned kPermissions[kKernelBuffers]={5u,13u,15u,15u,7u};\n', 1),
+        ('        input_bits_=NativeAdrenoSmmuInputBits(report->id2);\n',
+         '        input_bits_=NativeAdrenoSmmuInputBits(report->id2);\n'
+         '        if(input_bits_>39)input_bits_=39;\n', 1),
+        ('unsigned i=0;!status && i<GpuBufferCount;++i',
+         'unsigned i=0;!status && i<kKernelBuffers;++i', 3),
+        ('        if(!status)status=buffers_[i].declareSynchronized();\n',
+         '        if(!status)status=buffers_[i].declareSynchronized();\n'
+         '        if(!status && i)status=buffers_[i].makeWriteCombined();\n', 1),
+        ('status=vm_.map(&buffers_[i],0,kIovas[i],i?3u:5u,0,2,&handles_[i]);',
+         'status=vm_.map(&buffers_[i],0,kIovas[i],kPermissions[i],0,2,&handles_[i]);', 1),
+        ('status=p->vm_.map(&buffers_[i],0,kIovas[i],i?3u:5u,0,2,&p->handles_[i]);',
+         'status=p->vm_.map(&buffers_[i],0,kIovas[i],kPermissions[i],0,2,&p->handles_[i]);', 1),
+        ('    for(unsigned i=0;i<GpuBufferCount;++i) {\n',
+         '    for(unsigned i=0;i<kKernelBuffers;++i) {\n', 1),
+    ),
+    'NativeAdrenoMemory.cpp': (
+        ('/* Frees of an owned BO whose first pages a user task still maps: [0] count, [1] the last '
+         "mapping's page number. */\n"
+         'extern "C" {volatile uint32_t native_adreno_free_user_mapped[2];}\n'
+         'extern "C" unsigned int native_pmap_user_mappings(ppnum_t,void **,uint64_t *,char *) '
+         '__attribute__((weak_import));\n',
+         '', 1),
+        ('    if(descriptor_ && !system_ && native_pmap_user_mappings && spans_) {\n'
+         '        /* A page a user task still maps (a BO view over physical pages holds no reference '
+         'to them) is counted before the pages are freed:\n'
+         '         * the first page of up to 64 spans, then which process maps it. XNU frees such a '
+         'page under the mapping (pmap_assert_free). A view\n'
+         '         * of system memory maps its VM object, which keeps the pages until the view goes. '
+         '*/\n'
+         '        for(size_t i=0;i<span_count_ && i<64;++i) {\n'
+         '            char name[17]={};void *pmap=nullptr;uint64_t va=0;\n'
+         '            if(native_pmap_user_mappings((ppnum_t)(spans_[i].physical>>12),&pmap,&va,name)) '
+         '{\n'
+         '                native_adreno_free_user_mapped[0]=native_adreno_free_user_mapped[0]+1;\n'
+         '                native_adreno_free_user_mapped[1]=(uint32_t)(va>>12);\n'
+         '                break;\n'
+         '            }\n'
+         '        }\n'
+         '    }\n',
+         '', 1),
+    ),
+    'NativeAdrenoSubmit.cpp': (
+        ('    /* A fence that stops while the CP sits idle with work in the ring (int-317 hung with '
+         'RBBM idle, RPTR short of WPTR, both threads at the same\n'
+         '     * cache clean) is nearly always a write pointer the CP never took: giving it again '
+         'after a few waits ends it in a couple of milliseconds\n'
+         '     * (i343: 206 of 213 stalls ended at the second stage, 60 to 85 ms each, most of it the '
+         '100 waits before the write). After 10 waits now:\n'
+         '     * i469 stalled 143 times in about 200 s, each a visible hitch. The same value written '
+         'again changes nothing when the CP is busy. */\n'
+         '    /* After 10 waits the translations are dropped and the write pointer is given again. '
+         'i494/i495 measured what ends these: a job lasts about\n'
+         '     * 5 ms against 1 ms waits, so most "stalls" are ordinary jobs still running; the write '
+         'pointer is never dropped (fenced writes saw no\n'
+         '     * drop) and invalidating at map time changed nothing. i553: the handler ran on 6712 of '
+         '6911 jobs. It now waits for 50 ms without\n'
+         '     * progress, measured in time (a timed-out wait is one poll, 100 us or less), and so '
+         'does the snapshot below. */\n'
+         '    if(kick_due && !working) {\n'
+         '        native_adreno_unstick[0]=native_adreno_unstick[0]+1;'
+         'native_adreno_unstick[1]=stall_fence;stall_stage=1;\n'
+         '        const uint32_t r0=stalled->readPointer(),w0=stalled->writePointer()&0xffff;\n'
+         '        (void)vm_->invalidateTlb();(void)stalled->kick();\n'
+         '        stall_kick_us=now;\n'
+         '        log(stall_fence,1,pending,r0&0xffff,w0);\n'
+         '    }\n'
+         '    /* Still stopped well after that: the way a6xx drains the bus before a reset, which '
+         'lets a write that was never acknowledged end. */\n'
+         '    if(now && stage_due(stall_stage,1,pending,200000)) {\n'
+         '        uint32_t ack[2]={};\n'
+         '        native_adreno_unstick[4]=native_adreno_unstick[4]+1;'
+         'native_adreno_unstick[7]=stall_fence;stall_stage=3;\n'
+         '        const uint32_t r0=stalled->readPointer(),w0=stalled->writePointer()&0xffff;\n'
+         '        (void)stalled->drainBus(ack);\n'
+         '        native_adreno_unstick[5]=ack[0];native_adreno_unstick[6]=ack[1];\n'
+         '        log(stall_fence,3,pending,r0&0xffff,w0);\n'
+         '    }\n',
+         '    if(kick_due && !working)stall_stage=1;\n', 1),
+    ),
+    'NativeAdrenoPublish.cpp': (
+        ('enum : UInt32 {NativeAdrenoExportMethod=0x7100,NativeAdrenoExportMaxPiece=3968};\n'
+         'extern "C" int boot_log_export_put(uint32_t generation,uint32_t total,uint32_t offset,const '
+         'void *data,uint32_t size) __attribute__((weak_import));\n',
+         'enum : UInt32 {NativeAdrenoExportMethod=0x7100};\n', 1),
+        ('        struct Piece {uint32_t generation,total,offset,bytes;};\n'
+         '        char caller[20]={};proc_selfname(caller,sizeof caller);\n'
+         '        Piece piece{};\n'
+         '        if(input && input_size>=sizeof(piece))memcpy(&piece,input,sizeof(piece));\n'
+         '        const bool valid=!output_size && input && input_size>=sizeof(piece) && piece.bytes '
+         '&& piece.bytes<=NativeAdrenoExportMaxPiece &&\n'
+         '            input_size==sizeof(piece)+piece.bytes && isRenderServer(caller,sizeof caller);\n'
+         '        const int stored=valid && boot_log_export_put?boot_log_export_put(piece.generation,'
+         'piece.total,piece.offset,\n'
+         '            static_cast<const uint8_t *>(input)+sizeof(piece),piece.bytes):-1;\n'
+         '        if(stored) {native_adreno_export_stats[1]=native_adreno_export_stats[1]+1;return '
+         'kIOReturnBadArgument;}\n'
+         '        native_adreno_export_stats[0]=native_adreno_export_stats[0]+1;\n'
+         '        native_adreno_export_stats[2]=piece.generation;'
+         'native_adreno_export_stats[3]=piece.total;\n'
+         '        return kIOReturnSuccess;\n',
+         '        native_adreno_export_stats[1]=native_adreno_export_stats[1]+1;\n'
+         '        return kIOReturnBadArgument;\n', 1),
+        ('    if(observed && kit==uint32_t(ArmSmmu4KFault)) {\n'
+         '        uint32_t far[3]={};\n'
+         '        if(!g.context->clearFault(image[7],far)) {\n'
+         '            native_adreno_cp_image[18]=far[0];native_adreno_cp_image[19]=far[1];'
+         'native_adreno_cp_image[20]=far[2];\n'
+         '            const IOReturn again=g.context->observeContext(&kit,image);\n'
+         '            native_adreno_cp_image[21]=kit|0x100;\n'
+         "            /* The GPU touched an address the probe's table does not map: the switch itself "
+         'worked. */\n'
+         '            if(!again && !status && !freed)return kIOReturnSuccess;\n'
+         '        }\n'
+         '    }\n',
+         '', 1),
+        ("        /* The CP's switch must reach the bank: one NOP submission on a fresh address space,"
+         " then the bank's TTBR0 is read back. A\n"
+         "         * switch that did not land falls back to the CPU's. */\n"
+         '        const IOReturn checked=checkCpSwitch();\n'
+         '        native_adreno_cp_aperture[2]=uint32_t(checked);\n'
+         '        if(checked && !submit->outstanding())(void)submit->setTableSwitching(1,\n'
+         '            [](void *cookie,uint64_t ttbr0)->IOReturn {return '
+         'static_cast<NativeAdrenoGpuContext *>(cookie)->writeTtbr0(ttbr0);},g.context);\n',
+         '        const IOReturn checked=checkCpSwitch();\n'
+         '        native_adreno_cp_aperture[2]=uint32_t(checked);\n'
+         '        if(checked) {\n'
+         '            service->detach(IOService::getPlatform());\n'
+         '            service->release();\n'
+         '            return checked;\n'
+         '        }\n', 1),
+    ),
+}
 
 
 def helper(name, path):
@@ -428,16 +584,61 @@ def weak_imports(nm, paths):
     return found, signed
 
 
-def hook_failures(nm, objects, storage, drop=()):
+def view(source, edits, out):
+    text = source.read_text()
+    for old, new, count in edits:
+        found = text.count(old)
+        require(found == count, f'{source.name} holds {found} of the text its view replaces {count} times, '
+                f'{old.strip().splitlines()[0][:60]!r}: the pin moved it')
+        text = text.replace(old, new)
+    path = out / source.name
+    path.write_text(text)
+    return path
+
+
+def kernel_symbols(tree, nm):
+    names = helper('xnu_symbols', tree / 'scripts/xnu_symbols.py').kernel_names(tree)
+    resource = Path(run(['xcrun', 'clang', '-print-resource-dir']).strip())
+    builtins = [path for path in (*sorted((tree / '.cache/fakeroot/usr/local/lib/kernel').glob('*.a')),
+                                  resource / 'lib/darwin/libclang_rt.cc_kext.a') if path.is_file()]
+    require(names, 'the kernel objects of link.filelist define no symbol: a kernel pass runs before this recipe')
+    require(builtins, 'no archive of the kernel link\'s compiler builtins is in the tree or the toolchain')
+    return names | symbols(nm, builtins)[0], builtins
+
+
+def profile_archives(tree, catalog, arch):
+    profile = catalog.resolve().parent / 'profiles/arch' / arch / 'profile.toml'
+    require(profile.is_file(), f'{profile} is missing: the kernel link force-loads the archives of its components')
+    entries = {entry['id']: entry for entry in tomllib.loads(catalog.read_text())['component']}
+    names = tomllib.loads(profile.read_text()).get('components', {}).get('include', [])
+    require(names and all(name in entries for name in names),
+            f'{profile} includes no component or one that {catalog} does not list: {names}')
+    archives = [tree / path for name in names for path in entries[name].get('outputs', []) if path.endswith('.a')]
+    require(archives and all(path.is_file() for path in archives),
+            f'the archives of {profile}\'s components are missing: ' + ', '.join(str(path) for path in archives) +
+            '; the kernel archive plan builds them before this recipe')
+    return archives
+
+
+def imported(name):
+    return name[1:-len('.ptrauth')] if name.startswith('l_') and name.endswith('.ptrauth') else name
+
+
+def hook_failures(nm, objects, storage, kernel, ux, linked):
     defined, wanted = symbols(nm, objects)
-    defined -= set(drop)
     elsewhere = symbols(nm, [storage])[0]
     weak, signed = weak_imports(nm, objects)
+    known = defined | elsewhere | kernel
+    others = ', '.join([storage.name, *(path.name for path in linked)])
     found = [f'{name} is not defined in the archive' for name in DEFINED if name not in defined]
-    found += [f'{name} is imported and defined neither in the archive nor in {storage.name}'
-              for name in sorted(wanted - defined - elsewhere) if name.startswith(BOARD)]
-    found += [f'{name} is a weak import that neither the archive nor {storage.name} defines, which a static kernel '
-              'link refuses' for name in sorted(weak - defined - elsewhere)]
+    found += [f'{name} is imported and defined neither in the archive, nor in {others}, nor in the kernel'
+              for name in sorted(wanted - known) if name.startswith(BOARD)]
+    found += [f'{name} is a weak import that neither the archive, {others} nor the kernel defines, which a '
+              'static kernel link refuses' for name in sorted(weak - known)]
+    for path in ux:
+        if path in objects:
+            found += [f'{name} is an import of {path.name} that neither the archive, {others} nor the kernel '
+                      'defines' for name in sorted({imported(name) for name in symbols(nm, [path])[1]} - known)]
     resolved = sorted(name for name in (wanted | weak) - defined if name in elsewhere and
                       (name.startswith(BOARD) or name in weak))
     return found, resolved, signed
@@ -563,36 +764,99 @@ def main():
     kit_objects = [kit_out / f'{name}.o' for name in KIT]
     for kit_source, kit_object in zip(kit_sources, kit_objects):
         compile_source(build, target, c_record, kit_source, kit_object, ['-I', str(kit)])
-    passed(f'arm-smmu-4k: {", ".join(KIT)} of {kit} with the kernel C recipe, for the GMU context bank of Gpu.cpp')
-    gpu_source = device / 'package/gpu/Gpu.cpp'
-    gpu = out / 'Gpu.o'
-    compile_source(build, target, record, gpu_source, gpu, ['-I', str(kit), *includes])
+    passed(f'arm-smmu-4k: {", ".join(KIT)} of {kit} with the kernel C recipe, for the GMU and GPU context banks')
+    adreno, pm4, catalog = tree / 'drivers/Adreno740', tree / 'kits/AdrenoPM4', tree / 'components.toml'
+    require(catalog.is_symlink(),
+            f'{catalog} is no link: the script finds the UniXNU checkout\'s drivers/Adreno740 through the tree\'s '
+            'link to the checkout\'s components.toml')
+    checkout = catalog.resolve().parent / 'drivers/Adreno740'
+    require(adreno.is_symlink() or not adreno.exists(),
+            f'{adreno} is no link: the tree takes drivers/Adreno740 only by this script\'s link to {checkout}')
+    if adreno.is_symlink():
+        adreno.unlink()
+    adreno.symlink_to(checkout)
+    adreno_sources = [adreno / f'{name}.cpp' for name in ADRENO]
+    require(all(path.is_file() for path in adreno_sources) and (adreno / 'LICENSE').is_file() and
+            (pm4 / 'AdrenoPM4.c').is_file() and (pm4 / 'LICENSE').is_file(),
+            f'{adreno} or {pm4} lacks the sources of the Metal device or their LICENSE: board.toml includes AdrenoPM4 '
+            f'so that the build tree links it, and this script links drivers/Adreno740 to {checkout}')
+    adreno_out = out / 'adreno740'
+    adreno_out.mkdir()
+    pm4_object = adreno_out / 'AdrenoPM4.o'
+    compile_source(build, target, c_record, pm4 / 'AdrenoPM4.c', pm4_object, ['-I', str(pm4)])
+    gpu_includes = ['-I', str(adreno), '-I', str(kit), '-I', str(pm4), *includes]
+    adreno_objects, views = [], []
+    for adreno_source in adreno_sources:
+        if adreno_source.name in VIEWS:
+            adreno_source = view(adreno_source, VIEWS[adreno_source.name], adreno_out)
+            views.append(adreno_source)
+        adreno_object = adreno_out / f'{adreno_source.stem}.o'
+        compile_source(build, target, record, adreno_source, adreno_object, gpu_includes)
+        adreno_objects.append(adreno_object)
+    passed(f'adreno740: {len(ADRENO)} sources of {adreno}, linked to {checkout}, with the kernel IOKit recipe, '
+           'the views of ' +
+           ', '.join(f'{name} ({len(edits)} counted replacements)' for name, edits in VIEWS.items()) +
+           f', and AdrenoPM4.c of {pm4} with the kernel C recipe')
+    require(target.ARCH == 'arm64e' and target.IOS_VERSION.split('.')[0] == '27',
+            'the accelerator recipe binds the arm64e fileset of the 27 profile')
+    accelerator_recipe = tree / 'scripts/build-adreno740-accelerator.py'
+    print(run(['python3', accelerator_recipe], cwd=tree), end='')
+    accelerator_out = tree / 'build/adreno740-accelerator'
+    accelerator_report = json.loads((accelerator_out / 'build-report.json').read_text())
+    plan_path = tree / 'build/gpu-analysis' / ACCELERATOR_FIXTURE
+    plan = json.loads(plan_path.read_text())
+    require(accelerator_report['original_abi_sha256'] == sha(plan_path) and plan['base_class'] == 'IOAccelerator',
+            f'the accelerator recipe bound another fixture than its {ACCELERATOR_FIXTURE}')
+    require(sha(plan_path) == sha(tree / 'scripts/data' / ACCELERATOR_FIXTURE),
+            f'{plan_path} is not scripts/data/{ACCELERATOR_FIXTURE} of the UniXNU tree')
+    same_collection(abi, plan, ACCELERATOR_FIXTURE)
+    accelerator_objects = [accelerator_out / name for name in ACCELERATOR]
+    require(all(path.is_file() for path in accelerator_objects), f'{accelerator_out} lacks ' + ', '.join(ACCELERATOR))
+    passed(f'accelerator: AGXAccelerator of {accelerator_recipe.name} over the IOAccelerator of {ACCELERATOR_FIXTURE}, '
+           f'kernelcache {plan["kernelcache_sha256"][:8]} at slide {plan["collection_slide"]}')
+    print(run(['python3', tree / 'scripts/build-arm-driver.py', 'NativeGOPPresenter'], cwd=tree), end='')
+    gop_late = out / 'NativeGOPPresenter.late.o'
+    run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={GOP_INIT}',
+         tree / 'build/native-gop-presenter/NativeGOPPresenter.o', gop_late])
+    gpu_source, metal_source = device / 'package/gpu/Gpu.cpp', device / 'package/gpu/Metal.cpp'
+    gpu, metal = out / 'Gpu.o', out / 'Metal.o'
+    compile_source(build, target, record, gpu_source, gpu, gpu_includes)
+    compile_source(build, target, record, metal_source, metal, gpu_includes)
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
-    objects = [late, *originals, *aes_objects, *net_objects, *kit_objects, gpu, display]
+    objects = [late, *originals, *aes_objects, *net_objects, *kit_objects, pm4_object, *adreno_objects,
+               *accelerator_objects, gop_late, gpu, metal, display]
+    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
-    failures, resolved, signed = hook_failures(nm, objects, storage)
-    red = hook_failures(nm, objects[:-1], storage)[0]
-    off = hook_failures(nm, objects, storage, OFF_STATE)[0]
-    weak_red = [name for name in OFF_STATE if any(line.startswith(f'{name} is a weak import') for line in off)]
-    strong_red = [name for name in OFF_STATE if any(line.startswith(f'{name} is imported and') for line in off)]
-    if (failures or not any(f'nor in {storage.name}' in line for line in red) or
-            set(weak_red) | set(strong_red) != set(OFF_STATE) or not weak_red):
+    kernel, builtins = kernel_symbols(tree, nm)
+    linked = profile_archives(tree, catalog, target.ARCH)
+    kernel |= symbols(nm, linked)[0]
+    failures, resolved, signed = hook_failures(nm, objects, storage, kernel, ux, linked)
+    red = hook_failures(nm, objects[:-1], storage, kernel, ux, linked)[0]
+    publish = adreno_out / 'NativeAdrenoPublish.o'
+    unpublished = hook_failures(nm, [path for path in objects if path != publish], storage, kernel, ux, linked)[0]
+    if (failures or not any('nor in the kernel' in line for line in red) or
+            not any(line.startswith('_native_adreno_fences ') for line in unpublished)):
         raise SystemExit('the display imports:\n' + '\n'.join(
-            failures or ['an archive without Display.o or without its four off-state definitions passes']))
-    passed('imports: every native_ and sheng_ import and every weak import of the archive is defined in it or, for ' +
-           (', '.join(resolved) or 'none') + f', in {storage.name}, with ' +
+            failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
+    passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
+           f'{len(ux) - 2} UniXNU objects, Gpu.o and Metal.o is defined in it, in {storage.name} (' +
+           (', '.join(resolved) or 'none') +
+           ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
+           ', '.join(path.name for path in linked) + ', with ' +
            (', '.join(sorted(signed)) or 'no signed pointer entry') + ' read as the imports they sign, each an '
-           'import of its object; the probes, the guard and the mapping hook are '
-           'defined; the archive without Display.o refused, and without the four off-state definitions refused (' +
-           ', '.join(weak_red) + ' as weak imports)')
+           'import of its object; the probes, the guard, the mapping hook and the presenter\'s and the '
+           'accelerator\'s initializers are defined; the archive without Display.o refused, and without '
+           'NativeAdrenoPublish.o refused')
     archive = out / 'libNativeLegacyDisplay.late.a'
     archive.unlink(missing_ok=True)
     run(['xcrun', 'ar', 'rcs', archive, *objects])
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
-               [source, aes_source, net_source, *kit_sources, gpu_source, fixture, aes_fixture, net_fixture,
+               [source, aes_source, net_source, *kit_sources, pm4 / 'AdrenoPM4.c', *adreno_sources, *views,
+                adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
+                gpu_source.with_name('Gpu.h'), metal_source, fixture, aes_fixture, net_fixture,
                 *sorted(headers.glob('*.h')), Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),

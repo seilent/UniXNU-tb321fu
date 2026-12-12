@@ -12,7 +12,7 @@ example = false
 
 [components]
 include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "AppleKeyStoreState", "GopFramebuffer", "SoftwareAES",
-           "ArmSmmu4K"]
+           "ArmSmmu4K", "AdrenoPM4"]
 
 [kernel]
 defconfig = "tb321fu_macos_defconfig"

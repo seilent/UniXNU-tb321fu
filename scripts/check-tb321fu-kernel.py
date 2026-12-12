@@ -15,7 +15,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_keyevents_allocate', '_native_initproc_trace', '_native_legacy_display_probe',
            '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard',
            '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start',
-           '_native_crash_exit_trace', '_native_tb321fu_gpu_start')
+           '_native_crash_exit_trace', '_native_tb321fu_gpu_start', '_native_adreno_publish', '_native_gpu_dcvs',
+           '_native_gop_handoff_call')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0')
@@ -38,6 +39,14 @@ PINS = firmware_pin()
 GPU_SOURCE = Path(__file__).resolve().parents[1] / 'package/gpu/Gpu.cpp'
 GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level %u %s, %s\n',
        b'tb321fu gpu: level %u step %u %s, %s\n',
+       b'tb321fu gpu: metal open %u %s, type %x, macf %d, resolver %x, attach %u\n',
+       b'tb321fu gpu: metal clients, opens %u closes %u foreign %u busy %u grants %u, log %u\n',
+       b'tb321fu gpu: metal gpu, fences %u %u, wake %u %u %u, hangs %u %u, faults %u, fsr %08x far %016llx, '
+       b'irq %08x spi %u, gx %08x\n',
+       b'tb321fu gpu: metal memory, free %u, refused %u %u %u %u %u, status %08x %08x %08x %08x %08x, '
+       b'mib %u %u %u %u %u\n',
+       b'tb321fu gpu: metal fault, fence %u, fsr %08x far %08x%08x fsynr %08x, irq %08x cp %08x protect %08x '
+       b'hw %08x rbbm %08x, rptr %s wptr %s\n',
        *(text.encode() + b'\0' for pin, _ in PINS for text in (pin[0], pin[3])))
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
@@ -52,12 +61,14 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_NativeAES.cpp'),
          ('_native_legacy_display_probe', '_native_ethernet_load'),
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_Ethernet.cpp'),
+         ('_native_legacy_display_probe', '__GLOBAL__sub_I_NativeGOPPresenter.cpp'),
          ('_native_legacy_display_late_probe', '_native_software_aes_start'),
          ('_native_legacy_display_late_probe', '_native_ethernet_start'),
          ('_native_legacy_display_late_probe', '_native_tb321fu_gpu_start'))
 WINDOW = ('_native_legacy_display_probe', '__ZN11OSMetaClass10preModLoadEPKc', '__ZN11OSMetaClass11postModLoadEPv',
           ('_native_software_aes_load', '_native_ethernet_load'),
-          ('__GLOBAL__sub_I_NativeAES.cpp', '__GLOBAL__sub_I_Ethernet.cpp'))
+          ('__GLOBAL__sub_I_NativeAES.cpp', '__GLOBAL__sub_I_Ethernet.cpp',
+           '__GLOBAL__sub_I_NativeGOPPresenter.cpp'))
 BL, BL_MASK = 0x94000000, 0x3ffffff
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26

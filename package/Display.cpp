@@ -21,6 +21,7 @@
 
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void) __asm__("__GLOBAL__sub_I_NativeLegacyDisplay.cpp");
+extern "C" void native_gop_presenter_static_init(void) __asm__("__GLOBAL__sub_I_NativeGOPPresenter.cpp");
 extern "C" void native_aes_static_init(void) __asm__("__GLOBAL__sub_I_NativeAES.cpp");
 extern "C" void native_ethernet_static_init(void) __asm__("__GLOBAL__sub_I_Ethernet.cpp");
 extern "C" IOService *native_legacy_display_allocate(void);
@@ -508,30 +509,6 @@ uint64_t native_legacy_surface_allocation(OSObject *surface)
     return memory ? memory->getLength() : 0;
 }
 
-bool native_adreno_fences_detail(uint32_t *submitted, uint32_t *retired, uint32_t *detail)
-{
-    if (!submitted || !retired) {
-        return false;
-    }
-    *submitted = 0;
-    *retired = 0;
-    return true;
-}
-
-bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
-{
-    return native_adreno_fences_detail(submitted, retired, nullptr);
-}
-
-int native_gpu_trace_enabled(void)
-{
-    return 0;
-}
-
-void native_gpu_trace_record(uint32_t event, uint32_t pid, const uint64_t *values, uint32_t count)
-{
-}
-
 void native_legacy_display_probe(void)
 {
     if (native_legacy_stage) {
@@ -549,6 +526,7 @@ void native_legacy_display_probe(void)
         return;
     }
     native_legacy_display_static_init();
+    native_gop_presenter_static_init();
     if (aes) {
         native_aes_static_init();
     }
