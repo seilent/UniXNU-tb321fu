@@ -666,16 +666,16 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   written after `package/ShengEthernet.cpp` of that commit, `scripts/net-ether-26C5035r.json`, from that commit,
   `scripts/build-tb321fu-source-storage.py`, written after `build-sheng-source-storage.py` in UniXNU@0c1bac3d, and
   `package/gpu/Gpu.cpp`, written after `PadA750ClockObserve.inc`, `PadA750RpmhObserve.inc`, `PadA750SmmuObserve.inc`,
-  `PadA750GmuClocks.inc`, `PadA750GmuDma.inc`, `PadA750GmuFirmware.inc`, `PadA750HfiStartup.inc`, `PadA750GpuDma.inc`
-  and `PadA750Cp.inc` in `package` of breezeczz/UniXNU-caihong@53670d2, Copyright (c) 2026, UniXNU contributors, whose
-  `LICENSE` is BSD-2-Clause-Patent. The kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose
-  `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026,
-  NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` of
-  UniXNU/GopFramebuffer@b0d812d5 and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each Copyright (c) 2026,
-  ArmVirtPlatform contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds the boot shim with
-  `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
-  both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
-  `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
+  `PadA750GmuClocks.inc`, `PadA750GmuDma.inc`, `PadA750GmuFirmware.inc`, `PadA750HfiStartup.inc`, `PadA750GpuDma.inc`,
+  `PadA750Cp.inc` and `PadA750Zap.inc` in `package` of breezeczz/UniXNU-caihong@53670d2, Copyright (c) 2026, UniXNU
+  contributors, whose `LICENSE` is BSD-2-Clause-Patent. The kernel built here carries ShengUfs, Copyright (c) 2026,
+  blu-sharky, whose `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d,
+  Copyright (c) 2026, NativeKeyStoreEvents contributors, whose `LICENSE` is BSD-2-Clause-Patent, and
+  `NativeLegacyDisplay.cpp` of UniXNU/GopFramebuffer@b0d812d5 and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each
+  Copyright (c) 2026, ArmVirtPlatform contributors, whose `LICENSE` is BSD-2-Clause-Patent. The package workflow builds
+  the boot shim with `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with
+  `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and
+  `trust_entries` of `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
   `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL

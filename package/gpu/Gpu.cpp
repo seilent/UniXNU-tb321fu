@@ -29,6 +29,7 @@ static const uint32_t kTcs = 0xd00, kIrqEnable = 0x00, kIrqStatus = 0x04, kIrqCl
 static const uint32_t kControl = 0x24, kStatus = 0x28, kCmdEnable = 0x2c, kMsgId = 0x34, kAddr = 0x38, kData = 0x3c;
 static const uint32_t kCmdStatus = 0x40, kAmcMode = 1u << 16, kAmcTrigger = 1u << 24;
 static const uint32_t kMsgWrite = 8u | (1u << 8) | (1u << 16), kIssued = 1u << 8, kCompleted = 1u << 16;
+static const uint32_t kCmdStride = 0x18, kRespReq = 1u << 8, kRscMajor = 3;
 static const uint32_t kCxProxyLevel = 0x180, kArcSlave = 3, kIsEnabler1 = 0x104, kRscIrqs = 7u << 3;
 static const uint32_t kIsEnabler22 = 0x158, kSmmuIrqs = (1u << 1) | (1u << 6), kIsEnabler10 = 0x128;
 static const uint32_t kGmuIrqs = (1u << 16) | (1u << 17);
@@ -67,7 +68,7 @@ static const uint32_t kFirmwareMode = 0644, kFirmwareBytes = 78588;
 __attribute__((used)) static const char kFirmwareName[] = "firmware/gmu_gen70900.bin";
 __attribute__((used)) static const char kFirmwareSha256[] =
     "9685f62c42543befcaee68d25355e16bf55cdb0d573bddcc9f6633f59eec3f72";
-static const unsigned kMaxLevel = 8, kArcLevels = 32;
+static const unsigned kMaxLevel = 9, kArcLevels = 32;
 
 static const uint32_t kHostSet = 0x14650, kSptprac = 0x14340, kGxOff = 3, kGxCfgGdscr = 0x9060, kGdscDone = 1u << 16;
 static const uint32_t kOobSet = 1u << 30, kOobAck = 1u << 31, kFenceCtrl = 0x24c40, kFenceStatus = 0x24c4c;
@@ -125,6 +126,15 @@ static const uint32_t kSqeMode = 0644, kSqeBytes = 85364;
 __attribute__((used)) static const char kSqeName[] = "firmware/gen70900_sqe.fw";
 __attribute__((used)) static const char kSqeSha256[] =
     "f756bafe5f69a87161c7c53385386374a791861a574c244e845baba677993842";
+static const uint32_t kZapMode = 0644, kZapBytes = 12088;
+__attribute__((used)) static const char kZapName[] = "firmware/gen70900_zap.mbn";
+__attribute__((used)) static const char kZapSha256[] =
+    "50d71a72a54155d5e8bd178151d333320b5b628fd17bc0da69691e2b5aeb227d";
+static const uint64_t kZapBase = 0x9b09a000, kScmPasInit = 0x42000201;
+static const uint64_t kScmPasMem = 0x42000202, kScmPasAuth = 0x42000205, kScmPasAuthId = 0x02000205;
+static const uint32_t kZapRegion = 0x2000, kZapPas = 13, kPtLoad = 1, kMdtType = 0x07000000, kMdtHash = 0x02000000;
+static const uint32_t kMdtRelocatable = 1u << 27, kSecureMode = 0x70e60001, kSecureDwords = 12;
+static const uint32_t kUnmaskedFaults = 0xffed7efe, kVoteMax = 0x3fff;
 
 struct Window {
     IOMemoryDescriptor *descriptor;
@@ -190,7 +200,7 @@ static const Target kTargets[] = {{0x00000000, 0x4000, kItcm, -1}, {0x10004000, 
 
 struct Gmu {
     Window core, rscc, misc, smmu, pdc, gbif, gpu;
-    Buffer buffers[kBuffers], tables, cp[kCpBuffers], cpTables;
+    Buffer buffers[kBuffers], tables, cp[kCpBuffers], cpTables, meta;
     ArmSmmu4KConfig cpConfig;
     ArmSmmu4KResult cpResult;
     ArmSmmu4KContextConfig cpContext;
@@ -242,10 +252,41 @@ struct Votes {
     uint32_t gx[kGpuLevels], cxVotes[kGmuLevels], bcm[kBcms], ddr[kBwLevels][kDdrBcms];
 };
 
+struct Command {
+    uint32_t msgId, address, data;
+};
+
+struct Bcm {
+    const char *name;
+    uint32_t busWidth, enable;
+};
+
+struct Zap {
+    uint32_t header, hash, hashOffset, span, base, paddr, filesz, memsz, flags, copy, zero;
+    bool relocate;
+};
+
+struct Pas {
+    unsigned calls;
+    int64_t x0;
+    uint64_t x1;
+};
+
+struct Vote {
+    uint32_t done, y;
+    unsigned bcm;
+    bool low;
+};
+
 static const Pin kGmuPin = {kFirmwareName, sizeof(kFirmwareName), kFirmwareMode, kFirmwareBytes, kFirmwareSha256,
                             "refused (firmware absent)", "refused (firmware not pinned)"};
 static const Pin kSqePin = {kSqeName, sizeof(kSqeName), kSqeMode, kSqeBytes, kSqeSha256, "refused (sqe absent)",
                             "refused (sqe not pinned)"};
+static const Pin kZapPin = {kZapName, sizeof(kZapName), kZapMode, kZapBytes, kZapSha256, "refused (zap absent)",
+                            "refused (zap not pinned)"};
+static const unsigned kCryptoBcms = 7;
+static const Bcm kCrypto[kCryptoBcms] = {{"CE0", 8, 0},  {"SN3", 16, 0}, {"SN0", 16, 0}, {"SH1", 0, 1},
+                                         {"SH0", 16, 0}, {"ACV", 0, 1},  {"MC0", 4, 0}};
 
 static Ladder ladder;
 static Gmu gmu;
@@ -542,11 +583,85 @@ static void stepLine(unsigned level, unsigned number, const char *what, const ch
     IOSleep(100);
 }
 
-static const char *voteArc(Ladder &state, const Rail &rail, unsigned level, uint32_t &irq, uint32_t &status)
+static bool rscLayout(const Ladder &state, unsigned count)
 {
     const uint32_t major = (state.rscId >> 16) & 0xff, tcsCount = (state.rscConfig >> 12) & 0x3f;
     const uint32_t commands = (state.rscConfig >> 27) & 0x1f;
-    if (major < 3 || !tcsCount || !commands) {
+    return major == kRscMajor && tcsCount && commands >= count;
+}
+
+static bool commandDone(const Command &command, uint32_t status)
+{
+    const uint32_t needed = kIssued | ((command.msgId & kRespReq) ? kCompleted : 0);
+    return (status & needed) == needed;
+}
+
+static const char *tcsSend(Ladder &state, const Window &rsc, const Command *commands, unsigned count, uint32_t &irq,
+                           uint32_t *status)
+{
+    state.rscIrqs = gicEnabled(kIsEnabler1, kRscIrqs);
+    if (state.rscIrqs) {
+        return state.rscIrqs == UINT32_MAX ? "refused (gicd unmapped)" : "refused (apps_rsc irq enabled)";
+    }
+    state.irqEnable = mmioRead(rsc, kTcs + kIrqEnable);
+    state.irqStatus = mmioRead(rsc, kTcs + kIrqStatus);
+    state.tcsControl = mmioRead(rsc, kTcs + kControl);
+    state.tcsStatus = mmioRead(rsc, kTcs + kStatus);
+    state.tcsEnable = mmioRead(rsc, kTcs + kCmdEnable);
+    if (!(state.irqEnable & 1u) || (state.irqStatus & 1u) || !state.tcsStatus || (state.tcsControl & kAmcTrigger) ||
+        state.tcsEnable) {
+        return "refused (tcs0 busy)";
+    }
+    uint32_t enable = 0;
+    for (unsigned index = 0; index < count; index++) {
+        const uint32_t slot = kTcs + kCmdStride * index;
+        mmioWrite(rsc, slot + kMsgId, commands[index].msgId);
+        mmioWrite(rsc, slot + kAddr, commands[index].address);
+        mmioWrite(rsc, slot + kData, commands[index].data);
+        enable |= 1u << index;
+    }
+    enable |= mmioRead(rsc, kTcs + kCmdEnable);
+    mmioWrite(rsc, kTcs + kCmdEnable, enable);
+    bool same = mmioRead(rsc, kTcs + kCmdEnable) == enable;
+    for (unsigned index = 0; same && index < count; index++) {
+        same = mmioRead(rsc, kTcs + kCmdStride * index + kAddr) == commands[index].address;
+    }
+    if (!same) {
+        mmioWrite(rsc, kTcs + kCmdEnable, 0);
+        return "refused (tcs0 readback)";
+    }
+    uint32_t control = mmioRead(rsc, kTcs + kControl) & ~kAmcTrigger;
+    if (!mmioWriteSync(rsc, kTcs + kControl, control) || !mmioWriteSync(rsc, kTcs + kControl, control & ~kAmcMode) ||
+        !mmioWriteSync(rsc, kTcs + kControl, kAmcMode)) {
+        mmioWrite(rsc, kTcs + kCmdEnable, 0);
+        return "refused (tcs0 control stuck)";
+    }
+    mmioWrite(rsc, kTcs + kControl, kAmcMode | kAmcTrigger);
+    for (unsigned waited = 0; waited < 1000000 && !((irq = mmioRead(rsc, kTcs + kIrqStatus)) & 1u); waited += 10) {
+        IODelay(10);
+    }
+    for (unsigned index = 0; index < count; index++) {
+        status[index] = mmioRead(rsc, kTcs + kCmdStatus + kCmdStride * index);
+    }
+    if (!(irq & 1u)) {
+        return "refused (vote no done)";
+    }
+    control = mmioRead(rsc, kTcs + kControl) & ~kAmcTrigger;
+    mmioWriteSync(rsc, kTcs + kControl, control);
+    mmioWriteSync(rsc, kTcs + kControl, control & ~kAmcMode);
+    mmioWrite(rsc, kTcs + kCmdEnable, 0);
+    mmioWrite(rsc, kTcs + kIrqClear, 1u);
+    for (unsigned index = 0; index < count; index++) {
+        if (!commandDone(commands[index], status[index])) {
+            return "refused (vote not completed)";
+        }
+    }
+    return nullptr;
+}
+
+static const char *voteArc(Ladder &state, const Rail &rail, unsigned level, uint32_t &irq, uint32_t &status)
+{
+    if (!rscLayout(state, 1)) {
         return "refused (rsc layout)";
     }
     if (rail.found || ((rail.arc->address >> 16) & 0x7) != kArcSlave) {
@@ -563,48 +678,10 @@ static const char *voteArc(Ladder &state, const Rail &rail, unsigned level, uint
     snprintf(text, sizeof(text), "%s.lvl %05x index %u, gic %x", rail.name, rail.arc->address, rail.index,
              state.rscIrqs);
     stepLine(level, 1, rail.step, text);
-    state.rscIrqs = gicEnabled(kIsEnabler1, kRscIrqs);
-    if (state.rscIrqs) {
-        unmapWindow(rsc);
-        return state.rscIrqs == UINT32_MAX ? "refused (gicd unmapped)" : "refused (apps_rsc irq enabled)";
-    }
-    state.irqEnable = mmioRead(rsc, kTcs + kIrqEnable);
-    state.irqStatus = mmioRead(rsc, kTcs + kIrqStatus);
-    state.tcsControl = mmioRead(rsc, kTcs + kControl);
-    state.tcsStatus = mmioRead(rsc, kTcs + kStatus);
-    state.tcsEnable = mmioRead(rsc, kTcs + kCmdEnable);
-    if (!(state.irqEnable & 1u) || (state.irqStatus & 1u) || !state.tcsStatus || (state.tcsControl & kAmcTrigger) ||
-        state.tcsEnable) {
-        unmapWindow(rsc);
-        return "refused (tcs0 busy)";
-    }
-    mmioWrite(rsc, kTcs + kMsgId, kMsgWrite);
-    mmioWrite(rsc, kTcs + kAddr, rail.arc->address);
-    mmioWrite(rsc, kTcs + kData, rail.index);
-    mmioWrite(rsc, kTcs + kCmdEnable, mmioRead(rsc, kTcs + kCmdEnable) | 1u);
-    uint32_t control = mmioRead(rsc, kTcs + kControl) & ~kAmcTrigger;
-    if (!mmioWriteSync(rsc, kTcs + kControl, control) || !mmioWriteSync(rsc, kTcs + kControl, control & ~kAmcMode) ||
-        !mmioWriteSync(rsc, kTcs + kControl, kAmcMode)) {
-        mmioWrite(rsc, kTcs + kCmdEnable, 0);
-        unmapWindow(rsc);
-        return "refused (tcs0 control stuck)";
-    }
-    mmioWrite(rsc, kTcs + kControl, kAmcMode | kAmcTrigger);
-    for (unsigned waited = 0; waited < 1000000 && !((irq = mmioRead(rsc, kTcs + kIrqStatus)) & 1u); waited += 10) {
-        IODelay(10);
-    }
-    status = mmioRead(rsc, kTcs + kCmdStatus);
-    if (!(irq & 1u)) {
-        unmapWindow(rsc);
-        return "refused (vote no done)";
-    }
-    control = mmioRead(rsc, kTcs + kControl) & ~kAmcTrigger;
-    mmioWriteSync(rsc, kTcs + kControl, control);
-    mmioWriteSync(rsc, kTcs + kControl, control & ~kAmcMode);
-    mmioWrite(rsc, kTcs + kCmdEnable, 0);
-    mmioWrite(rsc, kTcs + kIrqClear, 1u);
+    const Command command = {kMsgWrite, rail.arc->address, rail.index};
+    const char *verdict = tcsSend(state, rsc, &command, 1, irq, &status);
     unmapWindow(rsc);
-    return (status & (kIssued | kCompleted)) == (kIssued | kCompleted) ? nullptr : "refused (vote not completed)";
+    return verdict;
 }
 
 static const char *rcgOn(const Window &cc, const Rcg &rcg, uint32_t &command, uint32_t &config)
@@ -900,13 +977,13 @@ static bool bufferOn(Buffer &buffer, uint32_t bytes, bool cached)
     return true;
 }
 
-static bool tablesOn(Buffer &tables, uint32_t bytes)
+static bool tablesOn(Buffer &tables, uint32_t bytes, uint64_t limit)
 {
     const IOOptionBits options = static_cast<IOOptionBits>(kIODirectionInOut) |
                                  static_cast<IOOptionBits>(kIOMemoryMapperNone) |
                                  static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous);
     tables.memory = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, options, bytes,
-                                                                     (kOutputLimit - 1) & ~(uint64_t)(kCpuPage - 1));
+                                                                     (limit - 1) & ~(uint64_t)(kCpuPage - 1));
     if (tables.memory && tables.memory->prepare() != kIOReturnSuccess) {
         OSSafeReleaseNULL(tables.memory);
     }
@@ -917,7 +994,7 @@ static bool tablesOn(Buffer &tables, uint32_t bytes)
     tables.cpu = static_cast<uint8_t *>(tables.memory->getBytesNoCopy());
     tables.physical = tables.memory->getPhysicalSegment(0, &contiguous, kIOMemoryMapperNone);
     if (!tables.cpu || !tables.physical || (tables.physical & (kGpuPage - 1)) || contiguous < bytes ||
-        tables.physical > kOutputLimit - bytes) {
+        tables.physical > limit - bytes) {
         return false;
     }
     memset(tables.cpu, 0, bytes);
@@ -967,7 +1044,7 @@ static const char *memoryOn(Buffer *buffers, const Extent *extents, unsigned ext
         }
     }
     auto *ranges = static_cast<ArmSmmu4KRange *>(IOMallocData(capacity * sizeof(ArmSmmu4KRange)));
-    if (!ranges || !tablesOn(tables, tableBytes)) {
+    if (!ranges || !tablesOn(tables, tableBytes, kOutputLimit)) {
         if (ranges) {
             IOFreeData(ranges, capacity * sizeof(ArmSmmu4KRange));
         }
@@ -1728,7 +1805,12 @@ static bool portFailure(const char *verdict)
                                            "refused (gpu unmapped)",    "refused (no memory)",
                                            "refused (tables)",          "refused (smmu layout)",
                                            "refused (smmu io)",         "refused (sqe absent)",
-                                           "refused (sqe not pinned)"};
+                                           "refused (sqe not pinned)",  "refused (gpu smmu fault)",
+                                           "refused (gmu smmu fault)",  "refused (zap absent)",
+                                           "refused (zap not pinned)",  "refused (zap format)",
+                                           "refused (zap unmapped)",    "refused (zap readback)",
+                                           "refused (rsc unmapped)",    "refused (bcm word)",
+                                           "refused (tcs0 readback)"};
     for (const char *failure : failures) {
         if (verdict && !strcmp(verdict, failure)) {
             return true;
@@ -2022,10 +2104,10 @@ static void wptrFenced(uint32_t value)
     }
 }
 
-static bool cpIdle(uint32_t &elapsed)
+static bool cpIdle(uint32_t rptr, uint32_t &elapsed)
 {
     volatile uint32_t *shadow = reinterpret_cast<volatile uint32_t *>(gmu.cp[kShadow].cpu);
-    for (unsigned waited = 0; shadow[0] != kCpInitDwords; waited += 100, elapsed += 100) {
+    for (unsigned waited = 0; shadow[0] != rptr; waited += 100, elapsed += 100) {
         if (waited >= 1000000) {
             return false;
         }
@@ -2216,7 +2298,7 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
         ring[8] = 0;
         barrier();
         wptrFenced(kCpInitDwords);
-        idle = cpIdle(elapsed);
+        idle = cpIdle(kCpInitDwords, elapsed);
     }
     uint32_t set[5] = {};
     if (!gxWords(status, gdscr, fence) && !portFailure(verdict)) {
@@ -2251,12 +2333,14 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
         verdict = own;
     } else if ((set[0] & kAoFaults) || (set[1] & kCm3Fault)) {
         verdict = "refused (gmu fault)";
-    } else if (!own && (words[5] || words[6] || words[7])) {
+    } else if (!own && (words[5] || words[6] || words[7] || (unmasked & kUnmaskedFaults))) {
         verdict = "refused (cp fault)";
     } else if (!own && !idle) {
         verdict = "refused (cp init no idle)";
     }
-    oobClear();
+    if (verdict) {
+        oobClear();
+    }
     if (gx) {
         snprintf(fields, size, "scm %d, rptr %08x wptr %08x, status %08x %08x int %08x %08x, busy %08x, fault %08x "
                  "protect %08x cp %08x, cb0 %08x %016llx, sgfsr %08x, %u us", (int)scm, words[0], words[1], words[2],
@@ -2270,10 +2354,395 @@ static const char *levelEight(Ladder &, char *fields, size_t size)
     return verdict ? verdict : "ok";
 }
 
+static uint64_t bwDiv(uint64_t value, uint32_t base)
+{
+    return value && value < base ? 1 : value / base;
+}
+
+static bool zapLoadable(const uint8_t *phdr)
+{
+    return le32(phdr) == kPtLoad && (le32(phdr + 24) & kMdtType) != kMdtHash && le32(phdr + 20);
+}
+
+static bool zapFormat(const uint8_t *file, Zap &zap)
+{
+    static const uint8_t magic[] = {0x7f, 'E', 'L', 'F'};
+    if (memcmp(file, magic, sizeof(magic)) != 0 || le16(file + 42) != 32) {
+        return false;
+    }
+    const uint64_t phoff = le32(file + 28), phnum = le16(file + 44), shoff = le32(file + 32);
+    const uint64_t shentsize = le16(file + 46), shnum = le16(file + 48);
+    const bool sections = shentsize || shnum;
+    if (phoff + 32 * phnum > kZapBytes || (sections && (shentsize != 40 || shoff + 40 * shnum > kZapBytes)) ||
+        phnum < 2 || le32(file + phoff) == kPtLoad) {
+        return false;
+    }
+    const uint8_t *phdrs = file + phoff;
+    unsigned hash = 0;
+    for (unsigned index = 1; index < phnum && !hash; index++) {
+        if ((le32(phdrs + 32 * index + 24) & kMdtType) == kMdtHash) {
+            hash = index;
+        }
+    }
+    if (!hash) {
+        return false;
+    }
+    zap.header = le32(phdrs + 16);
+    zap.hash = le32(phdrs + 32 * hash + 16);
+    const uint64_t hashAt = le32(phdrs + 32 * hash + 4);
+    if (zap.header > kZapBytes || (uint64_t)zap.header + zap.hash > kCpuPage) {
+        return false;
+    }
+    if ((uint64_t)zap.header + zap.hash == kZapBytes) {
+        zap.hashOffset = zap.header;
+    } else if (hashAt + zap.hash <= kZapBytes) {
+        zap.hashOffset = static_cast<uint32_t>(hashAt);
+    } else {
+        return false;
+    }
+    uint64_t low = UINT64_MAX, high = 0;
+    unsigned loads = 0;
+    for (unsigned index = 0; index < phnum; index++) {
+        const uint8_t *phdr = phdrs + 32 * index;
+        if (!zapLoadable(phdr)) {
+            continue;
+        }
+        zap.relocate |= (le32(phdr + 24) & kMdtRelocatable) != 0;
+        const uint64_t paddr = le32(phdr + 12), end = paddr + le32(phdr + 20);
+        low = paddr < low ? paddr : low;
+        if (end > high) {
+            high = (end + kGpuPage - 1) & ~(uint64_t)(kGpuPage - 1);
+        }
+        if (!loads++) {
+            zap.paddr = le32(phdr + 12);
+            zap.filesz = le32(phdr + 16);
+            zap.memsz = le32(phdr + 20);
+            zap.flags = le32(phdr + 24);
+        }
+    }
+    if (low >= high || high - low > kZapRegion) {
+        return false;
+    }
+    zap.span = static_cast<uint32_t>(high - low);
+    zap.base = zap.relocate ? static_cast<uint32_t>(low) : static_cast<uint32_t>(kZapBase);
+    for (unsigned index = 0; index < phnum; index++) {
+        const uint8_t *phdr = phdrs + 32 * index;
+        if (!zapLoadable(phdr)) {
+            continue;
+        }
+        const int64_t offset = (int64_t)le32(phdr + 12) - zap.base;
+        const uint64_t at = le32(phdr + 4), filesz = le32(phdr + 16), memsz = le32(phdr + 20);
+        if (offset < 0 || (uint64_t)offset + memsz > zap.span || filesz > memsz ||
+            (filesz && at + filesz > kZapBytes) || ((filesz | memsz) & 3)) {
+            return false;
+        }
+        zap.copy += static_cast<uint32_t>(filesz);
+        zap.zero += static_cast<uint32_t>(memsz - filesz);
+    }
+    return true;
+}
+
+static bool zapWords(const uint8_t *file, const Zap &zap, const Window &span, bool check)
+{
+    const uint8_t *phdrs = file + le32(file + 28);
+    const unsigned count = le16(file + 44);
+    for (unsigned index = 0; index < count; index++) {
+        const uint8_t *phdr = phdrs + 32 * index;
+        if (!zapLoadable(phdr)) {
+            continue;
+        }
+        const uint32_t offset = le32(phdr + 12) - zap.base, at = le32(phdr + 4);
+        const uint32_t filesz = le32(phdr + 16), memsz = le32(phdr + 20);
+        for (uint32_t word = 0; word < memsz; word += 4) {
+            const uint32_t value = word < filesz ? le32(file + at + word) : 0;
+            if (!check) {
+                mmioWrite(span, offset + word, value);
+            } else if (mmioRead(span, offset + word) != value) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static const char *cryptoVote(Ladder &state, Vote &vote)
+{
+    Window db = {};
+    uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
+                                                              : nullptr;
+    if (!copy) {
+        unmapWindow(db);
+        return "refused (cmd-db unmapped)";
+    }
+    for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
+        const uint32_t word = mmioRead(db, offset);
+        memcpy(copy + offset, &word, sizeof(word));
+    }
+    unmapWindow(db);
+    Command found[kCryptoBcms] = {};
+    uint32_t vcd[kCryptoBcms] = {};
+    const char *verdict = nullptr;
+    for (unsigned index = 0; index < kCryptoBcms; index++) {
+        const Bcm &bcm = kCrypto[index];
+        Entry entry = {};
+        if (findEntry(copy, kCmdDbBytes, bcm.name, kBcmSlave, entry) || entry.length < 8) {
+            verdict = "refused (bcm absent)";
+            break;
+        }
+        const uint32_t unit = le32(copy + entry.aux), width = le16(copy + entry.aux + 4);
+        vcd[index] = copy[entry.aux + 6];
+        if (!bcm.enable && !unit) {
+            verdict = "refused (bcm absent)";
+            break;
+        }
+        uint64_t y = bcm.enable;
+        if (!y) {
+            y = bwDiv(bwDiv((uint64_t)UINT32_MAX * width, bcm.busWidth) * 1000, unit);
+            y = y > kVoteMax ? kVoteMax : y;
+            if (y < vote.y) {
+                vote.y = static_cast<uint32_t>(y);
+                vote.bcm = index;
+            }
+        }
+        found[index] = {0, entry.address, static_cast<uint32_t>(y)};
+    }
+    IOFreeData(copy, kCmdDbBytes);
+    if (verdict) {
+        return verdict;
+    }
+    unsigned order[kCryptoBcms] = {};
+    for (unsigned index = 0; index < kCryptoBcms; index++) {
+        unsigned at = index;
+        while (at && vcd[order[at - 1]] > vcd[index]) {
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = index;
+    }
+    Command list[kCryptoBcms] = {};
+    for (unsigned index = 0; index < kCryptoBcms; index++) {
+        const unsigned pick = order[index];
+        const bool commit = index + 1 == kCryptoBcms || vcd[pick] != vcd[order[index + 1]];
+        const uint32_t y = found[pick].data;
+        const uint32_t msgId = commit ? kMsgWrite : kMsgWrite & ~kRespReq;
+        list[index] = {msgId, found[pick].address, bcmCommand(commit, y != 0, 0, y)};
+    }
+    for (unsigned index = 0; index < kCryptoBcms; index++) {
+        if (!kCrypto[order[index]].enable && (list[index].data & kVoteMax) != kVoteMax) {
+            vote.low = true;
+            return "refused (bcm low)";
+        }
+    }
+    for (unsigned index = 0; index < kCryptoBcms; index++) {
+        if (!(list[index].data & (1u << 29)) || !(list[index].data & kVoteMax)) {
+            return "refused (bcm word)";
+        }
+    }
+    if (!rscLayout(state, kCryptoBcms)) {
+        return "refused (rsc layout)";
+    }
+    Window rsc = {};
+    if (!mapWindow(rsc, kRscDrv2, kRscBytes, true)) {
+        return "refused (rsc unmapped)";
+    }
+    uint32_t irq = 0, status[kCryptoBcms] = {};
+    verdict = tcsSend(state, rsc, list, kCryptoBcms, irq, status);
+    unmapWindow(rsc);
+    for (unsigned index = 0; index < kCryptoBcms; index++) {
+        vote.done |= commandDone(list[index], status[index]) ? 1u << index : 0u;
+    }
+    return verdict;
+}
+
+static bool metaOn(const uint8_t *file, const Zap &zap)
+{
+    if (!tablesOn(gmu.meta, kCpuPage, kOutputLimit)) {
+        return false;
+    }
+    memcpy(gmu.meta.cpu, file, zap.header);
+    memcpy(gmu.meta.cpu + zap.header, file + zap.hashOffset, zap.hash);
+    flush_dcache64(static_cast<addr64_t>(gmu.meta.physical), kCpuPage, true);
+    barrier();
+    return true;
+}
+
+static const char *pasCall(Pas &pas, uint64_t function, uint64_t arguments, uint64_t a2, uint64_t a3, uint64_t a4,
+                           const char *refusal)
+{
+    pas.x0 = smcCall(function, arguments, a2, a3, a4, 0, pas.x1);
+    pas.calls++;
+    gmu.scmDead = pas.x0 != 0;
+    return pas.x0 || pas.x1 ? refusal : nullptr;
+}
+
+static const char *levelNine(Ladder &state, char *fields, size_t size)
+{
+    char text[128];
+    uint32_t set[5] = {}, elapsed = 0, status = 0, gdscr = 0, fence = 0, entries = 0;
+    const uint8_t *addon = nullptr;
+    uint64_t addonBytes = 0;
+    uint8_t *file = nullptr;
+    Zap zap = {};
+    Pas pas = {};
+    Vote vote = {0, kVoteMax, 0, false};
+    Window span = {};
+    bool idle = true;
+    const char *verdict = kZapPin.absent;
+    if (addonFind(addon, addonBytes, entries)) {
+        verdict = firmwareRead(addon, addonBytes, entries, kZapPin, file);
+    }
+    if (!verdict && !zapFormat(file, zap)) {
+        verdict = "refused (zap format)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "zap %u bytes, meta %u %u, load %08x %08x %08x %08x, size %08x", kZapBytes,
+                 zap.header, zap.hash, zap.paddr, zap.filesz, zap.memsz, zap.flags, zap.span);
+        stepLine(9, 1, "zap", text);
+        if (gmu.scmDead) {
+            verdict = "refused (scm closed)";
+        }
+    }
+    if (!verdict) {
+        pas.x0 = smcCall(kScmIsAvailable, 1, kScmPasAuthId, 0, 0, 0, pas.x1);
+        pas.calls = 1;
+        gmu.scmDead = pas.x0 != 0;
+        if (pas.x0 || !pas.x1) {
+            verdict = "refused (pas unavailable)";
+        }
+    }
+    if (!verdict) {
+        verdict = cryptoVote(state, vote);
+    }
+    if (!verdict && !metaOn(file, zap)) {
+        verdict = "refused (no memory)";
+    }
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "avail %d %d, bcm %u %08x y %04x, gx %08x, meta %016llx %u", (int)pas.x0,
+                 (int)pas.x1, kCryptoBcms, vote.done, vote.y, mmioRead(gmu.core, kSptprac),
+                 (unsigned long long)gmu.meta.physical, kCpuPage);
+        stepLine(9, 2, "pas init", text);
+        verdict = pasCall(pas, kScmPasInit, 0x82, kZapPas, gmu.meta.physical, 0, "refused (pas init)");
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "init %d %d, region %016llx %08x", (int)pas.x0, (int)pas.x1,
+                 (unsigned long long)kZapBase, zap.span);
+        stepLine(9, 3, "pas mem", text);
+        if (zap.relocate) {
+            verdict = pasCall(pas, kScmPasMem, 3, kZapPas, kZapBase, zap.span, "refused (pas mem)");
+        }
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "mem %d %d, copy %u zero %u", (int)pas.x0, (int)pas.x1, zap.copy, zap.zero);
+        stepLine(9, 4, "zap copy", text);
+        span.descriptor = IOMemoryDescriptor::withPhysicalAddress(kZapBase, zap.span, kIODirectionInOut);
+        const IOOptionBits cache = static_cast<IOOptionBits>(kIOMapWriteCombineCache);
+        span.map = span.descriptor ? span.descriptor->map(cache) : nullptr;
+        span.base = span.map ? reinterpret_cast<volatile uint8_t *>(span.map->getVirtualAddress()) : nullptr;
+        if (!span.base || span.map->getLength() < zap.span ||
+            (span.map->getVirtualAddress() & page_mask) != (kZapBase & page_mask)) {
+            verdict = "refused (zap unmapped)";
+        } else {
+            zapWords(file, zap, span, false);
+            barrier();
+            if (!zapWords(file, zap, span, true)) {
+                verdict = "refused (zap readback)";
+            }
+        }
+    }
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "copied %u bytes, gx %08x", zap.copy + zap.zero, mmioRead(gmu.core, kSptprac));
+        stepLine(9, 5, "pas auth", text);
+        verdict = pasCall(pas, kScmPasAuth, 1, kZapPas, 0, 0, "refused (pas auth)");
+    }
+    unmapWindow(span);
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    if (!verdict) {
+        snprintf(text, sizeof(text), "auth %d %d, gx %08x, rptr %08x wptr %08x, status %08x", (int)pas.x0, (int)pas.x1,
+                 mmioRead(gmu.core, kSptprac), gpuRead(kRRbRptr), gpuRead(kRRbWptr), gpuRead(kRStatus));
+        stepLine(9, 6, "secure mode", text);
+        volatile uint32_t *ring = reinterpret_cast<volatile uint32_t *>(gmu.cp[kRing].cpu);
+        ring[kCpInitDwords] = kSecureMode;
+        ring[kCpInitDwords + 1] = 0;
+        barrier();
+        wptrFenced(kSecureDwords);
+        idle = cpIdle(kSecureDwords, elapsed);
+    }
+    if (!gxWords(status, gdscr, fence) && !portFailure(verdict)) {
+        verdict = "refused (gpucc unmapped)";
+    }
+    faultReads(set);
+    const uint32_t unmasked = mmioRead(gmu.core, kUnmaskedStatus);
+    snprintf(text, sizeof(text), "gx %08x %08x %08x, gmu %08x %08x, cb1 %08x, unmasked %08x", status, gdscr, fence,
+             set[0], set[1], set[2], unmasked);
+    stepLine(9, 7, "after", text);
+    const uint32_t fsr = mmioRead(gmu.smmu, gmu.cb0 + kCbFsr);
+    const uint64_t far = mmioRead64(gmu.smmu, gmu.cb0 + kCbFar);
+    const uint32_t sgfsr = mmioRead(gmu.smmu, kSgfsr), busy = mmioRead(gmu.core, kCxBusyStatus);
+    if (!verdict && (mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        verdict = "refused (gx off)";
+    }
+    uint32_t words[8] = {};
+    const bool gx = !verdict;
+    if (gx) {
+        const uint32_t regs[8] = {kRRbRptr, kRRbWptr, kRStatus, kRStatus3, kRIntStatus, kRHwFault, kRProtectStatus,
+                                  kRCpInterrupt};
+        for (unsigned index = 0; index < 8; index++) {
+            words[index] = gpuRead(regs[index]);
+        }
+    }
+    const char *own = verdict;
+    if (fsr & kFsrFault) {
+        verdict = "refused (gpu smmu fault)";
+    } else if ((set[2] & kFsrFault) || sgfsr) {
+        verdict = "refused (gmu smmu fault)";
+    } else if (portFailure(own)) {
+        verdict = own;
+    } else if ((set[0] & kAoFaults) || (set[1] & kCm3Fault)) {
+        verdict = "refused (gmu fault)";
+    } else if (!own && (words[5] || words[6] || words[7] || (unmasked & kUnmaskedFaults))) {
+        verdict = "refused (cp fault)";
+    } else if (!own && !idle) {
+        verdict = "refused (secure mode no idle)";
+    }
+    if (verdict) {
+        oobClear();
+    }
+    if (file) {
+        IOFreeData(file, kZapBytes);
+    }
+    if (gx) {
+        snprintf(fields, size, "pas %u %d %d, rptr %08x wptr %08x, status %08x %08x int %08x, busy %08x, fault %08x "
+                 "protect %08x cp %08x, cb0 %08x %016llx, sgfsr %08x, %u us", pas.calls, (int)pas.x0, (int)pas.x1,
+                 words[0], words[1], words[2], words[3], words[4], busy, words[5], words[6], words[7], fsr,
+                 (unsigned long long)far, sgfsr, elapsed);
+    } else {
+        char x0[16] = "none", x1[16] = "none", low[24] = "";
+        if (pas.calls) {
+            snprintf(x0, sizeof(x0), "%d", (int)pas.x0);
+            snprintf(x1, sizeof(x1), "%d", (int)pas.x1);
+        }
+        if (vote.low) {
+            snprintf(low, sizeof(low), ", bcm %s y %04x", kCrypto[vote.bcm].name, vote.y);
+        }
+        snprintf(fields, size, "pas %u %s %s%s, rptr none wptr none, status none none int none, busy %08x, fault none "
+                 "protect none cp none, cb0 %08x %016llx, sgfsr %08x, %u us", pas.calls, x0, x1, low, busy, fsr,
+                 (unsigned long long)far, sgfsr, elapsed);
+    }
+    return verdict ? verdict : "ok";
+}
+
 static void runLadder(void *, wait_result_t)
 {
     static const char *(*const levels[kMaxLevel])(Ladder &, char *, size_t) = {
-        levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight};
+        levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight, levelNine};
     char fields[224];
     IOSleep(10000);
     for (unsigned level = 1; level <= ladder.last; level++) {
