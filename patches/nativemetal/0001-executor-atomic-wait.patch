@@ -1,0 +1,105 @@
+SPDX-License-Identifier: MIT
+
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+index a915329..41b2a3d 100644
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -96,43 +96,8 @@ struct NMV2UnfairGuard {
+ // completion handlers) on a thread that every user-interactive thread in the system competes with. The
+ // executors below run that work on dedicated threads that take on the compositor's policy instead.
+ 
+-// The kernel's compare-and-wait on a 32-bit word and its wake (xnu bsd/sys/ulock.h).
+-extern "C" int __ulock_wait(uint32_t operation, void *addr, uint64_t value, uint32_t timeout_us);
+-extern "C" int __ulock_wake(uint32_t operation, void *addr, uint64_t wake_value);
+-
+ namespace nm_v2_rt_sync {
+ 
+-// ChangeWord is adapted from drivers/TegraGM20BMetal/word_wait.h of brunostjohn/ios-on-switch-lmao
+-// (commit 2f29f78ff), which is SPDX-License-Identifier: MIT.
+-//
+-// A change others wait for with no lock: the changer bumps the word after its change and wakes only when
+-// someone waits; a waiter reads the word before it checks and sleeps only while the word still reads that
+-// value (each side stores before it loads the other's: seq_cst), so no change is slept through.
+-class ChangeWord {
+-public:
+-    void changed() noexcept {
+-        word_.fetch_add(1u);
+-        if (waiters_.load() != 0u) {
+-            (void)__ulock_wake(kCompareAndWait | kWakeAll | kNoErrno, &word_, 0);
+-        }
+-    }
+-
+-    template <typename Done>
+-    void waitFor(Done &&done) noexcept {
+-        waiters_.fetch_add(1u);
+-        for (;;) {
+-            const uint32_t seen = word_.load();
+-            if (done()) break;
+-            (void)__ulock_wait(kCompareAndWait | kNoErrno, &word_, seen, 0);
+-        }
+-        waiters_.fetch_sub(1u, std::memory_order_relaxed);
+-    }
+-
+-private:
+-    static constexpr uint32_t kCompareAndWait = 1u, kWakeAll = 0x100u, kNoErrno = 0x1000000u;
+-    std::atomic<uint32_t> word_{0}, waiters_{0};
+-};
+-
+ // A thread's real-time scheduling policy, ordered by preference: Mach time-constraint, then Mach fixed
+ // priority (non-timeshare + precedence; POSIX SCHED_FIFO/SCHED_RR threads report this too).
+ struct ThreadRtPolicy {
+@@ -202,7 +167,7 @@ static bool applyToCurrentThread(const ThreadRtPolicy &p) noexcept {
+ // FIFO executor on its own pthread (started at QOS_CLASS_USER_INTERACTIVE). The first time a thread with a
+ // stronger real-time policy than the executor has enqueues work, the executor thread switches to that
+ // policy before it runs its next block, so blocks enqueued by WindowServer's compositor run at the
+-// compositor's priority. Idle, the thread sleeps on a ChangeWord.
++// compositor's priority. Idle, the thread waits on an atomic word.
+ class RealtimeExecutor : public std::enable_shared_from_this<RealtimeExecutor> {
+ public:
+     static std::shared_ptr<RealtimeExecutor> create(const char *name) {
+@@ -227,7 +192,8 @@ public:
+             }
+             tasks_.push_back(copied);
+         }
+-        wake_.changed();
++        wake_.fetch_add(1u);
++        wake_.notify_one();
+     }
+ 
+     bool isCurrentThread() const noexcept {
+@@ -245,7 +211,8 @@ public:
+         NMV2_LOCK_RAW(lock_) {
+             stopping_ = true;
+         }
+-        wake_.changed();
++        wake_.fetch_add(1u);
++        wake_.notify_one();
+     }
+ 
+ private:
+@@ -281,11 +248,13 @@ private:
+             dispatch_block_t task = nil;
+             ThreadRtPolicy toApply{};
+             bool done = false;
+-            wake_.waitFor([&]() -> bool {
++            for (;;) {
++                const uint32_t seen = wake_.load();
+                 NMV2_LOCK_RAW(lock_) {
+-                    return !tasks_.empty() || stopping_;
++                    if (!tasks_.empty() || stopping_) break;
+                 }
+-            });
++                wake_.wait(seen);
++            }
+             NMV2_LOCK_RAW(lock_) {
+                 if (!tasks_.empty()) {
+                     task = tasks_.front();
+@@ -316,7 +285,7 @@ private:
+     ThreadRtPolicy offered_{};
+     std::atomic<uint32_t> offeredKind_{ThreadRtPolicy::kNone};
+     std::atomic<uint32_t> adoptedKind_{ThreadRtPolicy::kNone};
+-    ChangeWord wake_;
++    std::atomic<uint32_t> wake_{0};
+ };
+ 
+ } // namespace nm_v2_rt_sync

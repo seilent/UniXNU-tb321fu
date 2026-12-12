@@ -12,3 +12,11 @@ commit = "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
 git = "https://github.com/torvalds/linux.git"
 commit = "7475ea8b58616b33c04afb976cf0fbaad9dd63fb"
 paths = ["arch/arm64/boot/dts/qcom", "include/dt-bindings", "include/uapi/linux/input-event-codes.h", "scripts/dtc/include-prefixes"]
+
+[nativemetal]
+git = "https://github.com/UniXNU/NativeMetal.git"
+commit = "72721e42c3b943c3dc0a0b46ad97ef3c4d8eae8a"
+
+[rust]
+toolchain = "1.98.0"
+components = ["rust-src"]

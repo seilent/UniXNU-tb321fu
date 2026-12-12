@@ -1,0 +1,133 @@
+SPDX-License-Identifier: MIT
+
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+index 41b2a3d..f854132 100644
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -21574,63 +21574,6 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+     NM_V2_NOTE_UNSUPPORTED("");
+     return nil;
+ }
+-struct NMV2PassSlotLayout {
+-    BOOL valid = NO;
+-    Class arrClass = Nil;
+-    ptrdiff_t colorOff = 0;
+-    ptrdiff_t depthOff = 0;
+-    ptrdiff_t stencilOff = 0;
+-};
+-
+-static const NMV2PassSlotLayout &nm_v2_pass_slot_layout(void) {
+-    static NMV2PassSlotLayout sLayout;
+-    static dispatch_once_t sOnce;
+-    dispatch_once(&sOnce, ^{
+-        const char *disableEnv = getenv("NATIVE_METAL_DISABLE_PASS_CACHE");
+-        if (disableEnv && disableEnv[0] == '1') return;
+-        @autoreleasepool {
+-            MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
+-            if (!d) return;
+-            MTLRenderPassColorAttachmentDescriptorArray *arr = d.colorAttachments;
+-            if (!arr) return;
+-            Class arrCls = object_getClass(arr);
+-            Ivar ivColors = class_getInstanceVariable(arrCls, "_color_descriptors");
+-            Ivar ivDepth = class_getInstanceVariable(arrCls, "_depth_descriptor");
+-            Ivar ivStencil = class_getInstanceVariable(arrCls, "_stencil_descriptor");
+-            if (!ivColors || !ivDepth || !ivStencil) return;
+-            const ptrdiff_t cOff = ivar_getOffset(ivColors);
+-            const ptrdiff_t dOff = ivar_getOffset(ivDepth);
+-            const ptrdiff_t sOff = ivar_getOffset(ivStencil);
+-            const uint8_t *base = reinterpret_cast<const uint8_t *>((__bridge const void *)arr);
+-            // Verify untouched slots start NULL before lazy instantiation.
+-            void *preSlots[10] = {};
+-            memcpy(preSlots, base + cOff, 8 * sizeof(void *));
+-            memcpy(&preSlots[8], base + dOff, sizeof(void *));
+-            memcpy(&preSlots[9], base + sOff, sizeof(void *));
+-            for (int k = 0; k < 10; ++k) {
+-                if (preSlots[k] != nullptr) return;
+-            }
+-            id c0 = arr[0];
+-            id da = d.depthAttachment;
+-            id sa = d.stencilAttachment;
+-            void *p0 = nullptr, *p1 = nullptr, *pd = nullptr, *ps = nullptr;
+-            memcpy(&p0, base + cOff, sizeof(void *));
+-            memcpy(&p1, base + cOff + sizeof(void *), sizeof(void *));
+-            memcpy(&pd, base + dOff, sizeof(void *));
+-            memcpy(&ps, base + sOff, sizeof(void *));
+-            if (p0 == (__bridge void *)c0 && p1 == nullptr &&
+-                pd == (__bridge void *)da && ps == (__bridge void *)sa) {
+-                sLayout.arrClass = arrCls;
+-                sLayout.colorOff = cOff;
+-                sLayout.depthOff = dOff;
+-                sLayout.stencilOff = sOff;
+-                sLayout.valid = YES;
+-            }
+-        }
+-    });
+-    return sLayout;
+-}
+-
+ static inline void nm_v2_tex_ensure_pod(NMV2Texture *tex) {
+     if (__builtin_expect(!tex->_descPodValid && tex->_desc != nil, 0)) {
+         MTLTextureDescriptor *d = tex->_desc;
+@@ -21698,39 +21641,11 @@ static inline void nm_v2_tex_ensure_pod(NMV2Texture *tex) {
+     NSUInteger depthRawSlice = 0;
+     uint32_t activeColorCount = 0u;
+ 
+-    // Fast PassCache attachment extraction (adapted from ios-on-switch-lmao PassCache):
+-    // reads internal slot array directly to skip untouched NULL slots without triggering
+-    // lazy ObjC descriptor allocation on colorAttachments[1..7] / depth / stencil.
+-    const NMV2PassSlotLayout &passLayout = nm_v2_pass_slot_layout();
+     MTLRenderPassColorAttachmentDescriptorArray *colorArr = desc.colorAttachments;
+-    const BOOL useFastSlots = passLayout.valid && colorArr && object_getClass(colorArr) == passLayout.arrClass;
+-    void *fastColorSlots[8] = {};
+-    void *fastDepthSlot = nullptr;
+-    void *fastStencilSlot = nullptr;
+-    if (useFastSlots) {
+-        const uint8_t *arrBase = reinterpret_cast<const uint8_t *>((__bridge const void *)colorArr);
+-        memcpy(fastColorSlots, arrBase + passLayout.colorOff, sizeof(fastColorSlots));
+-        memcpy(&fastDepthSlot, arrBase + passLayout.depthOff, sizeof(fastDepthSlot));
+-        memcpy(&fastStencilSlot, arrBase + passLayout.stencilOff, sizeof(fastStencilSlot));
+-        static std::atomic<uint64_t> sPassCacheHits{0};
+-        static std::atomic<uint64_t> sPassCacheSkipped{0};
+-        uint64_t skippedHere = (fastDepthSlot == nullptr ? 1u : 0u) + (fastStencilSlot == nullptr ? 1u : 0u);
+-        for (int k = 0; k < 8; ++k) {
+-            if (fastColorSlots[k] == nullptr) ++skippedHere;
+-        }
+-        const uint64_t hits = sPassCacheHits.fetch_add(1u, std::memory_order_relaxed) + 1u;
+-        const uint64_t totalSkip = sPassCacheSkipped.fetch_add(skippedHere, std::memory_order_relaxed) + skippedHere;
+-        if (__builtin_expect(hits == 1000u, 0)) {
+-            fprintf(stderr, "[NM-V2 pid=%d] PassCache active: hits=%llu skipped_empty_slots=%llu\n",
+-                    (int)getpid(), (unsigned long long)hits, (unsigned long long)totalSkip);
+-        }
+-    }
+ 
+     // Phase 3 Layer 7: Multi-MRT (1..8) including sparse unused slots and per-MRT resolve targets!
+     for (NSUInteger i = 0; i < 8; ++i) {
+-        MTLRenderPassColorAttachmentDescriptor *att = useFastSlots
+-            ? (__bridge MTLRenderPassColorAttachmentDescriptor *)fastColorSlots[i]
+-            : (colorArr ? colorArr[i] : nil);
++        MTLRenderPassColorAttachmentDescriptor *att = colorArr ? colorArr[i] : nil;
+         if (!att) continue;
+         id<MTLTexture> texObj = att.texture;
+         if (!texObj) continue;
+@@ -22030,9 +21945,7 @@ static inline void nm_v2_tex_ensure_pod(NMV2Texture *tex) {
+         if (passTextureCount < 20u) passTextures[passTextureCount++] = tex;
+     }
+ 
+-    MTLRenderPassDepthAttachmentDescriptor *depthAtt = useFastSlots
+-        ? (__bridge MTLRenderPassDepthAttachmentDescriptor *)fastDepthSlot
+-        : desc.depthAttachment;
++    MTLRenderPassDepthAttachmentDescriptor *depthAtt = desc.depthAttachment;
+     if (depthAtt && depthAtt.texture) {
+         if (![depthAtt.texture isKindOfClass:[NMV2Texture class]]) {
+             NMV2_LOCK(self) {
+@@ -22227,9 +22140,7 @@ static inline void nm_v2_tex_ensure_pod(NMV2Texture *tex) {
+     // NotificationCenter / ControlCenter) AND persistent TILE6_3 Depth32Float_Stencil8 (260) in both
+     // GMEM (transient & DDR LOAD/STORE) and SYSMEM. Reject mismatched separate depth+stencil textures
+     // or non-TILE6_3 stencil DDR I/O honestly per Contract 7.
+-    MTLRenderPassStencilAttachmentDescriptor *stencilAtt = useFastSlots
+-        ? (__bridge MTLRenderPassStencilAttachmentDescriptor *)fastStencilSlot
+-        : desc.stencilAttachment;
++    MTLRenderPassStencilAttachmentDescriptor *stencilAtt = desc.stencilAttachment;
+     if (stencilAtt && stencilAtt.texture) {
+         if (![stencilAtt.texture isKindOfClass:[NMV2Texture class]]) {
+             NMV2_LOCK(self) {

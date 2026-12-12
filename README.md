@@ -697,12 +697,21 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
   both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
   `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
-  `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors.
+  `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors. The package workflow
+  builds the trustcache artifact's Metal bundle with the patches of `patches/mesa` and `scripts/build-turnip-darwin.py`,
+  `scripts/build-boot-runtime.py`, `scripts/rust-pac-rewrite.py` and the symbol renames of
+  `scripts/build-adreno-metal-plugin.py` of UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors, and the bundle
+  links the Mesa code those patches change. The bundle's compile flags, link line and property list follow
+  `scripts/build_pad_native_metal_r3.py` of breezeczz/UniXNU-caihong@53670d2, Copyright (c) 2026, UniXNU contributors,
+  whose `LICENSE` is BSD-2-Clause-Patent.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
   Mu-Silicium's OnePlus `giuliaPkg` (as in UniXNU/uefi-sheng@66421cb7), with the regions of the tablet's own XBL
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from
-  Mu-Silicium.
-- BSD-3-Clause: `dts/tb321fu.dts`, generated from the MicroOS board device tree.
+  Mu-Silicium. The trustcache artifact's Metal bundle carries xxHash's `xxhash.h` in Mesa@85fda3b3's `src/util`,
+  Copyright Yann Collet.
+- BSD-3-Clause: `dts/tb321fu.dts`, generated from the MicroOS board device tree, and Berkeley SoftFloat 3e's
+  `softfloat.c` and `softfloat.h` in Mesa@85fda3b3's `src/util`, Copyright The Regents of the University of
+  California, in the trustcache artifact's Metal bundle.
 - MIT: `DeadManLib`, `Include/Library/DeadManLib.h` and `Include/DeadManShared.h` in the same package, written after
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
@@ -723,4 +732,18 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   Copyright (c) 2026 NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links `AdrenoPM4.c` of
   `kits/AdrenoPM4`, Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache artifact's
   `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names
-  MIT.
+  MIT. Its Metal bundle is UniXNU/NativeMetal@72721e42, whose SPDX lines and Cargo workspace name MIT, with the patches
+  in `patches/nativemetal` (MIT), which take out the three pieces NativeMetal adapted from
+  brunostjohn/ios-on-switch-lmao; the bundle carries no code of that project. The bundle links Mesa@85fda3b3's compiler
+  archives of `src/freedreno`, `src/compiler`, `src/util` and `src/c11` (MIT, The Mesa Project), with NativeMetal's copy
+  of Mesa's register headers under Mesa's freedreno copyright (Rob Clark, Ilia Mirkin and others, MIT), and Rust
+  1.98.0's std, core, alloc, panic_unwind, unwind and std_detect and the crates.io packages std builds for it,
+  addr2line, gimli, object, cfg-if, hashbrown, libc, rustc-demangle, adler2, miniz_oxide and memchr (MIT, alone or as
+  one choice; Copyright The Rust Project Contributors for std).
+- Apache-2.0 with the LLVM exception: Rust 1.98.0's compiler_builtins in the Metal bundle, MIT AND Apache-2.0 WITH
+  LLVM-exception AND (MIT OR Apache-2.0), and libc++'s `std::atomic` wait and notify, which the bundle takes inline from
+  the SDK's headers, with the texts in `LICENSES/Apache-2.0.txt` and `LLVM-exception.txt`.
+- BSL-1.0: `impl/threads_posix.c` and `threads_win32.c` of Mesa@85fda3b3's `src/c11`, Copyright yohhoy 2012, in the
+  Metal bundle.
+- CC0-1.0: BLAKE3 1.8.2 in Mesa@85fda3b3's `src/util/blake3`, in the Metal bundle.
+- Zlib: foldhash 0.2.0, Copyright (c) 2024 Orson Peters, a package std builds, in the Metal bundle.

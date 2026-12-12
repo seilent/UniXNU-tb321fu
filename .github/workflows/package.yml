@@ -37,8 +37,8 @@ jobs:
       - name: tools
         run: |
           set -euo pipefail
-          brew install dtc llvm lld cmake mtools
-          brew list --versions dtc llvm lld cmake mtools
+          brew install dtc llvm lld cmake mtools glslang ninja
+          brew list --versions dtc llvm lld cmake mtools glslang ninja
       - name: age
         env:
           AGE_VERSION: 1.4.0
@@ -60,6 +60,251 @@ jobs:
           ./unixnu defconfig tb321fu_macos_defconfig -D ../device --os "$OS_PROFILE"
           ./unixnu fetch -D ../device --os "$OS_PROFILE"
           ./unixnu fetch ShengUfsPort -D ../device --os "$OS_PROFILE"
+      - name: NativeMetal
+        run: |
+          set -euo pipefail
+          pin() {
+            python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["nativemetal"][sys.argv[2]])' \
+              device/upstream.toml "$1"
+          }
+          git clone --filter=blob:none "$(pin git)" NativeMetal
+          git -C NativeMetal checkout "$(pin commit)"
+          for patch in device/patches/nativemetal/*.patch; do
+            git -C NativeMetal apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C NativeMetal apply "$GITHUB_WORKSPACE/$patch"
+            echo "applied $patch"
+          done
+          git -C NativeMetal diff --stat
+      - name: Mesa
+        working-directory: UniXNU
+        env:
+          MAKEFLAGS: -j4
+        run: |
+          set -euo pipefail
+          glslangValidator --version
+          python3 - <<'PY'
+          import hashlib, importlib.util, json, subprocess, sys, tarfile, tempfile, urllib.request
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('boot_runtime', 'scripts/build-boot-runtime.py')
+          runtime = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(runtime)
+          root = Path.cwd().resolve()
+          pins = json.loads((root / 'scripts/data/adreno-compiler-inputs.json').read_text())
+          mesa = root / '.cache/mesa-work'
+          if not runtime.checkout(mesa, pins['mesa']):
+              raise SystemExit(f'{mesa} was there before the step')
+          for patch in pins['patches']:
+              runtime.run('git', '-C', mesa, 'apply', root / patch)
+          runtime.validate_recorded_patches(root, mesa, pins)
+          print(f'mesa: {pins["mesa"]["commit"]}, {len(pins["patches"])} patches applied and checked against their '
+                'record')
+          venv = root / '.cache/mesa-venv'
+          runtime.run(sys.executable, '-m', 'venv', venv)
+          runtime.run(venv / 'bin/python', '-m', 'pip', 'install', '-r',
+                      root / 'scripts/requirements-adreno-compiler.txt')
+          bison, tools = pins['bison'], root / '.cache/mesa-tools'
+          with tempfile.TemporaryDirectory() as work:
+              archive = Path(work) / Path(bison['url']).name
+              urllib.request.urlretrieve(bison['url'], archive)
+              digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+              if archive.stat().st_size != bison['bytes'] or digest != bison['sha256']:
+                  raise SystemExit(f'{archive.name}: {archive.stat().st_size} bytes, sha256 {digest}, not the pin')
+              with tarfile.open(archive) as source:
+                  source.extractall(work, filter='data')
+              tree = Path(work) / f'bison-{bison["version"]}'
+              runtime.run('./configure', f'--prefix={tools}', cwd=tree)
+              runtime.run('make', cwd=tree)
+              runtime.run('make', 'install', cwd=tree)
+          print(subprocess.check_output([tools / 'bin/bison', '--version'], text=True).splitlines()[0])
+          runtime.script('build-turnip-darwin.py', '--target', 'macos27')
+          configure = root / '.cache/mesa-tu-macos27-configure.log'
+          print('\n'.join(line for line in configure.read_text().splitlines() if 'bison' in line.lower()))
+          build = root / 'build/mesa-tu-macos27'
+          archives = ['src/freedreno/ir3/libfreedreno_ir3.a', 'src/freedreno/isa/libir3encode.a',
+                      'src/freedreno/isa/libir3decode.a', 'src/freedreno/common/libfreedreno_common.a',
+                      'src/freedreno/fdl/libfreedreno_layout.a', 'src/compiler/nir/libnir.a',
+                      'src/compiler/isaspec/libisaspec.a', 'src/compiler/libcompiler.a', 'src/util/libmesa_util.a',
+                      'src/c11/impl/libmesa_util_c11.a', 'src/util/libmesa_util_simd.a', 'src/util/blake3/libblake3.a']
+          for name in archives:
+              path = build / name
+              if not path.is_file():
+                  raise SystemExit(f'{path} is missing')
+              print(f'{name}: {path.stat().st_size} bytes, sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}')
+          PY
+      - name: Metal bundle
+        run: |
+          set -euo pipefail
+          rust='import sys, tomllib; value = tomllib.load(open("device/upstream.toml", "rb"))["rust"][sys.argv[1]]'
+          toolchain=$(python3 -c "$rust; print(value)" toolchain)
+          components=$(python3 -c "$rust; print(','.join(value))" components)
+          rustup toolchain install "$toolchain" --profile minimal --component "$components"
+          rustc "+$toolchain" --version
+          mkdir -p out/metal
+          python3 - "$toolchain" <<'PY'
+          import hashlib, importlib.util, json, os, plistlib, re, shutil, subprocess, sys, tarfile
+          from pathlib import Path
+          toolchain = sys.argv[1]
+          workspace = Path.cwd().resolve()
+          nm, unixnu, device, out = (workspace / name for name in ('NativeMetal', 'UniXNU', 'device', 'out/metal'))
+          def module(name, path):
+              spec = importlib.util.spec_from_file_location(name, path)
+              loaded = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(loaded)
+              return loaded
+          runtime = module('boot_runtime', unixnu / 'scripts/build-boot-runtime.py')
+          check = module('check', device / 'scripts/check-tb321fu-payload.py')
+          def run(*command, **kwargs):
+              return subprocess.run([str(part) for part in command], check=True, text=True, stdout=subprocess.PIPE,
+                                    **kwargs).stdout
+          sdk = Path(run('xcrun', '--sdk', 'macosx', '--show-sdk-path').strip())
+          cc, cxx = (run('xcrun', '--sdk', 'macosx', '--find', tool).strip() for tool in ('clang', 'clang++'))
+          llvm = Path(run('brew', '--prefix', 'llvm').strip()) / 'bin'
+          triple = 'arm64e-apple-macos27.0'
+          headers = [header for header in (sdk / 'usr/include/c++/v1/__atomic/atomic_sync.h',
+                                           Path(cxx).parents[1] / 'include/c++/v1/__atomic/atomic_sync.h')
+                     if header.is_file()]
+          if not headers:
+              raise SystemExit('neither the SDK nor the toolchain holds c++/v1/__atomic/atomic_sync.h')
+          for header in headers:
+              text = header.read_text()
+              print(f'{header}: sha256 {hashlib.sha256(text.encode()).hexdigest()}')
+              print('\n'.join(line for line in text.splitlines() if 'contention' in line or 'notify' in line))
+          env = dict(os.environ, RUSTC_BOOTSTRAP='1', MACOSX_DEPLOYMENT_TARGET='27.0', SDKROOT=str(sdk))
+          run('cargo', f'+{toolchain}', '-Z', 'build-std=std,panic_unwind', 'build', '--release', '--locked', '--lib',
+              '--target', 'arm64e-apple-darwin', '--manifest-path', nm / 'rust/native-metal-v2-ffi/Cargo.toml',
+              '--target-dir', out / 'rust', env=env)
+          rust = out / 'rust/arm64e-apple-darwin/release/libnative_metal_v2_ffi.a'
+          boundary = nm / 'objc/NativeAdrenoMetalV2/RustPacBoundary.c'
+          renames = {'_pthread_create': '_nmb_pac_pthread_create', '__tlv_atexit': '_nmb_pac_tlv_atexit',
+                     '_atexit': '_nmb_pac_atexit', '___cxa_atexit': '_nmb_pac_cxa_atexit',
+                     '__dyld_register_func_for_add_image': '_nmb_pac_dyld_register_func_for_add_image',
+                     '__Unwind_Backtrace': '_nmb_pac_Unwind_Backtrace', '_dlsym': '_nmb_pac_dlsym'}
+          missing = [new for new in renames.values() if not re.search(rf'\b{new[1:]}\(', boundary.read_text())]
+          if missing:
+              raise SystemExit(f'{boundary.name} defines no ' + ', '.join(missing))
+          print('pac renames: ' + ', '.join(f'{old} -> {new}' for old, new in sorted(renames.items())))
+          rust_pac = out / 'libnative_metal_v2_ffi_pac.a'
+          run(llvm / 'llvm-objcopy', *[f'--redefine-sym={old}={new}' for old, new in renames.items()], rust, rust_pac)
+          mesa_src, mesa_build = unixnu / '.cache/mesa-work', unixnu / 'build/mesa-tu-macos27'
+          base = [cxx, '-target', triple, '-isysroot', sdk, '-std=c++20', '-O2', '-g', '-DNDEBUG=1',
+                  '-fstack-protector-strong', '-Wall', '-Wextra', '-Wno-unused-parameter',
+                  '-Wno-missing-field-initializers']
+          pm4, air = nm / 'cpp/pm4-a740', nm / 'cpp/air-to-nir'
+          objects = out / 'obj'
+          objects.mkdir()
+          pm4_objects = []
+          for name in ('descriptors_a740', 'emitter', 'gmem_a740', 'ib_writer', 'sysmem_3d', 'ubwc_a740'):
+              pm4_objects.append(objects / f'pm4-{name}.o')
+              run(*base, '-I', nm / 'schema/include', '-I', pm4 / 'include', '-isystem',
+                  pm4 / 'third_party/mesa-registers/generated', '-c', pm4 / 'src' / f'{name}.cpp', '-o',
+                  pm4_objects[-1])
+          air_flags = ['-DNM_AIR_HAS_MESA=1', '-DHAVE_FUNC_ATTRIBUTE_PACKED=1', '-DUTIL_ARCH_LITTLE_ENDIAN=1',
+                       '-DUTIL_ARCH_BIG_ENDIAN=0', '-DHAVE_PTHREAD=1', '-DHAVE_TIMESPEC_GET=1',
+                       '-DHAVE_STRUCT_TIMESPEC=1', '-Wno-deprecated-declarations', '-Wno-c99-designator',
+                       '-Wno-nested-anon-types', '-Wno-gnu-anonymous-struct', '-I', air / 'include', '-I', air / 'src']
+          for sub in ('include', 'src', 'src/compiler', 'src/compiler/nir', 'src/freedreno', 'src/freedreno/common',
+                      'src/freedreno/ir3'):
+              air_flags += ['-isystem', mesa_src / sub]
+          for sub in ('src', 'src/compiler', 'src/compiler/nir', 'src/freedreno/ir3', 'src/freedreno/isa'):
+              air_flags += ['-isystem', mesa_build / sub]
+          air_objects = []
+          for name in ('mtlb_parser', 'bitcode_reader', 'air_metadata', 'air_to_nir', 'ir3_pipeline', 'air_to_nir_cabi',
+                       'air_cache'):
+              air_objects.append(objects / f'air-{name}.o')
+              run(*base, *air_flags, '-c', air / 'src' / f'{name}.cpp', '-o', air_objects[-1])
+          pm4_archive, air_archive = out / 'libpm4_a740.a', out / 'libair_to_nir.a'
+          run(llvm / 'llvm-ar', 'rcsD', pm4_archive, *pm4_objects)
+          run(llvm / 'llvm-ar', 'rcsD', air_archive, *air_objects)
+          frontend = objects / 'NativeAdrenoMetalV2.o'
+          run(cxx, '-target', triple, '-isysroot', sdk, '-std=c++20', '-O2', '-g', '-DNDEBUG=1', '-fno-exceptions',
+              '-fno-objc-exceptions', '-fobjc-arc', '-fstack-protector-strong', '-DNM_V2_HAS_AIR_COMPILER=1',
+              '-DNM_V2_HAS_AIR_CACHE=1', '-Wno-deprecated-declarations', '-Wno-unused-parameter',
+              '-Wno-missing-field-initializers', '-I', nm / 'schema/include', '-I', pm4 / 'include', '-I',
+              air / 'include', '-I', nm / 'objc/NativeAdrenoMetalV2', '-c',
+              nm / 'objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm', '-o', frontend)
+          boundary_object = objects / 'RustPacBoundary.o'
+          run(cc, '-target', triple, '-isysroot', sdk, '-std=c11', '-O2', '-c', boundary, '-o', boundary_object)
+          mesa_archives = [mesa_build / name for name in (
+              'src/freedreno/ir3/libfreedreno_ir3.a', 'src/freedreno/isa/libir3encode.a',
+              'src/freedreno/isa/libir3decode.a', 'src/freedreno/common/libfreedreno_common.a',
+              'src/freedreno/fdl/libfreedreno_layout.a', 'src/compiler/nir/libnir.a',
+              'src/compiler/isaspec/libisaspec.a', 'src/compiler/libcompiler.a', 'src/util/libmesa_util.a',
+              'src/c11/impl/libmesa_util_c11.a', 'src/util/libmesa_util_simd.a', 'src/util/blake3/libblake3.a')]
+          link_map = out / 'NativeAdrenoMetal.map'
+          executable = out / 'NativeAdrenoMetal'
+          inputs = [frontend, boundary_object, rust_pac, pm4_archive, air_archive, *mesa_archives]
+          libraries, linked = ('objc', 'c++', 'z', 'm'), ('Foundation', 'CoreFoundation', 'Metal', 'IOSurface', 'IOKit')
+          link = [cxx, '-target', triple, '-isysroot', sdk, '-bundle', '-Wl,-dead_strip', f'-Wl,-map,{link_map}',
+                  *inputs, *(f'-l{name}' for name in libraries),
+                  *(part for name in linked for part in ('-framework', name))]
+          private = sdk / 'System/Library/PrivateFrameworks'
+          iogpu = {'source': 'sdk', 'framework': str(private / 'IOGPU.framework')}
+          frameworks = private
+          if not (private / 'IOGPU.framework').exists():
+              def nm_names(*arguments):
+                  return {line for line in run(llvm / 'llvm-nm', '-j', *arguments).splitlines()
+                          if line and not line.endswith(':')}
+              stubs = [sdk / f'usr/lib/{name}.tbd' for name in ('libobjc', 'libc++', 'libc++abi', 'libz', 'libSystem')]
+              stubs += [sdk / f'System/Library/Frameworks/{name}.framework/{name}.tbd' for name in linked]
+              absent = [str(stub) for stub in stubs if not stub.is_file()]
+              if absent:
+                  raise SystemExit('the SDK holds no ' + ', '.join(absent))
+              names = sorted(nm_names('-u', *inputs) - nm_names('-g', '--defined-only', *inputs) -
+                             nm_names('-g', '--defined-only', *stubs))
+              if not names:
+                  raise SystemExit('nm -u of the link\'s objects and archives leaves no name the other stubs miss')
+              print('IOGPU names: ' + ', '.join(names))
+              foreign = [name for name in names if 'IOGPU' not in name]
+              if foreign:
+                  raise SystemExit('the link leaves names that are not IOGPU\'s undefined: ' + ', '.join(foreign))
+              dependents = run('dyld_info', '-dependents', '/System/Library/Frameworks/Metal.framework/Metal')
+              install = next((word for word in dependents.split() if '/IOGPU.framework/' in word), None)
+              if not install:
+                  raise SystemExit('Metal.framework names no IOGPU dependent:\n' + dependents)
+              classes = sorted({name.split('$_', 1)[1] for name in names if name.startswith(('_OBJC_CLASS_$_',
+                                                                                             '_OBJC_METACLASS_$_'))})
+              symbols = sorted(name for name in names if not name.startswith(('_OBJC_CLASS_$_', '_OBJC_METACLASS_$_')))
+              frameworks = out / 'stub'
+              (frameworks / 'IOGPU.framework').mkdir(parents=True)
+              lines = ['--- !tapi-tbd', 'tbd-version: 4', 'targets: [ arm64e-macos ]', f"install-name: '{install}'",
+                       'current-version: 1', 'compatibility-version: 1', 'exports:', '  - targets: [ arm64e-macos ]']
+              if symbols:
+                  lines.append('    symbols: [ ' + ', '.join(f"'{name}'" for name in symbols) + ' ]')
+              if classes:
+                  lines.append('    objc-classes: [ ' + ', '.join(classes) + ' ]')
+              (frameworks / 'IOGPU.framework/IOGPU.tbd').write_text('\n'.join(lines + ['...', '']))
+              print((frameworks / 'IOGPU.framework/IOGPU.tbd').read_text())
+              iogpu = {'source': 'stub', 'install_name': install, 'names': names}
+          run(*link, '-F', frameworks, '-Wl,-weak_framework,IOGPU', '-o', executable)
+          print(run(sys.executable, unixnu / 'scripts/rust-pac-rewrite.py', executable, link_map, rust_pac.name),
+                end='')
+          run('xcrun', 'strip', '-x', executable)
+          bundle = out / 'NativeAdrenoMetal.bundle'
+          contents = bundle / 'Contents'
+          (contents / 'MacOS').mkdir(parents=True)
+          (contents / 'Resources').mkdir()
+          shutil.copy2(executable, contents / 'MacOS/NativeAdrenoMetal')
+          (contents / 'Info.plist').write_bytes(plistlib.dumps(dict(
+              CFBundleExecutable='NativeAdrenoMetal', CFBundleIdentifier='org.blu-sharky.NativeAdrenoMetal',
+              CFBundlePackageType='BNDL', CFBundleShortVersionString='1', CFBundleVersion='1',
+              LSMinimumSystemVersion='27.0', NSPrincipalClass='NativeAdrenoMetalDevice'), fmt=plistlib.FMT_XML))
+          run('codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier',
+              'org.blu-sharky.NativeAdrenoMetal', bundle)
+          cdhash = runtime.verified_cdhash(bundle)
+          computed = check.cdhash((contents / 'MacOS/NativeAdrenoMetal').read_bytes())
+          if computed is None or computed.hex() != cdhash:
+              raise SystemExit(f'codesign gives CDHash {cdhash}, the payload check {computed and computed.hex()}')
+          with tarfile.open(out / 'metal-bundle.tar', 'w') as archive:
+              archive.add(bundle, arcname=bundle.name)
+          digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          report = {'cdhash': cdhash, 'executable_bytes': (contents / 'MacOS/NativeAdrenoMetal').stat().st_size,
+                    'executable_sha256': digest(contents / 'MacOS/NativeAdrenoMetal'),
+                    'bundle_tar_sha256': digest(out / 'metal-bundle.tar'),
+                    'nativemetal': run('git', '-C', nm, 'rev-parse', 'HEAD').strip(), 'rust': toolchain,
+                    'iogpu': iogpu, 'pac_renames': renames}
+          (out / 'metal-bundle.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps(report, indent=2))
+          PY
       - name: trust cache
         working-directory: UniXNU
         run: |
@@ -129,11 +374,15 @@ jobs:
           computed = check.cdhash(shim.read_bytes())
           if computed is None or computed.hex() != cdhash:
               raise SystemExit(f'codesign gives CDHash {cdhash}, the payload check {computed and computed.hex()}')
-          runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash)
+          metal = json.loads((out.parent / 'metal/metal-bundle.json').read_text())
+          runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash,
+                         metal['cdhash'])
           trust = (out / 'trustcache.bin').read_bytes()
           failures, found = check.shim_failures(addon.read_bytes(), trust, True)
           if failures or found != cdhash:
               raise SystemExit(f'the payload check refuses the shim: {failures}')
+          if check.trust_entries(trust).get(bytes.fromhex(metal['cdhash'])) != check.SHA256:
+              raise SystemExit(f'the trust cache holds no SHA-256 entry for the Metal bundle CDHash {metal["cdhash"]}')
           daemons = work / 'daemons-755'
           daemons.mkdir()
           plist = daemons / 'org.unixnu.tb321fu.logstream.plist'
@@ -146,21 +395,24 @@ jobs:
               if not any(text in line for line in check.shim_failures((work / 'red.bin').read_bytes(), trust, True)[0]):
                   raise SystemExit(f'the payload check takes a GPU addon {why}')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-          report = {'cdhash': cdhash, 'apfs_boot_util_sha256': digest(shim),
+          report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'apfs_boot_util_sha256': digest(shim),
                     'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
                     'trustcache_sha256': digest(out / 'trustcache.bin'),
                     'ipsw_trustcache_sha256': digest(out / 'ipsw-trustcache.bin')}
           (out / 'boot-shims.json').write_text(json.dumps(report, indent=2) + '\n')
           print(json.dumps(report, indent=2))
           PY
+          cp ../out/metal/metal-bundle.tar ../out/metal/metal-bundle.json "$out/"
           cd "$out"
-          shasum -a 256 trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json
+          shasum -a 256 trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json metal-bundle.tar \
+            metal-bundle.json
           cat ipsw-trustcache.bin.json
-          for f in trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json; do
+          for f in trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json metal-bundle.tar \
+            metal-bundle.json; do
             age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
           done
           shasum -a 256 trustcache.bin.age ipsw-trustcache.bin.json.age boot-shims.bin.age boot-shims.json.age \
-            > SHA256SUMS
+            metal-bundle.tar.age metal-bundle.json.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -172,6 +424,8 @@ jobs:
             out/trustcache/ipsw-trustcache.bin.json.age
             out/trustcache/boot-shims.bin.age
             out/trustcache/boot-shims.json.age
+            out/trustcache/metal-bundle.tar.age
+            out/trustcache/metal-bundle.json.age
             out/trustcache/SHA256SUMS
       - name: kernel
         working-directory: UniXNU

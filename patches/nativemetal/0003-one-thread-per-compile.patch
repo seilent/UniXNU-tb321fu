@@ -1,0 +1,428 @@
+SPDX-License-Identifier: MIT
+
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+index f854132..8ae38a5 100644
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -32358,285 +32358,25 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
+ #if NM_V2_HAS_AIR_COMPILER
+ typedef void (^NMV2CodeGenReply)(int32_t status, const void *reply, size_t length, const char *message);
+ 
+-// Persistent 16 MiB-stack worker for Apple's Metal front end (MTLCompiler DAG stitching &
+-// source compilation), adapted from ios-on-switch-lmao compiler_large_stack.h:
+-// reuses one persistent pthread across compiles (eliminating per-call 16 MiB pthread_create/join),
+-// floors live compiles at QOS_CLASS_UTILITY so background priority cannot stall holding the front end,
+-// and priority-orders waiters with pthread_override_qos_class_start_np active boost.
+-static inline qos_class_t nm_v2_floor_live_qos(qos_class_t qos) {
+-    if (qos == QOS_CLASS_UNSPECIFIED) return QOS_CLASS_USER_INTERACTIVE;
+-    return qos < QOS_CLASS_UTILITY ? QOS_CLASS_UTILITY : qos;
+-}
+-
+-static constexpr uint32_t kNMV2MaxCompilerWorkers = 8u;
+-static constexpr uint32_t kNMV2DefaultCompilerWorkers = 4u;
+-
+-class NMV2LargeStackPool {
+-public:
+-    static constexpr size_t kStackBytes = 16u << 20;
+-
+-    explicit NMV2LargeStackPool(uint32_t maxWorkers)
+-        : maxWorkers_(std::max(1u, std::min(maxWorkers, kNMV2MaxCompilerWorkers))) {}
+-
+-    uint32_t maxWorkers() const { return maxWorkers_; }
+-
+-    bool run(void (^body)(uint32_t slotIdx), qos_class_t callerQos = qos_class_self()) {
+-        std::unique_lock<std::mutex> g(lock_);
+-        qos_class_t reqQos = nm_v2_floor_live_qos(callerQos);
+-
+-        int slotIdx = acquireSlotLocked(g, reqQos);
+-        if (slotIdx < 0) return false;
+-
+-        Slot &slot = slots_[slotIdx];
+-        const qos_class_t launchQos = std::max(reqQos, maxWaitingQosLocked());
+-        slot.busy = true;
+-        slot.activeTaskRunning = true;
+-        slot.block = body;
+-        slot.activeQos = launchQos;
+-        slot.done = false;
+-        ++activeCount_;
+-        if (activeCount_ > peakActive_) peakActive_ = activeCount_;
+-
+-        slot.wake.notify_one();
+-        if (!waiting_.empty() && (findIdleStartedLocked() >= 0 || findUnstartedLocked() >= 0)) {
+-            slotFree_.notify_all();
+-        }
+-        slot.finished.wait(g, [&] { return slot.done; });
+-
+-        const uint64_t doneJobs = ++jobs_;
+-        const uint64_t boosts = qosBoosts_;
+-        const uint64_t waitHits = contendedWaits_;
+-        const uint32_t startedNow = startedCount_;
+-        const uint32_t peakNow = peakActive_;
+-        if (activeCount_ > 0) --activeCount_;
+-        slot.busy = false;
+-        g.unlock();
+-        slotFree_.notify_all();
+-
+-        static const bool sLogAll = []() {
+-            const char *e = getenv("NATIVE_METAL_LOG_LARGE_STACK");
+-            return e && e[0] != '\0' && e[0] != '0';
+-        }();
+-        if (sLogAll || doneJobs == 1 || (doneJobs % 16) == 0) {
+-            fprintf(stderr, "[NM-V2 pid=%d] LargeStackPool jobs=%llu workers=%u/%u peak=%u contended=%llu qos_boosts=%llu\n",
+-                    (int)getpid(), (unsigned long long)doneJobs,
+-                    (unsigned)startedNow, (unsigned)maxWorkers_, (unsigned)peakNow,
+-                    (unsigned long long)waitHits, (unsigned long long)boosts);
+-        }
+-        return true;
+-    }
+-
+-private:
+-    struct Waiting {
+-        uint64_t seq = 0;
+-        qos_class_t qos = QOS_CLASS_UTILITY;
+-    };
+-
+-    struct Slot {
+-        NMV2LargeStackPool *pool = nullptr;
+-        uint32_t index = 0;
+-        pthread_t thread{};
+-        bool started = false;
+-        bool failed = false;
+-        bool busy = false;
+-        bool activeTaskRunning = false;
+-        bool done = false;
+-        void (^block)(uint32_t) = nullptr;
+-        qos_class_t activeQos = QOS_CLASS_UTILITY;
+-        std::vector<pthread_override_t> activeOverrides;
+-        std::condition_variable wake;
+-        std::condition_variable finished;
+-    };
+-
+-    int findIdleStartedLocked() const {
+-        for (uint32_t i = 0; i < maxWorkers_; ++i) {
+-            if (slots_[i].started && !slots_[i].busy) return (int)i;
+-        }
+-        return -1;
+-    }
+-
+-    int findUnstartedLocked() const {
+-        for (uint32_t i = 0; i < maxWorkers_; ++i) {
+-            if (!slots_[i].started && !slots_[i].failed && !slots_[i].busy) return (int)i;
+-        }
+-        return -1;
+-    }
+-
+-    bool startSlotLocked(uint32_t idx) {
+-        Slot &slot = slots_[idx];
+-        slot.pool = this;
+-        slot.index = idx;
+-        pthread_attr_t attr;
+-        if (pthread_attr_init(&attr) != 0) {
+-            slot.failed = true;
+-            return false;
+-        }
+-        const bool ok = (pthread_attr_setstacksize(&attr, kStackBytes) == 0) &&
+-                        (pthread_create(&slot.thread, &attr, &NMV2LargeStackPool::entry, &slot) == 0);
+-        pthread_attr_destroy(&attr);
+-        if (ok) {
+-            slot.started = true;
+-            ++startedCount_;
+-            return true;
+-        }
+-        slot.failed = true;
+-        return false;
+-    }
+-
+-    int tryClaimOrStartSlotLocked() {
+-        int idx = findIdleStartedLocked();
+-        if (idx >= 0) return idx;
+-        while ((idx = findUnstartedLocked()) >= 0) {
+-            if (startSlotLocked((uint32_t)idx)) return idx;
+-        }
+-        return -1;
+-    }
+-
+-    int acquireSlotLocked(std::unique_lock<std::mutex> &g, qos_class_t &reqQos) {
+-        if (waiting_.empty()) {
+-            int idx = tryClaimOrStartSlotLocked();
+-            if (idx >= 0) return idx;
+-        }
+-        if (startedCount_ == 0 && findUnstartedLocked() < 0) return -1;
+-
+-        const uint64_t seq = nextSeq_++;
+-        waiting_.push_back({seq, reqQos});
+-        boostActiveLocked(reqQos);
+-
+-        int claimed = -1;
+-        slotFree_.wait(g, [&] {
+-            if (!isNextWaiterLocked(seq)) return false;
+-            claimed = tryClaimOrStartSlotLocked();
+-            return claimed >= 0 || (startedCount_ == 0 && findUnstartedLocked() < 0);
+-        });
+-        for (auto it = waiting_.begin(); it != waiting_.end(); ++it) {
+-            if (it->seq == seq) {
+-                if (it->qos > reqQos) reqQos = it->qos;
+-                waiting_.erase(it);
+-                break;
+-            }
+-        }
+-        if (claimed < 0) {
+-            slotFree_.notify_all();
+-        }
+-        return claimed;
+-    }
+-
+-    qos_class_t maxWaitingQosLocked() const {
+-        qos_class_t best = QOS_CLASS_UTILITY;
+-        for (const Waiting &w : waiting_) {
+-            if (w.qos > best) best = w.qos;
+-        }
+-        return best;
+-    }
+-
+-    bool isNextWaiterLocked(uint64_t seq) const {
+-        const Waiting *best = nullptr;
+-        for (const Waiting &w : waiting_) {
+-            if (!best || w.qos > best->qos || (w.qos == best->qos && w.seq < best->seq)) {
+-                best = &w;
+-            }
+-        }
+-        return best && best->seq == seq;
+-    }
+-
+-    void boostActiveLocked(qos_class_t target) {
+-        ++contendedWaits_;
+-        for (uint32_t i = 0; i < maxWorkers_; ++i) {
+-            Slot &slot = slots_[i];
+-            if (!slot.started || !slot.activeTaskRunning || target <= slot.activeQos) continue;
+-            slot.activeQos = target;
+-            if (pthread_override_t tok = pthread_override_qos_class_start_np(slot.thread, target, 0)) {
+-                slot.activeOverrides.push_back(tok);
+-                ++qosBoosts_;
+-            }
+-        }
+-    }
+-
+-    static void *entry(void *arg) {
+-        Slot *slot = static_cast<Slot *>(arg);
+-        slot->pool->loop(*slot);
+-        return nullptr;
+-    }
+-
+-    void loop(Slot &slot) {
+-        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+-        std::unique_lock<std::mutex> g(lock_);
+-        for (;;) {
+-            slot.wake.wait(g, [&] { return slot.block != nullptr; });
+-            void (^work)(uint32_t) = slot.block;
+-            const qos_class_t qos = slot.activeQos;
+-            const uint32_t idx = slot.index;
+-            slot.block = nullptr;
+-            g.unlock();
+-
+-            pthread_set_qos_class_self_np(qos, 0);
+-            @autoreleasepool {
+-                work(idx);
+-            }
+-
+-            std::vector<pthread_override_t> toEnd;
+-            g.lock();
+-            slot.activeTaskRunning = false;
+-            toEnd.swap(slot.activeOverrides);
+-            g.unlock();
+-
+-            for (pthread_override_t tok : toEnd) {
+-                if (tok) pthread_override_qos_class_end_np(tok);
+-            }
+-            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+-
+-            g.lock();
+-            slot.done = true;
+-            slot.finished.notify_one();
+-        }
++static void *nm_v2_run_block_on_thread(void *block) {
++    @autoreleasepool {
++        ((__bridge void (^)(void))block)();
+     }
+-
+-    uint32_t maxWorkers_ = kNMV2DefaultCompilerWorkers;
+-    uint32_t startedCount_ = 0;
+-    uint32_t activeCount_ = 0;
+-    uint32_t peakActive_ = 0;
+-    std::mutex lock_;
+-    std::condition_variable slotFree_;
+-    Slot slots_[kNMV2MaxCompilerWorkers];
+-    std::vector<Waiting> waiting_;
+-    uint64_t nextSeq_ = 1;
+-    uint64_t jobs_ = 0;
+-    uint64_t contendedWaits_ = 0;
+-    uint64_t qosBoosts_ = 0;
+-};
+-
+-static uint32_t nm_v2_compiler_worker_count(void) {
+-    static uint32_t sCount = kNMV2DefaultCompilerWorkers;
+-    static dispatch_once_t once;
+-    dispatch_once(&once, ^{
+-        const char *env = getenv("NATIVE_METAL_COMPILER_WORKERS");
+-        if (env && env[0] != '\0') {
+-            char *end = nullptr;
+-            const unsigned long parsed = strtoul(env, &end, 10);
+-            if (end && end != env) {
+-                if (parsed < 1ul) sCount = 1u;
+-                else if (parsed > kNMV2MaxCompilerWorkers) sCount = kNMV2MaxCompilerWorkers;
+-                else sCount = (uint32_t)parsed;
+-            }
+-        }
+-    });
+-    return sCount;
++    return nullptr;
+ }
+ 
+-static void nm_v2_on_large_stack(void (^body)(uint32_t slotIdx)) {
+-    static NMV2LargeStackPool *sPool = nullptr;
+-    static dispatch_once_t once;
+-    dispatch_once(&once, ^{
+-        sPool = new NMV2LargeStackPool(nm_v2_compiler_worker_count());
+-    });
+-    if (!sPool || !sPool->run(body)) {
+-        static std::mutex sFallbackLock;
+-        std::lock_guard<std::mutex> guard(sFallbackLock);
+-        @autoreleasepool {
+-            body(0u);
+-        }
++static void nm_v2_on_large_stack(void (^body)(void)) {
++    pthread_attr_t attr;
++    pthread_t thread;
++    if (pthread_attr_init(&attr) != 0) {
++        body();
++        return;
+     }
++    const bool made = (pthread_attr_setstacksize(&attr, 16u << 20) == 0) &&
++                      (pthread_create(&thread, &attr, nm_v2_run_block_on_thread, (__bridge void *)body) == 0);
++    pthread_attr_destroy(&attr);
++    if (made) pthread_join(thread, nullptr);
++    else body();
+ }
+ 
+ // Extract a single function's wrapped AIR bitcode slice from an MTLB container for MTLCompiler DAG stitching (request 14).
+@@ -32683,22 +32423,16 @@ static NSData *nm_v2_extract_function_bitcode(NSData *metallib, NSString *funcNa
+     return nil;
+ }
+ 
+-// Invoke Apple's MTLCompiler.framework codegen service (e.g. request 13 MSL->MTLB, request 14 DAG stitching).
+-// Each NMV2LargeStackPool worker slot owns its own lazily created MTLCodeGenService handle so multi-threaded
+-// shader compilers (e.g. Chromium Skia Graphite / Dawn worker pools) compile cold shaders in parallel.
++// Invoke Apple's MTLCompiler.framework codegen service (e.g. request 14: CoreImage/Metal DAG stitching -> AIR MTLB).
+ static NSData *nm_v2_mtlcompiler_codegen(uint32_t reqType,
+                                          const std::vector<uint8_t> &request,
+                                          NSString **outWarnings,
+                                          NSString **outFailure) {
+-    static void *(*sCreateFn)(const char *) = nullptr;
++    static void *sService = nullptr;
+     static void (*sBuild)(void *, void *, uint32_t, const void *, size_t, NMV2CodeGenReply) = nullptr;
+-    static std::atomic<void *> sServices[kNMV2MaxCompilerWorkers];
+-    static std::mutex sSvcInitLock;
+     static dispatch_once_t sOnce;
++    static std::mutex sLock;
+     dispatch_once(&sOnce, ^{
+-        for (uint32_t i = 0; i < kNMV2MaxCompilerWorkers; ++i) {
+-            sServices[i].store(nullptr, std::memory_order_relaxed);
+-        }
+         static const char kFramework[] = "/System/Library/PrivateFrameworks/MTLCompiler.framework";
+         std::string path = std::string(kFramework) + "/MTLCompiler";
+         void *library = dlopen(path.c_str(), RTLD_NOW);
+@@ -32743,14 +32477,12 @@ static NSData *nm_v2_mtlcompiler_codegen(uint32_t reqType,
+                 library = dlopen(path.c_str(), RTLD_NOW);
+             }
+         }
+-        sCreateFn = library ? (void *(*)(const char *))dlsym(library, "MTLCodeGenServiceCreate") : nullptr;
++        void *(*createFn)(const char *) = library ? (void *(*)(const char *))dlsym(library, "MTLCodeGenServiceCreate") : nullptr;
+         sBuild = library ? (void (*)(void *, void *, uint32_t, const void *, size_t, NMV2CodeGenReply))dlsym(library, "MTLCodeGenServiceBuildRequest") : nullptr;
+-        void *svc0 = (sCreateFn && sBuild) ? sCreateFn("native-metal-v2") : nullptr;
+-        sServices[0].store(svc0, std::memory_order_release);
+-        nm_v2_diag_logf("MTLCompiler init path=%s service0=%p build=%p workers=%u",
+-                        path.c_str(), svc0, (void *)sBuild, nm_v2_compiler_worker_count());
++        sService = (createFn && sBuild) ? createFn("native-metal-v2") : nullptr;
++        nm_v2_diag_logf("MTLCompiler init path=%s service=%p build=%p", path.c_str(), sService, (void *)sBuild);
+     });
+-    if (!sServices[0].load(std::memory_order_acquire) || !sBuild) {
++    if (!sService || !sBuild) {
+         if (outFailure) *outFailure = @"MTLCompiler.framework codegen service unavailable";
+         return nil;
+     }
+@@ -32758,48 +32490,34 @@ static NSData *nm_v2_mtlcompiler_codegen(uint32_t reqType,
+     __block NSString *warned = nil;
+     __block NSString *message = nil;
+     __block bool called = false;
+-    nm_v2_on_large_stack(^(uint32_t slotIdx) {
+-        const uint32_t safeSlot = (slotIdx < kNMV2MaxCompilerWorkers) ? slotIdx : 0u;
+-        void *slotService = sServices[safeSlot].load(std::memory_order_acquire);
+-        if (!slotService) {
+-            std::lock_guard<std::mutex> initGuard(sSvcInitLock);
+-            slotService = sServices[safeSlot].load(std::memory_order_relaxed);
+-            if (!slotService && sCreateFn) {
+-                slotService = sCreateFn("native-metal-v2");
+-                if (slotService) {
+-                    sServices[safeSlot].store(slotService, std::memory_order_release);
+-                    nm_v2_diag_logf("MTLCompiler lazy slot=%u service=%p", safeSlot, slotService);
+-                }
+-            }
+-        }
+-        if (!slotService) {
+-            message = @"MTLCompiler slot codegen service unavailable";
+-            return;
+-        }
+-        sBuild(slotService, nullptr, reqType, request.data(), request.size(),
+-               ^(int32_t status, const void *reply, size_t length, const char *why) {
+-            called = true;
+-            uint32_t header = 0, warning = 0;
+-            if (reply && length >= 16) {
+-                memcpy(&header, (const uint8_t *)reply + 8, 4);
+-                memcpy(&warning, (const uint8_t *)reply + 12, 4);
+-            }
+-            if (status != 0 || !reply || length < 16 || (uint64_t)header + (uint64_t)warning > length) {
+-                message = (why && *why)
+-                    ? [NSString stringWithUTF8String:why]
+-                    : [NSString stringWithFormat:@"MTLCompiler failed (status=%d)", status];
+-                return;
+-            }
+-            if (warning > 0) {
+-                warned = [[NSString alloc] initWithBytes:(const uint8_t *)reply + header
+-                                                  length:warning
+-                                                encoding:NSUTF8StringEncoding];
+-            }
+-            metallib = [NSData dataWithBytes:(const uint8_t *)reply + header + warning
+-                                      length:length - header - warning];
++    {
++        std::lock_guard<std::mutex> guard(sLock);
++        nm_v2_on_large_stack(^{
++            sBuild(sService, nullptr, reqType, request.data(), request.size(),
++                   ^(int32_t status, const void *reply, size_t length, const char *why) {
++                called = true;
++                uint32_t header = 0, warning = 0;
++                if (reply && length >= 16) {
++                    memcpy(&header, (const uint8_t *)reply + 8, 4);
++                    memcpy(&warning, (const uint8_t *)reply + 12, 4);
++                }
++                if (status != 0 || !reply || length < 16 || (uint64_t)header + (uint64_t)warning > length) {
++                    message = (why && *why)
++                        ? [NSString stringWithUTF8String:why]
++                        : [NSString stringWithFormat:@"MTLCompiler failed (status=%d)", status];
++                    return;
++                }
++                if (warning > 0) {
++                    warned = [[NSString alloc] initWithBytes:(const uint8_t *)reply + header
++                                                      length:warning
++                                                    encoding:NSUTF8StringEncoding];
++                }
++                metallib = [NSData dataWithBytes:(const uint8_t *)reply + header + warning
++                                          length:length - header - warning];
++            });
+         });
+-    });
+-    if (!called && !message) message = @"MTLCompiler did not answer";
++    }
++    if (!called) message = @"MTLCompiler did not answer";
+     if (outWarnings) *outWarnings = warned;
+     if (outFailure) *outFailure = message;
+     return message ? nil : metallib;
