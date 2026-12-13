@@ -1,0 +1,321 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index ab2bc66..4c071e2 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -20,10 +20,10 @@
+ #include <libkern/c++/OSDictionary.h>
+ #include <libkern/c++/OSNumber.h>
+ #include <pexpert/pexpert.h>
++#include <kern/thread.h>
+ #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
+ #include <IOKit/IODeviceTreeSupport.h>
+ #include <libkern/OSKextLib.h>
+-#include <kern/thread.h>
+ #endif
+ extern "C" __attribute__((noreturn)) void native_legacy_backend_guard(unsigned,void *,void *);
+ extern "C" IOService *native_legacy_display_allocate(void);
+@@ -77,7 +77,9 @@ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t
+ // that takes the device for a virtual machine draws half float (QuartzCore's IOMFBDisplay::framebuffer_pixel_format), which the display pipes
+ // cannot fetch: every such frame costs one more full-screen pass.
+ extern "C" {volatile uint32_t native_legacy_formats[10];}
+-extern "C" {volatile uint64_t native_legacy_half_rows[7];}
++extern "C" {volatile uint64_t native_legacy_half_rows[9];}
++extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t native_legacy_half_rate;}
++extern "C" void native_legacy_held_observed(unsigned event,int status);
+ extern "C" volatile uint64_t native_gop_transfers __attribute__((weak_import));
+ static inline void countFormat(unsigned index) {native_legacy_formats[index]=native_legacy_formats[index]+1;}
+ extern "C" uint32_t native_ufs_dpu_map(unsigned slot,const uint64_t *pages,unsigned count) __attribute__((weak_import));
+@@ -189,6 +191,12 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     void *shadow=nullptr;uint64_t shadowBytes=0;bool shadowValid=false;
+     uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfWidth=0,halfHeight=0,halfSince=0;
+     uint64_t halfStride=0,halfRowBytes=0,halfTransfers=0;IOMemoryMap *halfMapping=nullptr;bool halfValid=false;
++    struct HeldFrame {
++        const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
++        uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
++    };
++    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval;bool heldEnding,heldEnded,heldBacking;
++    const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
+     bool primary=false;
+     bool logicalPM=false;
+     bool transferred=false;
+@@ -487,12 +495,15 @@ public:
+         if(loop)loop->runAction(action,this,&args);else finishGpuSwap(status);
+     }
+     void free() override {
++        endHeld();
++        if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
+         stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);
+         if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*8);
+         if(halfChanged)IOFreeData(halfChanged,(halfRows+7)/8);
+         IOMobileFramebufferLegacy::free();
+     }
+     void stop(IOService *provider) override {
++        endHeld();heldRequest=nullptr;copyOwed=false;
+         stopVsync();
+         transferred=false;for(auto &entry: validated)entry=nullptr;gpuRequest=nullptr;gpuRetired=false;
+         directToBoot();latchRequest=nullptr;pendingSlot=-1;
+@@ -511,7 +522,8 @@ public:
+         applyStateRequest(&request,false);
+     }
+     bool start(IOService *provider) override {
+-        if(!startDisplay(provider))return false;
++        if(!startHeld())return false;
++        if(!startDisplay(provider)){endHeld();return false;}
+         publishOneLayer();
+         startVsync();startDirect();return true;
+     }
+@@ -644,11 +656,164 @@ public:
+         native_legacy_half_rows[6]=counts[3];
+         return true;
+     }
++    void countUngated() const {
++        IOWorkLoop *loop=getWorkLoop();
++        if(!loop || !loop->inGate())native_legacy_half_copies[10]=native_legacy_half_copies[10]+1;
++    }
++    IOReturn copyHalf(IOMemoryDescriptor *memory,uint64_t allocation,uint64_t sourceStride,uint64_t rowBytes,uint32_t width,
++                      uint32_t height,uint64_t length) {
++        const uint64_t mapStart=halfClock();
++        IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);
++        if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {
++            OSSafeReleaseNULL(source);return kIOReturnNoMemory;
++        }
++        const uint64_t flushStart=halfClock();
++        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
++        const uint64_t mapEnd=halfClock(),copyStart=halfClock();
++        if(!convertHalf(source,sourceStride,rowBytes,width,height,mapEnd-mapStart)) {
++            OSSafeReleaseNULL(source);halfValid=false;return kIOReturnBadArgument;
++        }
++        __asm__ volatile("dsb sy" ::: "memory");
++        native_legacy_copy_timing_observed(halfClock()-copyStart,length);
++        const uint64_t releaseStart=halfClock();
++        OSSafeReleaseNULL(source);
++        native_legacy_half_rows[7]=native_legacy_half_rows[7]+(mapEnd-flushStart);
++        native_legacy_half_rows[8]=native_legacy_half_rows[8]+(halfClock()-releaseStart);
++        return kIOReturnSuccess;
++    }
++    bool startHeld() {
++        unsigned rate=4;PE_parse_boot_argn("fb-half-rate",&rate,sizeof(rate));
++        if(rate>10)rate=10;
++        native_legacy_half_rate=rate;
++        if(!rate)return true;
++        nanoseconds_to_absolutetime(1000000000ull/rate,&heldInterval);
++        heldLock=IOLockAlloc();
++        thread_t thread=nullptr;
++        const kern_return_t status=heldLock?kernel_thread_start(heldMain,this,&thread):KERN_RESOURCE_SHORTAGE;
++        native_legacy_held_observed(0,status);
++        if(status!=KERN_SUCCESS) {
++            if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
++            return false;
++        }
++        thread_deallocate(thread);
++        return true;
++    }
++    void endHeld() {
++        if(!heldLock)return;
++        IOLockLock(heldLock);
++        heldEnding=true;
++        IOLockWakeup(heldLock,&heldNext,false);
++        while(!heldEnded)IOLockSleep(heldLock,&heldEnded,THREAD_UNINT);
++        const HeldFrame left=heldNext;heldNext=HeldFrame();
++        IOLockUnlock(heldLock);
++        if(left.request) {
++            left.surface->release();left.memory->release();
++            native_legacy_half_copies[4]=native_legacy_half_copies[4]+1;
++        }
++    }
++    static void heldMain(void *owner,wait_result_t) {
++        static_cast<NativeLegacyDisplay *>(owner)->heldLoop();
++        thread_terminate(current_thread());
++    }
++    void heldLoop() {
++        IOLockLock(heldLock);
++        while(!heldEnding) {
++            if(!heldNext.request){IOLockSleep(heldLock,&heldNext,THREAD_UNINT);continue;}
++            const uint64_t now=mach_absolute_time(),slot=native_legacy_half_slot(now,heldLast,heldInterval);
++            if(slot>now){IOLockSleepDeadline(heldLock,&heldNext,slot,THREAD_UNINT);continue;}
++            const HeldFrame frame=heldNext;heldNext=HeldFrame();
++            const bool slotted=frame.backed || (heldLast && frame.handed-heldLast<heldInterval);
++            heldLast=now;
++            IOLockUnlock(heldLock);
++            copyHeld(frame,slotted,now);
++            IOLockLock(heldLock);
++        }
++        heldEnded=true;
++        IOLockWakeup(heldLock,&heldEnded,false);
++        IOLockUnlock(heldLock);
++    }
++    void copyHeld(const HeldFrame &frame,bool slotted,uint64_t start) {
++        const uint64_t waited=start-frame.handed;
++        native_legacy_half_copies[5]=native_legacy_half_copies[5]+waited;
++        if(waited>native_legacy_half_copies[6])native_legacy_half_copies[6]=waited;
++        if(!slotted)native_legacy_half_copies[11]=native_legacy_half_copies[11]+1;
++        native_legacy_held_observed(slotted?1:2,0);
++        IOReturn result=copyHalf(frame.memory,frame.allocation,frame.sourceStride,frame.rowBytes,frame.width,frame.height,
++                                 frame.length);
++        uint64_t end=mach_absolute_time();
++        IOWorkLoop *loop=getWorkLoop();
++        if(loop) {
++            loop->runAction(&NativeLegacyDisplay::heldBack,this,const_cast<HeldFrame *>(&frame),&result,&end);
++        } else {
++            native_legacy_half_copies[12]=native_legacy_half_copies[12]+1;
++            native_legacy_held_observed(3,int(native_legacy_half_copies[0]));
++        }
++        frame.surface->release();frame.memory->release();
++    }
++    static IOReturn heldBack(OSObject *owner,void *frame,void *result,void *end,void *) {
++        NativeLegacyDisplay *display=static_cast<NativeLegacyDisplay *>(owner);
++        display->heldBacking=true;
++        display->finishHeld(*static_cast<const HeldFrame *>(frame),*static_cast<const IOReturn *>(result),
++                            *static_cast<const uint64_t *>(end));
++        display->heldBacking=false;
++        return kIOReturnSuccess;
++    }
++    void finishHeld(const HeldFrame &frame,IOReturn result,uint64_t end) {
++        countUngated();
++        const uint64_t back=mach_absolute_time()-end;
++        native_legacy_half_copies[7]=native_legacy_half_copies[7]+back;
++        if(back>native_legacy_half_copies[8])native_legacy_half_copies[8]=back;
++        copyOwed=false;
++        if(frame.request!=heldRequest) {
++            native_legacy_half_copies[4]=native_legacy_half_copies[4]+1;
++            if(!transferred)kickSwapQueue();
++            return;
++        }
++        heldRequest=nullptr;
++        if(result!=kIOReturnSuccess) {
++            native_legacy_half_copies[2]=native_legacy_half_copies[2]+1;
++            transferred=false;native_legacy_transfer_observed(result,frame.request,0);
++            return;
++        }
++        const OriginalLegacySwapRequest *head=pendingSwapRequest();
++        OSObject *headSurface=nullptr;
++        if(head)memcpy(&headSurface,reinterpret_cast<const unsigned char *>(head)+kRequestSurfaces,sizeof(headSurface));
++        if(head!=frame.request || headSurface!=frame.surface) {
++            native_legacy_half_copies[3]=native_legacy_half_copies[3]+1;
++            transferred=false;
++            if(head!=frame.request)removeValidated(frame.request);
++            kickSwapQueue();
++            return;
++        }
++        native_legacy_half_copies[1]=native_legacy_half_copies[1]+1;
++        countFormat(9);
++        native_legacy_transfer_observed(kIOReturnSuccess,frame.request,frame.length);
++        finishTransfer(frame.request);
++    }
++    void handOver(HeldFrame frame) {
++        frame.surface->retain();frame.memory->retain();
++        heldRequest=frame.request;copyOwed=true;transferred=true;shadowValid=false;
++        frame.handed=mach_absolute_time();frame.backed=heldBacking;
++        IOLockLock(heldLock);
++        const bool ending=heldEnding;
++        if(!ending) {
++            heldNext=frame;
++            native_legacy_half_copies[0]=native_legacy_half_copies[0]+1;
++            IOLockWakeup(heldLock,&heldNext,false);
++        }
++        IOLockUnlock(heldLock);
++        if(ending) {
++            frame.surface->release();frame.memory->release();
++            heldRequest=nullptr;copyOwed=false;transferred=false;
++        }
++    }
+     void kickOnce() {
++        countUngated();
+         unsigned enabled=0;PE_parse_boot_argn("offline-legacy-transfer",&enabled,sizeof(enabled));
+         stat(1);
+         if(enabled!=1 || !logicalPM || !bootMapping || !primary){stat(3);return;}
+         if(transferred){stat(2);return;}
++        if(copyOwed){native_legacy_half_copies[9]=native_legacy_half_copies[9]+1;return;}
+         const OriginalLegacySwapRequest *request=pendingSwapRequest();
+         if(!request || !isValidated(request)){stat(4);return;}
+         // This bounded first-frame transfer preserves the original queue's
+@@ -753,28 +918,26 @@ public:
+             }
+             return;
+         }
++        if(half) {
++            if(!native_legacy_prepare_scanout()) {halfValid=false;native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
++            if(heldLock) {
++                handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,width,height,false});
++                return;
++            }
++            const IOReturn result=copyHalf(memory,allocation,sourceStride,video.v_rowBytes,width,height,length);
++            if(result!=kIOReturnSuccess){native_legacy_transfer_observed(result,request,0);return;}
++            shadowValid=false;transferred=true;countFormat(9);
++            native_legacy_transfer_observed(kIOReturnSuccess,request,length);
++            finishTransfer(request);
++            return;
++        }
+         // Surfaces may be write-combined (iPadOS 27 display surfaces are): reading them uncached costs seconds per frame. Read through
+         // a cacheable view, after cleaning and invalidating it so lines from the previous frame are not reused.
+-        uint64_t mapStart;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(mapStart));
+         IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);
+         if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {
+             OSSafeReleaseNULL(source);native_legacy_transfer_observed(kIOReturnNoMemory,request,0);return;
+         }
+         flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+-        uint64_t mapEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(mapEnd));
+-        if(half) {
+-            if(!native_legacy_prepare_scanout()) {OSSafeReleaseNULL(source);halfValid=false;native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
+-            uint64_t copyStart;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyStart));
+-            if(!convertHalf(source,sourceStride,video.v_rowBytes,width,height,mapEnd-mapStart)) {
+-                OSSafeReleaseNULL(source);halfValid=false;native_legacy_transfer_observed(kIOReturnBadArgument,request,0);return;
+-            }
+-            __asm__ volatile("dsb sy" ::: "memory");
+-            {uint64_t copyEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyEnd));native_legacy_copy_timing_observed(copyEnd-copyStart,length);}
+-            shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);
+-            native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+-            finishTransfer(request);
+-            return;
+-        }
+         if(!native_legacy_copy_layout(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),
+             bootMapping->getLength(),video.v_rowBytes,reinterpret_cast<const void *>(source->getVirtualAddress()),
+             source->getLength(),sourceStride,width,height)) {
+@@ -866,6 +1029,17 @@ public:
+     // frame is not held behind the cancelled one. The family only logs the result; the slot used to be a guard that panicked.
+     bool cancelSwapsAfterTimeout() override {
+         native_legacy_swap_timeouts=native_legacy_swap_timeouts+1;
++        heldRequest=nullptr;
++        if(heldLock) {
++            IOLockLock(heldLock);
++            const HeldFrame left=heldNext;heldNext=HeldFrame();
++            if(left.request)IOLockWakeup(heldLock,&heldNext,false);
++            IOLockUnlock(heldLock);
++            if(left.request) {
++                left.surface->release();left.memory->release();copyOwed=false;
++                native_legacy_half_copies[4]=native_legacy_half_copies[4]+1;
++            }
++        }
+         if(fenceTimer)fenceTimer->cancelTimeout();
+         fenceFor=nullptr;fenceTarget=0;fenceSince=0;fenceCaptured=false;fenceSlow=false;traceGpuComplete=false;
+         for(auto &entry: validated)entry=nullptr;
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index fa103f9..11bab3c 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -264,3 +264,8 @@ static inline int native_legacy_half_pass(volatile void *dst, uint64_t dstLength
+     counts[3] = (first << 32) | last;
+     return 1;
+ }
++
++static inline uint64_t native_legacy_half_slot(uint64_t now, uint64_t last, uint64_t interval) {
++    if (!interval || !last || now - last >= interval) return now;
++    return last + interval;
++}
+diff --git a/Test/request-state.c b/Test/request-state.c
+index 8b86128..625937f 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -144,5 +144,10 @@ int main(void) {
+         assert(!native_legacy_half_pass(out,sizeof(out),W*4,packed,sizeof(packed),S*8,W,H,0,hashes,changed,0,0,counts));
+         assert(!memcmp(before,out,sizeof(out)));
+     }
++    assert(native_legacy_half_slot(1000,900,0)==1000);
++    assert(native_legacy_half_slot(1000,0,250)==1000);
++    assert(native_legacy_half_slot(1149,900,250)==1150);
++    assert(native_legacy_half_slot(1150,900,250)==1150);
++    assert(native_legacy_half_slot(5000,900,250)==5000);
+     return 0;
+ }
