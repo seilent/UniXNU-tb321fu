@@ -33,11 +33,17 @@ extern "C" void native_ethernet_start(void);
 extern "C" void native_tb321fu_gpu_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
-extern "C" volatile uint64_t native_legacy_half_rows[7];
-extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3]);
+extern "C" volatile uint64_t native_legacy_half_rows[9];
+extern "C" volatile uint64_t native_legacy_half_copies[13];
+extern "C" volatile uint32_t native_legacy_half_rate;
+extern "C" volatile uint64_t native_legacy_swap_timeouts;
+extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" int native_tb321fu_tasks_copy_thread(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system);
+extern "C" void native_tb321fu_tasks_copier(int slot);
+extern "C" void native_tb321fu_tasks_copier_report(uint64_t *tid, uint32_t *user, uint32_t *system,
+                                                   uint32_t classes[4]);
 extern "C" void native_tb321fu_tasks_report(void);
 extern "C" OSObject *native_legacy_surface_create(OSObject *, void *, OSDictionary *);
 extern "C" IOReturn native_legacy_surface_allocate(OSObject *);
@@ -245,10 +251,12 @@ static uint32_t milliseconds(uint64_t abstime)
 
 static void loadReport(void)
 {
-    uint32_t ticks[3] = {};
-    native_tb321fu_tasks_cpu(0, ticks);
-    printf("tb321fu display: cpu %u idle %u user %u system %u, now %u ms, last swap %u ms, copy %u ms longest %u ms\n",
-           0U, ticks[0], ticks[1], ticks[2], milliseconds(mach_absolute_time()), milliseconds(lastSwap),
+    uint32_t ticks[3] = {}, idle = 0;
+    uint64_t visits = 0;
+    native_tb321fu_tasks_cpu(0, ticks, &idle, &visits);
+    printf("tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, "
+           "last swap %u ms, copy %u ms longest %u ms\n", 0U, ticks[0], ticks[1], ticks[2], idle,
+           (unsigned long long)visits, milliseconds(mach_absolute_time()), milliseconds(lastSwap),
            milliseconds(copyTicks), milliseconds(copyLongest));
     int pid = 0, state = 0;
     uint64_t tid = 0;
@@ -256,14 +264,32 @@ static void loadReport(void)
     native_tb321fu_tasks_swap_thread(&pid, &tid, &state, &hint, &user, &system);
     printf("tb321fu display: swap thread pid %d tid %llu, state %d hint %u, user %u system %u ms, conversions %u "
            "other %u\n", pid, (unsigned long long)tid, state, hint, user, system, copyConversions, copyOthers);
-    uint64_t half[7];
-    for (unsigned i = 0; i < 7; i++) {
+    uint64_t half[9];
+    for (unsigned i = 0; i < 9; i++) {
         half[i] = native_legacy_half_rows[i];
     }
     printf("tb321fu display: half rows converted %llu skipped %llu, frames %llu full %llu, hash %u ms map %u ms, "
            "last %u to %u\n", (unsigned long long)half[0], (unsigned long long)half[1], (unsigned long long)half[4],
            (unsigned long long)half[2], milliseconds(half[3]), milliseconds(half[5]), (uint32_t)(half[6] >> 32),
            (uint32_t)half[6]);
+    uint64_t held[13];
+    for (unsigned i = 0; i < 13; i++) {
+        held[i] = native_legacy_half_copies[i];
+    }
+    printf("tb321fu display: held copies %llu of %llu, failed %llu dropped %llu noloop %llu cancelled %llu "
+           "timeouts %llu, rate %u\n", (unsigned long long)held[1], (unsigned long long)held[0],
+           (unsigned long long)held[2], (unsigned long long)held[3], (unsigned long long)held[12],
+           (unsigned long long)held[4], (unsigned long long)native_legacy_swap_timeouts, native_legacy_half_rate);
+    printf("tb321fu display: held waited %u ms longest %u ms, back %u ms longest %u ms, refused %llu ungated %llu\n",
+           milliseconds(held[5]), milliseconds(held[6]), milliseconds(held[7]), milliseconds(held[8]),
+           (unsigned long long)held[9], (unsigned long long)held[10]);
+    uint64_t copier = 0;
+    uint32_t copierUser = 0, copierSystem = 0, classes[4] = {};
+    native_tb321fu_tasks_copier_report(&copier, &copierUser, &copierSystem, classes);
+    printf("tb321fu display: copy parts, flush %u ms release %u ms, copier tid %llu user %u system %u ms, at the slots "
+           "running %u set %u port %u other %u, at hand overs %u\n", milliseconds(half[7]), milliseconds(half[8]),
+           (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
+           (uint32_t)held[11]);
     native_tb321fu_tasks_report();
 }
 
@@ -384,6 +410,7 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
         native_legacy_swap_stage(0);
         native_legacy_swap_accepted_count = native_legacy_swap_accepted_count + 1;
         lastSwap = mach_absolute_time();
+        native_tb321fu_tasks_copy_thread();
     } else {
         native_legacy_swap_rejected_count = native_legacy_swap_rejected_count + 1;
         native_legacy_swap_rejected_reason = reason;
@@ -402,6 +429,18 @@ void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes)
         copyConversions = copyConversions + 1;
     } else {
         copyOthers = copyOthers + 1;
+    }
+}
+
+void native_legacy_held_observed(unsigned event, int status)
+{
+    if (event == 0) {
+        printf("tb321fu display: copier start %d, rate %u\n", status, native_legacy_half_rate);
+    } else if (event == 1 || event == 2) {
+        native_tb321fu_tasks_copier(event == 1);
+    } else if (event == 3) {
+        printf("tb321fu display: copier hand back with no work loop, copy %llu\n",
+               (unsigned long long)(unsigned)status);
     }
 }
 

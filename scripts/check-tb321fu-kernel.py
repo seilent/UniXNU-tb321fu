@@ -23,7 +23,8 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
-           b'tb321fu display: cpu %u idle %u user %u system %u, now %u ms, last swap %u ms, copy %u ms longest %u ms\n',
+           b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
+           b'last swap %u ms, copy %u ms longest %u ms\n',
            b'tb321fu display: swap thread pid %d tid %llu, state %d hint %u, user %u system %u ms, conversions %u '
            b'other %u\n',
            b'tb321fu display: half rows converted %llu skipped %llu, frames %llu full %llu, hash %u ms map %u ms, '
@@ -31,7 +32,18 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: task %.16s, count %u pid %d, user %u system %u ms\n',
            b'tb321fu display: top %u %.16s pid %d, %u ms since the last report\n',
            b'tb321fu display: threads %.16s pid %d, running %u waiting %u uninterruptible %u stopped %u halted %u, '
-           b'main %d hint %u\n', b'fb-half-rows\0')
+           b'main %d hint %u\n', b'fb-half-rows\0',
+           b'tb321fu display: held copies %llu of %llu, failed %llu dropped %llu noloop %llu cancelled %llu '
+           b'timeouts %llu, rate %u\n',
+           b'tb321fu display: held waited %u ms longest %u ms, back %u ms longest %u ms, refused %llu '
+           b'ungated %llu\n',
+           b'tb321fu display: copy parts, flush %u ms release %u ms, copier tid %llu user %u system %u ms, '
+           b'at the slots running %u set %u port %u other %u, at hand overs %u\n',
+           b'tb321fu display: wait %.16s pid %d tid %llu, type %u flags %x owner %llu, turnstile %x hops %u to %llu '
+           b'pid %d, shot %u us rc %d\n',
+           b'tb321fu display: copier start %d, rate %u\n',
+           b'tb321fu display: copier hand back with no work loop, copy %llu\n',
+           b'tb321fu display: first shot pid %d, %u us %u bytes rc %d\n', b'fb-half-rate\0')
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
 NET = (b'tb321fu net: Ethernet controller started, hardware address',)
 
