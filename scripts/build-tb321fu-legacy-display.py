@@ -822,12 +822,16 @@ def main():
     gpu, metal = out / 'Gpu.o', out / 'Metal.o'
     compile_source(build, target, record, gpu_source, gpu, gpu_includes)
     compile_source(build, target, record, metal_source, metal, gpu_includes)
+    tasks_source, tasks = device / 'package/Tasks.c', out / 'Tasks.o'
+    compile_source(build, target, c_record, tasks_source, tasks, [])
+    passed(f'tasks: {tasks_source.name} with the kernel C recipe, for the cpu, swap thread, task, top and threads '
+           'lines')
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
     objects = [late, *originals, *aes_objects, *net_objects, *kit_objects, pm4_object, *adreno_objects,
-               *accelerator_objects, gop_late, gpu, metal, display]
-    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal]
+               *accelerator_objects, gop_late, gpu, metal, tasks, display]
+    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, tasks]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     kernel, builtins = kernel_symbols(tree, nm)
@@ -842,7 +846,7 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
     passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
-           f'{len(ux) - 2} UniXNU objects, Gpu.o and Metal.o is defined in it, in {storage.name} (' +
+           f'{len(ux) - 3} UniXNU objects, Gpu.o, Metal.o and Tasks.o is defined in it, in {storage.name} (' +
            (', '.join(resolved) or 'none') +
            ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
            ', '.join(path.name for path in linked) + ', with ' +
@@ -856,7 +860,7 @@ def main():
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
                [source, aes_source, net_source, *kit_sources, pm4 / 'AdrenoPM4.c', *adreno_sources, *views,
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
-                gpu_source.with_name('Gpu.h'), metal_source, fixture, aes_fixture, net_fixture,
+                gpu_source.with_name('Gpu.h'), metal_source, tasks_source, fixture, aes_fixture, net_fixture,
                 *sorted(headers.glob('*.h')), Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),

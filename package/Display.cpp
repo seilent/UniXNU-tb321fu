@@ -7,6 +7,7 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOUserClient.h>
+#include <kern/clock.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSData.h>
 #include <libkern/c++/OSDictionary.h>
@@ -32,6 +33,12 @@ extern "C" void native_ethernet_start(void);
 extern "C" void native_tb321fu_gpu_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
+extern "C" volatile uint64_t native_legacy_half_rows[7];
+extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3]);
+extern "C" int native_tb321fu_tasks_copy_thread(void);
+extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
+                                                 uint32_t *user, uint32_t *system);
+extern "C" void native_tb321fu_tasks_report(void);
 extern "C" OSObject *native_legacy_surface_create(OSObject *, void *, OSDictionary *);
 extern "C" IOReturn native_legacy_surface_allocate(OSObject *);
 extern "C" IOMemoryDescriptor *native_legacy_surface_descriptor(OSObject *);
@@ -50,6 +57,8 @@ static const size_t kLineBytes = 244;
 static IOService *pendingDisplay;
 static IORegistryEntry *unitScaleChosen;
 static bool unitScaleAdded, unitRotationAdded;
+static uint64_t copyTicks, copyLongest, lastSwap;
+static uint32_t copyConversions, copyOthers;
 
 extern "C" {
 volatile uint32_t native_legacy_stage;
@@ -227,6 +236,37 @@ static void busyCandidates(IOService *service)
     printf("%s%s\n", line, shown ? "" : " none");
 }
 
+static uint32_t milliseconds(uint64_t abstime)
+{
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(abstime, &ns);
+    return (uint32_t)(ns / 1000000);
+}
+
+static void loadReport(void)
+{
+    uint32_t ticks[3] = {};
+    native_tb321fu_tasks_cpu(0, ticks);
+    printf("tb321fu display: cpu %u idle %u user %u system %u, now %u ms, last swap %u ms, copy %u ms longest %u ms\n",
+           0U, ticks[0], ticks[1], ticks[2], milliseconds(mach_absolute_time()), milliseconds(lastSwap),
+           milliseconds(copyTicks), milliseconds(copyLongest));
+    int pid = 0, state = 0;
+    uint64_t tid = 0;
+    uint32_t hint = 0, user = 0, system = 0;
+    native_tb321fu_tasks_swap_thread(&pid, &tid, &state, &hint, &user, &system);
+    printf("tb321fu display: swap thread pid %d tid %llu, state %d hint %u, user %u system %u ms, conversions %u "
+           "other %u\n", pid, (unsigned long long)tid, state, hint, user, system, copyConversions, copyOthers);
+    uint64_t half[7];
+    for (unsigned i = 0; i < 7; i++) {
+        half[i] = native_legacy_half_rows[i];
+    }
+    printf("tb321fu display: half rows converted %llu skipped %llu, frames %llu full %llu, hash %u ms map %u ms, "
+           "last %u to %u\n", (unsigned long long)half[0], (unsigned long long)half[1], (unsigned long long)half[4],
+           (unsigned long long)half[2], milliseconds(half[3]), milliseconds(half[5]), (uint32_t)(half[6] >> 32),
+           (uint32_t)half[6]);
+    native_tb321fu_tasks_report();
+}
+
 static void swapReport(void *, wait_result_t)
 {
     uint64_t busySet = 0;
@@ -247,6 +287,7 @@ static void swapReport(void *, wait_result_t)
         } else {
             printf("tb321fu display: IOKit busy %u\n", (unsigned)busy);
         }
+        loadReport();
         if (busy) {
             IOService *first = nullptr;
             uint64_t set = busyLeaves(&first);
@@ -342,6 +383,7 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
     if (accepted) {
         native_legacy_swap_stage(0);
         native_legacy_swap_accepted_count = native_legacy_swap_accepted_count + 1;
+        lastSwap = mach_absolute_time();
     } else {
         native_legacy_swap_rejected_count = native_legacy_swap_rejected_count + 1;
         native_legacy_swap_rejected_reason = reason;
@@ -352,6 +394,15 @@ void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes)
 {
     native_legacy_copy_count = native_legacy_copy_count + 1;
     native_legacy_copy_bytes = bytes;
+    copyTicks = copyTicks + ticks;
+    if (ticks > copyLongest) {
+        copyLongest = ticks;
+    }
+    if (native_tb321fu_tasks_copy_thread()) {
+        copyConversions = copyConversions + 1;
+    } else {
+        copyOthers = copyOthers + 1;
+    }
 }
 
 void native_legacy_transfer_observed(IOReturn status, const void *request, uint64_t bytes)
