@@ -4,4 +4,5 @@ case " $(/usr/sbin/sysctl -n kern.bootargs) " in
 *) exit 0 ;;
 esac
 exec /usr/bin/log stream --style compact \
-    --predicate 'process IN {"WindowServer", "loginwindow", "clocksyncd", "configd"}' >/dev/console 2>&1
+    --predicate 'process IN {"WindowServer", "loginwindow", "clocksyncd", "configd", "Language Chooser", "MenuBarAgent", "spindump"}' \
+    >/dev/console 2>&1

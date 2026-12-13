@@ -19,10 +19,10 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
-                   '7l-first', '7l')
+                   '7l-first', '7l', '7m-first', '7m')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
-          'routine')
+          '7m-first', '7m', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -35,19 +35,22 @@ ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
-                '7k', '7l-first', '7l')
+                '7k', '7l-first', '7l', '7m-first', '7m')
+ROW_STAGES = ('7m-first', '7m')
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
             'crash-trace': (('1',), TRACE_STAGES),
-            'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g'))}
-METAL_STAGES = ('7l-first', '7l')
+            'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g')),
+            'fb-half-rows': (('0',), ROW_STAGES)}
+METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
+METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
                            (('9',), ('7k-first', '7k')), (('10',), METAL_STAGES)),
             'gpu-addon': ((('1',), METAL_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
-                  '7l')
-DISPLAY_AUTORESET = '480'
-LOG_STAGES = ('7g-first', '7g')
+                  '7l', *ROW_STAGES)
+DISPLAY_AUTORESET, ROW_AUTORESET = '480', '900'
+LOG_STAGES = ('7g-first', '7g', *ROW_STAGES)
 GMU_FIRMWARE = ('firmware/gmu_gen70900.bin', 0o644, 78588,
                 '9685f62c42543befcaee68d25355e16bf55cdb0d573bddcc9f6633f59eec3f72')
 SQE_FIRMWARE = ('firmware/gen70900_sqe.fw', 0o644, 85364,
@@ -58,7 +61,9 @@ FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first
                    '7j': (GMU_FIRMWARE, SQE_FIRMWARE), '7k-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7k': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7l-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
-                   '7l': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
+                   '7l': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7m-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7m': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
               for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -95,12 +100,13 @@ def expected(stage):
         wanted['sheng-log'] = '1'
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
-    if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first'):
+    if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first',
+                 '7m-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
     if stage in DISPLAY_STAGES:
-        wanted.update(DISPLAY, autoreset=DISPLAY_AUTORESET)
+        wanted.update(DISPLAY, autoreset=ROW_AUTORESET if stage in ROW_STAGES else DISPLAY_AUTORESET)
     if stage in LOG_STAGES:
         wanted['tb321fu-logstream'] = '1'
     return wanted
@@ -284,10 +290,10 @@ def bundle_failures(files, entries):
         return [f'the GPU addon holds {stray}, outside {BUNDLE} and {MARKER}']
     if BUNDLE_PLIST not in files or BUNDLE_EXECUTABLE not in files:
         return [f'the GPU addon holds no {BUNDLE} with {BUNDLE_PLIST[len(BUNDLE):]} and '
-                f'{BUNDLE_EXECUTABLE[len(BUNDLE):]}, which stages {" and ".join(METAL_STAGES)} require']
+                f'{BUNDLE_EXECUTABLE[len(BUNDLE):]}, which stages {METAL_NAMED} require']
     failures = []
     if MARKER not in files:
-        failures.append(f'the GPU addon holds no {MARKER}, which stages {" and ".join(METAL_STAGES)} require')
+        failures.append(f'the GPU addon holds no {MARKER}, which stages {METAL_NAMED} require')
     else:
         mode, marker = files[MARKER]
         if mode != MARKER_MODE:
@@ -321,7 +327,7 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False):
         return [f'the GPU addon holds {foreign}, which only stages {named} take'], None
     bundled = sorted(name for name in files if name.startswith(BUNDLES))
     if bundled and not metal:
-        return [f'the GPU addon holds {bundled}, which only stages {" and ".join(METAL_STAGES)} take'], None
+        return [f'the GPU addon holds {bundled}, which only stages {METAL_NAMED} take'], None
     entries = trust_entries(trust)
     failures = bundle_failures(files, entries) if metal else []
     others = sorted(name for name in files if not name.startswith(BUNDLES))
