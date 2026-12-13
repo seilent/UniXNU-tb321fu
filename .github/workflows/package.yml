@@ -34,6 +34,15 @@ jobs:
           git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
           git -C UniXNU checkout "$commit"
           git -C UniXNU submodule update --init --recursive --depth 1
+      - name: GopFramebuffer
+        run: |
+          set -euo pipefail
+          for patch in device/patches/gopframebuffer/*.patch; do
+            git -C UniXNU/drivers/GopFramebuffer apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C UniXNU/drivers/GopFramebuffer apply "$GITHUB_WORKSPACE/$patch"
+            echo "applied $patch"
+          done
+          git -C UniXNU/drivers/GopFramebuffer diff --stat
       - name: tools
         run: |
           set -euo pipefail

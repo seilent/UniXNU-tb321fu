@@ -38,9 +38,9 @@ KIT = ('ArmSmmu4K', 'ArmSmmu4KContext', 'ArmSmmu4KProgram', 'ArmSmmu4KStreams', 
 GOP_INIT = '__GLOBAL__sub_I_NativeGOPPresenter.cpp'
 ACCELERATOR_INIT = '__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp'
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
-           '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', INIT, '_native_software_aes_load',
-           '_native_software_aes_start', AES_INIT, '_native_ethernet_load', '_native_ethernet_start', NET_INIT,
-           GOP_INIT, ACCELERATOR_INIT)
+           '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', '_native_legacy_half_rows', INIT,
+           '_native_software_aes_load', '_native_software_aes_start', AES_INIT, '_native_ethernet_load',
+           '_native_ethernet_start', NET_INIT, GOP_INIT, ACCELERATOR_INIT)
 ADRENO = ('NativeAdrenoGpuContext', 'NativeAdrenoSmmuContext', 'NativeAdrenoSmmuMemory', 'NativeAdrenoPool',
           'NativeAdrenoCpu', 'NativeAdrenoRing', 'NativeAdrenoCpInit', 'NativeAdrenoPreempt', 'NativeAdrenoPwrup',
           'NativeAdrenoSha256', 'NativeAdrenoTimer', 'NativeAdrenoVm', 'NativeAdrenoUserClient', 'NativeAdrenoMemory',
