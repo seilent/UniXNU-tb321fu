@@ -54,6 +54,13 @@ GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level 
        b'irq %08x spi %u, gx %08x\n',
        b'tb321fu gpu: metal memory, free %u, refused %u %u %u %u %u, status %08x %08x %08x %08x %08x, '
        b'mib %u %u %u %u %u\n',
+       b'tb321fu gpu: metal client %.16s pid %d row %u, entered %u returned %u, submits %u allocs %u imports %u, '
+       b'last %u %08x, oldest %u %u ms\n',
+       b'tb321fu gpu: metal row %u, live %u peak %u\n', b'tb321fu gpu: metal calls, mailbox %u, unrecorded %u\n',
+       b'tb321fu gpu: metal imports, calls %llu refused %llu last %08llx stage %llu, alive %u kib %u peak %u made %u\n',
+       b'tb321fu gpu: metal import owner %d, kib %u imports %u peak %u\n',
+       b'tb321fu gpu: metal vm, free %u target %u, wired %u, external %u, internal %u, speculative %u, '
+       b'compressed %u\n',
        b'tb321fu gpu: metal fault, fence %u, fsr %08x far %08x%08x fsynr %08x, irq %08x cp %08x protect %08x '
        b'hw %08x rbbm %08x, rptr %s wptr %s\n',
        *(text.encode() + b'\0' for pin, _ in PINS for text in (pin[0], pin[3])))

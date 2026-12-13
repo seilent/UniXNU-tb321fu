@@ -34,7 +34,9 @@ extern "C" IOReturn armcpu_spi_attach(uint32_t intid, bool edge, void (*handler)
                                       uint32_t *readback, uint64_t *router);
 extern "C" IOReturn armcpu_spi_mask(uint32_t intid, bool masked);
 extern "C" uint64_t gPhysBase, gPhysSize;
-extern "C" unsigned int vm_page_free_count;
+extern "C" unsigned int vm_page_free_count, vm_page_free_target, vm_page_wire_count, vm_page_speculative_count;
+extern "C" unsigned int vm_page_pageable_external_count, vm_page_pageable_internal_count;
+extern "C" uint32_t c_segment_pages_compressed;
 
 extern "C" {
 struct NativeAdrenoMetalDiag {
@@ -62,6 +64,11 @@ extern volatile uint32_t native_adreno_owned_coherent, native_adreno_io_coherent
 extern volatile uint64_t native_adreno_fence_wake[8];
 extern volatile uint32_t native_adreno_recovery[8], native_adreno_recovery_fault[5];
 extern volatile uint32_t native_adreno_client_stats[5][6], native_adreno_client_bytes[5][2];
+extern volatile uint32_t native_adreno_client_calls[8][9], native_adreno_client_unrecorded;
+extern volatile uint64_t native_adreno_client_slots[8][4][2];
+extern char native_adreno_client_names[8][20];
+extern volatile uint64_t native_adreno_import_diag[10];
+extern volatile uint32_t native_adreno_import_memory[4], native_adreno_import_owners[24][4];
 volatile uint32_t native_gpu_dcvs[15];
 }
 
@@ -389,6 +396,69 @@ static const char *coherence(NativeAdrenoVm *vm, uint32_t (*counts)[3], uint32_t
     return verdict;
 }
 
+static uint32_t sinceMs(uint64_t then)
+{
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(mach_absolute_time() - then, &ns);
+    return static_cast<uint32_t>(ns / 1000000);
+}
+
+static void clientReport(void)
+{
+    bool named[5] = {};
+    for (unsigned i = 0; i < 8; i++) {
+        const volatile uint32_t *record = native_adreno_client_calls[i];
+        const uint32_t key = record[0];
+        if (!key) {
+            continue;
+        }
+        uint64_t oldest = 0, method = 0;
+        for (unsigned slot = 0; slot < 4; slot++) {
+            const uint64_t since = native_adreno_client_slots[i][slot][0];
+            if (since && (!oldest || since < oldest)) {
+                oldest = since;
+                method = native_adreno_client_slots[i][slot][1];
+            }
+        }
+        char name[sizeof(native_adreno_client_names[i])];
+        memcpy(name, native_adreno_client_names[i], sizeof(name));
+        name[sizeof(name) - 1] = '\0';
+        const uint32_t row = record[1];
+        if (row < 5) {
+            named[row] = true;
+        }
+        printf("tb321fu gpu: metal client %.16s pid %d row %u, entered %u returned %u, submits %u allocs %u "
+               "imports %u, last %u %08x, oldest %u %u ms\n", name, static_cast<int>(key - 1), row, record[2],
+               record[3], record[4], record[5], record[6], record[7], record[8], static_cast<uint32_t>(method),
+               oldest ? sinceMs(oldest) : 0);
+    }
+    for (unsigned row = 0; row < 5; row++) {
+        if (named[row] || native_adreno_client_stats[row][1]) {
+            printf("tb321fu gpu: metal row %u, live %u peak %u\n", row, native_adreno_client_stats[row][0],
+                   native_adreno_client_stats[row][1]);
+        }
+    }
+    printf("tb321fu gpu: metal calls, mailbox %u, unrecorded %u\n", native_adreno_metal_diag.mb_calls,
+           native_adreno_client_unrecorded);
+    printf("tb321fu gpu: metal imports, calls %llu refused %llu last %08llx stage %llu, alive %u kib %u peak %u "
+           "made %u\n", (unsigned long long)native_adreno_import_diag[0],
+           (unsigned long long)native_adreno_import_diag[1], (unsigned long long)native_adreno_import_diag[2],
+           (unsigned long long)native_adreno_import_diag[3], native_adreno_import_memory[0],
+           native_adreno_import_memory[1], native_adreno_import_memory[2], native_adreno_import_memory[3]);
+    for (unsigned i = 0, shown = 0; i < 24 && shown < 4; i++) {
+        const volatile uint32_t *owner = native_adreno_import_owners[i];
+        if (owner[2]) {
+            printf("tb321fu gpu: metal import owner %d, kib %u imports %u peak %u\n", static_cast<int>(owner[0]),
+                   owner[1], owner[2], owner[3]);
+            shown++;
+        }
+    }
+    printf("tb321fu gpu: metal vm, free %u target %u, wired %u, external %u, internal %u, speculative %u, "
+           "compressed %u\n", vm_page_free_count, vm_page_free_target, vm_page_wire_count,
+           vm_page_pageable_external_count, vm_page_pageable_internal_count, vm_page_speculative_count,
+           c_segment_pages_compressed);
+}
+
 static void metalReport(void *, wait_result_t)
 {
     uint32_t printed = 0, submitted = 0, retired = 0;
@@ -431,6 +501,7 @@ static void metalReport(void *, wait_result_t)
                native_adreno_client_stats[2][3], native_adreno_client_stats[3][3], native_adreno_client_stats[4][3],
                native_adreno_client_bytes[0][0], native_adreno_client_bytes[1][0], native_adreno_client_bytes[2][0],
                native_adreno_client_bytes[3][0], native_adreno_client_bytes[4][0]);
+        clientReport();
     }
 }
 
