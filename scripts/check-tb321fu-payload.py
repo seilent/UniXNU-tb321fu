@@ -19,10 +19,10 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
-                   '7l-first', '7l', '7m-first', '7m', '7n-first', '7n')
+                   '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
-          '7m-first', '7m', '7n-first', '7n', 'routine')
+          '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -35,9 +35,10 @@ ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
-                '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n')
+                '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o')
 HELD_STAGES = ('7n-first', '7n')
-ROW_STAGES = ('7m-first', '7m', *HELD_STAGES)
+SMP_STAGES = ('7o-first', '7o')
+ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
             'crash-trace': (('1',), TRACE_STAGES),
@@ -48,7 +49,8 @@ METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
                            (('9',), ('7k-first', '7k')), (('10',), METAL_STAGES)),
-            'gpu-addon': ((('1',), METAL_STAGES),)}
+            'gpu-addon': ((('1',), METAL_STAGES),),
+            'fb-half-rate': ((('10',), SMP_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
                   '7l', *ROW_STAGES)
 DISPLAY_AUTORESET, ROW_AUTORESET = '480', '900'
@@ -67,7 +69,9 @@ FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first
                    '7m-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7m': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7n-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
-                   '7n': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
+                   '7n': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7o-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7o': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
               for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -92,8 +96,10 @@ def expected(stage):
     wanted = {} if stage == 'routine' else {'uefi-watchdog': '1'}
     if STAGES.index('4') <= at < STAGES.index('routine'):
         wanted['usb-console'] = '1'
-    if stage == '4-smp':
+    if stage == '4-smp' or stage in SMP_STAGES:
         wanted['smp'] = '1'
+    if stage in SMP_STAGES:
+        wanted.update({'armcpu-spi-ipi': '1', 'armcpu-self-ipi': '1'})
     if stage in PROBES:
         wanted['native-ufs-probe'] = PROBES[stage]
     if at >= STAGES.index('6a'):
@@ -105,7 +111,7 @@ def expected(stage):
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
     if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first',
-                 '7m-first', '7n-first'):
+                 '7m-first', '7n-first', '7o-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
@@ -137,7 +143,7 @@ def argument_failures(arguments, stage):
                  ' or '.join(f'{name}={want}' for want in wants)
                  for name, wants in required.items() if values.get(name, [None])[0] not in wants]
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
-                 for name in ONE_CORE if name in values and 'smp' in values]
+                 for name in ONE_CORE if name in values and 'smp' in values and stage not in SMP_STAGES]
     if values.get('vc-text', ['1'])[0] != '1':
         failures.append(f'vc-text={values["vc-text"][0]} where only vc-text=1 is known')
     autoreset = values.get('autoreset', [None])[0]
@@ -203,7 +209,8 @@ def vnode_failures(blob):
 
 
 def cpu_failures(blob, stage):
-    count, wanted = len(adt_child(adt_node(blob)[0], 'cpus')[1]), CORES if stage == '4-smp' else 1
+    smp = stage == '4-smp' or stage in SMP_STAGES
+    count, wanted = len(adt_child(adt_node(blob)[0], 'cpus')[1]), CORES if smp else 1
     return [] if count == wanted else [f'the device tree gives the kernel {count} of {CORES} cores, where stage {stage} '
                                        f'takes {wanted}']
 

@@ -354,7 +354,7 @@ jobs:
           if check.vnode_failures(defaults(check.MAXVNODES)) or not check.vnode_failures(defaults(check.CONFIG_VNODES)):
               raise SystemExit(f'the payload check takes /defaults kern.maxvnodes {check.CONFIG_VNODES} or refuses '
                                f'{check.MAXVNODES}')
-          for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1)):
+          for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1)):
               if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
                   raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
           adt = module('adt', Path(sys.argv[2]).with_name('check-tb321fu-adt.py'))
