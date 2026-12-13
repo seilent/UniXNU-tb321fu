@@ -43,6 +43,15 @@ jobs:
             echo "applied $patch"
           done
           git -C UniXNU/drivers/GopFramebuffer diff --stat
+      - name: ArmCpu
+        run: |
+          set -euo pipefail
+          for patch in device/patches/armcpu/*.patch; do
+            git -C UniXNU/drivers/ArmCpu apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C UniXNU/drivers/ArmCpu apply "$GITHUB_WORKSPACE/$patch"
+            echo "applied $patch"
+          done
+          git -C UniXNU/drivers/ArmCpu diff --stat
       - name: tools
         run: |
           set -euo pipefail

@@ -1,0 +1,64 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 4c071e2..f951e0e 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -600,11 +600,18 @@ public:
+         native_legacy_vsync_observed(5,hz);
+         return true;
+     }
+-    // A swap the client submitted while the previous one was still on its way (transferred) is not kicked by the family again: without the
+-    // re-kick after each retirement it waited for the next submission (int-143: every offer came one frame late, a still screen showed the
+-    // previous frame until the user touched it again). A retirement inside a kick only asks the running kick to loop.
+     bool kicking=false,rekick=false;
++    static IOReturn kickGated(OSObject *owner,void *,void *,void *,void *) {
++        static_cast<NativeLegacyDisplay *>(owner)->kickSwapQueue();
++        return kIOReturnSuccess;
++    }
+     void kickSwapQueue() override {
++        IOWorkLoop *loop=getWorkLoop();
++        if(loop && !loop->inGate()) {
++            __atomic_fetch_add(&native_legacy_half_copies[10],1,__ATOMIC_RELAXED);
++            loop->runAction(&NativeLegacyDisplay::kickGated,this);
++            return;
++        }
+         armVsync();
+         if(kicking){rekick=true;return;}
+         kicking=true;
+@@ -658,7 +665,7 @@ public:
+     }
+     void countUngated() const {
+         IOWorkLoop *loop=getWorkLoop();
+-        if(!loop || !loop->inGate())native_legacy_half_copies[10]=native_legacy_half_copies[10]+1;
++        if(!loop || !loop->inGate())__atomic_fetch_add(&native_legacy_half_copies[10],1,__ATOMIC_RELAXED);
+     }
+     IOReturn copyHalf(IOMemoryDescriptor *memory,uint64_t allocation,uint64_t sourceStride,uint64_t rowBytes,uint32_t width,
+                       uint32_t height,uint64_t length) {
+@@ -708,7 +715,7 @@ public:
+         IOLockUnlock(heldLock);
+         if(left.request) {
+             left.surface->release();left.memory->release();
+-            native_legacy_half_copies[4]=native_legacy_half_copies[4]+1;
++            __atomic_fetch_add(&native_legacy_half_copies[4],1,__ATOMIC_RELAXED);
+         }
+     }
+     static void heldMain(void *owner,wait_result_t) {
+@@ -765,7 +772,7 @@ public:
+         if(back>native_legacy_half_copies[8])native_legacy_half_copies[8]=back;
+         copyOwed=false;
+         if(frame.request!=heldRequest) {
+-            native_legacy_half_copies[4]=native_legacy_half_copies[4]+1;
++            __atomic_fetch_add(&native_legacy_half_copies[4],1,__ATOMIC_RELAXED);
+             if(!transferred)kickSwapQueue();
+             return;
+         }
+@@ -1037,7 +1044,7 @@ public:
+             IOLockUnlock(heldLock);
+             if(left.request) {
+                 left.surface->release();left.memory->release();copyOwed=false;
+-                native_legacy_half_copies[4]=native_legacy_half_copies[4]+1;
++                __atomic_fetch_add(&native_legacy_half_copies[4],1,__ATOMIC_RELAXED);
+             }
+         }
+         if(fenceTimer)fenceTimer->cancelTimeout();
