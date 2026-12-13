@@ -21,9 +21,12 @@ ALLOWED = {
     '0002-tb321fu-host-checks.patch': {'NativeUfs.cpp': {'lines': ((180, 222), (995, 1012))},
                                        'RootQueue.h': {'after': (2,)}},
     '0003-tb321fu-probe-readout.patch': {'NativeUfs.cpp': {'lines': ((824, 859), (2167, 2216))}},
+    '0004-tb321fu-host-lock-busy.patch': {'RootCommands.h': {'lines': ((240, 257), (266, 274), (282, 341))}},
 }
+LOCK = '0004-tb321fu-host-lock-busy.patch'
 FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.patch', 'RootQueue.h:18:'),
-            ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'))
+            ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'),
+            ('allowlist-host-window.patch', 'RootCommands.h:278:'))
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
            '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy', '_boot_log_start',
@@ -220,7 +223,7 @@ def host(command, log, env):
     return result.stdout
 
 
-def host_cases(staged, device, out, ram):
+def host_cases(staged, unlocked, device, out, ram):
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PATH='/usr/bin:' + os.environ.get('PATH', ''))
     openssl = subprocess.run(['brew', '--prefix', 'openssl@3'], check=True, text=True,
@@ -233,12 +236,23 @@ def host_cases(staged, device, out, ram):
               (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
-               [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')])]
+               [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')]),
+              (device / 'scripts/ufs-cases/HostLock.cpp', ['-I', str(staged)], [])]
     for source, includes, arguments in cases:
         binary = out / source.stem
         host(['xcrun', 'clang++', *HOST, *includes, str(source), '-o', str(binary)], out / f'{source.stem}.build.log',
              env)
         passed.append(host([str(binary), *arguments], out / f'{source.stem}.log', env))
+    lock = device / 'scripts/ufs-cases/HostLock.cpp'
+    binary = out / 'HostLockUnlocked'
+    host(['xcrun', 'clang++', *HOST, '-I', str(unlocked), str(lock), '-o', str(binary)],
+         out / 'HostLockUnlocked.build.log', env)
+    result = subprocess.run([str(binary)], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=120)
+    (out / 'HostLockUnlocked.log').write_text(result.stdout)
+    if result.returncode == 0:
+        raise SystemExit(f'HostLock.cpp passes against patches/ufs without {LOCK}')
+    passed.append(f'PASS: host lock: the case fails against patches/ufs without {LOCK}, rc {result.returncode}')
     literal = re.search(r'constexpr uint32_t kProbeDmaBytes = (\d+);', (staged / 'NativeUfs.cpp').read_text())
     if not literal:
         raise SystemExit('NativeUfs.cpp: probe 7 names no kProbeDmaBytes')
@@ -353,6 +367,8 @@ def main():
         if not any(failure.startswith(where) for failure in red):
             raise SystemExit(f'the allowlist takes the fixture {fixture}: {red}')
     shutil.rmtree(out / 'alone')
+    unlocked = out / 'unlocked'
+    stage(refer, pin, unlocked, [patch for patch in patches if patch.name != LOCK])
     checks = []
 
     def passed(text):
@@ -360,7 +376,8 @@ def main():
         print(text, flush=True)
 
     passed(f'allowlist: each of {len(patches)} patches inside its own ranges, the series inside them all, the '
-           'RootLayout.h:108, RootQueue.h hostStopQueue and NativeUfs.cpp:1328 store write fixtures refused')
+           'RootLayout.h:108, RootQueue.h hostStopQueue, NativeUfs.cpp:1328 store write and RootCommands.h:278 '
+           'hostInWindow fixtures refused')
     ram_patches = series(device / 'patches/ramblock')
     ram = ram_block(unixnu, ram_patches, out / 'RamBlock')
     unpatched = ram_block(unixnu, [], out / 'RamBlockPin')
@@ -372,8 +389,9 @@ def main():
         raise SystemExit(f'NativeRamBlock.cpp store stops: {failures or "the pin or a stop outside directReadWrite passes"}')
     passed('ramblock: patches/ramblock stops the boot at the end of attachStore and in directReadWrite on a store '
            'error; the pin and a stop moved out of directReadWrite refused')
-    for line in host_cases(staged, device, out / 'host', ram.parent):
+    for line in host_cases(staged, unlocked, device, out / 'host', ram.parent):
         passed(line)
+    shutil.rmtree(unlocked)
     header_report = headers.prepare((tree / 'refer/IOStorageFamily').resolve(), storage_commit, out / 'headers')
     expected = {}
     for name, prefix in WINDOWS:

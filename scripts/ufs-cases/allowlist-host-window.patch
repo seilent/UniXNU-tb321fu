@@ -1,0 +1,8 @@
+diff --git a/RootCommands.h b/RootCommands.h
+--- a/RootCommands.h
++++ b/RootCommands.h
+@@ -276,3 +276,4 @@ static bool hostLogOpen (uint64_t first, uint64_t blocks)
+ static bool hostInWindow (uint64_t lba, uint32_t blocks)
+ {
++  if (!gHost.ready) return false;
+   if (gStoreOpen && lba >= gStoreFirst && lba - gStoreFirst < gStoreBlocks && blocks <= gStoreBlocks - (lba - gStoreFirst)) return true;
