@@ -40,11 +40,17 @@ extern "C" volatile uint64_t native_legacy_swap_timeouts;
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" int native_tb321fu_tasks_copy_thread(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
-                                                 uint32_t *user, uint32_t *system);
+                                                 uint32_t *user, uint32_t *system, int *cpu);
 extern "C" void native_tb321fu_tasks_copier(int slot);
 extern "C" void native_tb321fu_tasks_copier_report(uint64_t *tid, uint32_t *user, uint32_t *system,
                                                    uint32_t classes[4]);
 extern "C" void native_tb321fu_tasks_report(void);
+extern "C" int native_tb321fu_tasks_cores(void);
+extern "C" void native_tb321fu_tasks_core(int cpu, uint32_t *mpidr, uint32_t *disabled, uint32_t *copier,
+                                          uint32_t *swap);
+extern "C" volatile uint32_t armcpu_core_timer[8], armcpu_core_sgi[8], armcpu_gic_boot[8];
+extern "C" unsigned armcpu_stats_row(unsigned index, char *row, unsigned size);
+extern "C" bool armcpu_ipi_spi_read(uint32_t core, uint32_t *state, uint64_t *route);
 extern "C" OSObject *native_legacy_surface_create(OSObject *, void *, OSDictionary *);
 extern "C" IOReturn native_legacy_surface_allocate(OSObject *);
 extern "C" IOMemoryDescriptor *native_legacy_surface_descriptor(OSObject *);
@@ -59,6 +65,7 @@ static const uint32_t kPanelHeightMm = 190;
 static const unsigned kClientLines = 8;
 static const unsigned kBusyLeaves = 8, kBusyPerLine = 3, kBusyStanding = 3, kBusyCandidates = 8;
 static const size_t kLineBytes = 244;
+static const unsigned kCores = 8, kIpiSpiBase = 1008, kGicReportMs = 60000;
 
 static IOService *pendingDisplay;
 static IORegistryEntry *unitScaleChosen;
@@ -258,12 +265,43 @@ static void loadReport(void)
            "last swap %u ms, copy %u ms longest %u ms\n", 0U, ticks[0], ticks[1], ticks[2], idle,
            (unsigned long long)visits, milliseconds(mach_absolute_time()), milliseconds(lastSwap),
            milliseconds(copyTicks), milliseconds(copyLongest));
-    int pid = 0, state = 0;
+    const unsigned cores = (unsigned)native_tb321fu_tasks_cores();
+    for (unsigned cpu = 0; cpu < cores && cpu < kCores; cpu++) {
+        uint32_t coreTicks[3] = {}, coreIdle = 0, mpidr = 0, disabled = 0, copies = 0, swaps = 0;
+        uint64_t coreVisits = 0;
+        native_tb321fu_tasks_cpu((int)cpu, coreTicks, &coreIdle, &coreVisits);
+        native_tb321fu_tasks_core((int)cpu, &mpidr, &disabled, &copies, &swaps);
+        printf("tb321fu display: core %u mpidr %x, idle %u user %u system %u, idle thread %u ms visits %llu, timer %u "
+               "ipi %u sigp disabled %u, copier %u swap %u\n", cpu, mpidr, coreTicks[0], coreTicks[1], coreTicks[2],
+               coreIdle, (unsigned long long)coreVisits, armcpu_core_timer[cpu], armcpu_core_sgi[cpu], disabled, copies,
+               swaps);
+    }
+    char row[231];
+    if (armcpu_stats_row(0, row, sizeof(row))) {
+        printf("tb321fu display: armcpu %s\n", row);
+    }
+    static bool gicShown;
+    if (!gicShown && milliseconds(mach_absolute_time()) >= kGicReportMs) {
+        gicShown = true;
+        const uint32_t typer = armcpu_gic_boot[3];
+        printf("tb321fu display: gic typer %08x, %u lines\n", typer, ((typer & 31) + 1) * 32);
+        for (uint32_t core = 0; core < kCores; core++) {
+            uint32_t ipiState = 0;
+            uint64_t route = 0;
+            if (armcpu_ipi_spi_read(core, &ipiState, &route)) {
+                printf("tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n",
+                       kIpiSpiBase + core, ipiState & 1, (ipiState >> 1) & 1, (ipiState >> 2) & 1, (ipiState >> 3) & 1,
+                       (unsigned long long)route);
+            }
+        }
+    }
+    int pid = 0, state = 0, swapCpu = -1;
     uint64_t tid = 0;
     uint32_t hint = 0, user = 0, system = 0;
-    native_tb321fu_tasks_swap_thread(&pid, &tid, &state, &hint, &user, &system);
+    native_tb321fu_tasks_swap_thread(&pid, &tid, &state, &hint, &user, &system, &swapCpu);
     printf("tb321fu display: swap thread pid %d tid %llu, state %d hint %u, user %u system %u ms, conversions %u "
-           "other %u\n", pid, (unsigned long long)tid, state, hint, user, system, copyConversions, copyOthers);
+           "other %u, cpu %d\n", pid, (unsigned long long)tid, state, hint, user, system, copyConversions, copyOthers,
+           swapCpu);
     uint64_t half[9];
     for (unsigned i = 0; i < 9; i++) {
         half[i] = native_legacy_half_rows[i];
@@ -357,7 +395,7 @@ __attribute__((noinline)) void native_legacy_display_checkpoint(void)
 
 bool native_legacy_prepare_scanout(void)
 {
-    native_legacy_prepare_calls = native_legacy_prepare_calls + 1;
+    __atomic_fetch_add(&native_legacy_prepare_calls, 1, __ATOMIC_RELAXED);
     return true;
 }
 
@@ -366,7 +404,7 @@ void native_legacy_pm_observed(unsigned stage, IOReturn status, unsigned long or
     native_legacy_pm_stage = stage;
     native_legacy_pm_status = status;
     native_legacy_pm_ordinal = (uint32_t)ordinal;
-    native_legacy_pm_calls = native_legacy_pm_calls + 1;
+    __atomic_fetch_add(&native_legacy_pm_calls, 1, __ATOMIC_RELAXED);
 }
 
 void native_legacy_surface_rejected(uint64_t width, uint64_t height, uint32_t format, uint32_t planes, uint64_t stride,
@@ -384,7 +422,7 @@ void native_legacy_surface_rejected(uint64_t width, uint64_t height, uint32_t fo
 void native_legacy_frame_observed(unsigned kind, uint64_t count, uint64_t minx, uint64_t miny, uint64_t maxx,
                                   uint64_t maxy)
 {
-    native_legacy_frame_count = native_legacy_frame_count + 1;
+    __atomic_fetch_add(&native_legacy_frame_count, 1, __ATOMIC_RELAXED);
 }
 
 void native_legacy_frame_colors_observed(const uint32_t *colors, const uint64_t *counts, uint64_t other)
@@ -394,13 +432,13 @@ void native_legacy_frame_colors_observed(const uint32_t *colors, const uint64_t 
 void native_legacy_swap_stage(unsigned stage)
 {
     if (stage < 3) {
-        native_legacy_swap_stages[stage] = native_legacy_swap_stages[stage] + 1;
+        __atomic_fetch_add(&native_legacy_swap_stages[stage], 1, __ATOMIC_RELAXED);
     }
 }
 
 void native_legacy_vsync_observed(unsigned event, unsigned hz)
 {
-    native_legacy_vsync_events = native_legacy_vsync_events + 1;
+    __atomic_fetch_add(&native_legacy_vsync_events, 1, __ATOMIC_RELAXED);
     native_legacy_vsync_hz = hz;
 }
 
@@ -408,27 +446,27 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
 {
     if (accepted) {
         native_legacy_swap_stage(0);
-        native_legacy_swap_accepted_count = native_legacy_swap_accepted_count + 1;
+        __atomic_fetch_add(&native_legacy_swap_accepted_count, 1, __ATOMIC_RELAXED);
         lastSwap = mach_absolute_time();
         native_tb321fu_tasks_copy_thread();
     } else {
-        native_legacy_swap_rejected_count = native_legacy_swap_rejected_count + 1;
+        __atomic_fetch_add(&native_legacy_swap_rejected_count, 1, __ATOMIC_RELAXED);
         native_legacy_swap_rejected_reason = reason;
     }
 }
 
 void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes)
 {
-    native_legacy_copy_count = native_legacy_copy_count + 1;
+    __atomic_fetch_add(&native_legacy_copy_count, 1, __ATOMIC_RELAXED);
     native_legacy_copy_bytes = bytes;
-    copyTicks = copyTicks + ticks;
+    __atomic_fetch_add(&copyTicks, ticks, __ATOMIC_RELAXED);
     if (ticks > copyLongest) {
         copyLongest = ticks;
     }
     if (native_tb321fu_tasks_copy_thread()) {
-        copyConversions = copyConversions + 1;
+        __atomic_fetch_add(&copyConversions, 1, __ATOMIC_RELAXED);
     } else {
-        copyOthers = copyOthers + 1;
+        __atomic_fetch_add(&copyOthers, 1, __ATOMIC_RELAXED);
     }
 }
 
@@ -446,7 +484,7 @@ void native_legacy_held_observed(unsigned event, int status)
 
 void native_legacy_transfer_observed(IOReturn status, const void *request, uint64_t bytes)
 {
-    native_legacy_transfer_calls = native_legacy_transfer_calls + 1;
+    __atomic_fetch_add(&native_legacy_transfer_calls, 1, __ATOMIC_RELAXED);
     if (status == kIOReturnSuccess) {
         native_legacy_swap_stage(2);
     }
@@ -461,30 +499,30 @@ bool native_legacy_gpu_offer(void *display, IOMemoryDescriptor *memory, uint64_t
 
 void native_legacy_gpu_fallback_observed(int status)
 {
-    native_legacy_gpu_fallbacks = native_legacy_gpu_fallbacks + 1;
+    __atomic_fetch_add(&native_legacy_gpu_fallbacks, 1, __ATOMIC_RELAXED);
 }
 
 void native_legacy_retirement_observed(IOService *display)
 {
-    native_legacy_retirement_calls = native_legacy_retirement_calls + 1;
+    __atomic_fetch_add(&native_legacy_retirement_calls, 1, __ATOMIC_RELAXED);
 }
 
 void native_legacy_registration_observed(IOService *display)
 {
-    native_legacy_registration_calls = native_legacy_registration_calls + 1;
-    printf("tb321fu display: NativeLegacyDisplay registered, call %u\n", native_legacy_registration_calls);
+    const uint32_t call = __atomic_add_fetch(&native_legacy_registration_calls, 1, __ATOMIC_RELAXED);
+    printf("tb321fu display: NativeLegacyDisplay registered, call %u\n", call);
 }
 
 void native_legacy_client_enter(task_t task, uint32_t type)
 {
-    native_legacy_client_calls = native_legacy_client_calls + 1;
+    __atomic_fetch_add(&native_legacy_client_calls, 1, __ATOMIC_RELAXED);
     native_legacy_client_pid = task ? proc_pid((proc_t)get_bsdtask_info(task)) : 0;
 }
 
 void native_legacy_client_observed(IOReturn status, IOUserClient *client)
 {
     if (client && status == kIOReturnSuccess) {
-        native_legacy_client_opens = native_legacy_client_opens + 1;
+        __atomic_fetch_add(&native_legacy_client_opens, 1, __ATOMIC_RELAXED);
     }
     if (native_legacy_client_calls <= kClientLines) {
         printf("tb321fu display: user client %.64s for pid %d, status %#x\n",

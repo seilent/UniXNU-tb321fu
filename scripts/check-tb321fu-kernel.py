@@ -26,13 +26,13 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
            b'last swap %u ms, copy %u ms longest %u ms\n',
            b'tb321fu display: swap thread pid %d tid %llu, state %d hint %u, user %u system %u ms, conversions %u '
-           b'other %u\n',
+           b'other %u, cpu %d\n',
            b'tb321fu display: half rows converted %llu skipped %llu, frames %llu full %llu, hash %u ms map %u ms, '
            b'last %u to %u\n',
            b'tb321fu display: task %.16s, count %u pid %d, user %u system %u ms\n',
            b'tb321fu display: top %u %.16s pid %d, %u ms since the last report\n',
            b'tb321fu display: threads %.16s pid %d, running %u waiting %u uninterruptible %u stopped %u halted %u, '
-           b'main %d hint %u\n', b'fb-half-rows\0',
+           b'main %d hint %u cpu %d\n', b'fb-half-rows\0',
            b'tb321fu display: held copies %llu of %llu, failed %llu dropped %llu noloop %llu cancelled %llu '
            b'timeouts %llu, rate %u\n',
            b'tb321fu display: held waited %u ms longest %u ms, back %u ms longest %u ms, refused %llu '
@@ -43,7 +43,18 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'pid %d, shot %u us rc %d\n',
            b'tb321fu display: copier start %d, rate %u\n',
            b'tb321fu display: copier hand back with no work loop, copy %llu\n',
-           b'tb321fu display: first shot pid %d, %u us %u bytes rc %d\n', b'fb-half-rate\0')
+           b'tb321fu display: first shot pid %d, %u us %u bytes rc %d, inner %u us outer %u us\n', b'fb-half-rate\0',
+           b'tb321fu display: core %u mpidr %x, idle %u user %u system %u, idle thread %u ms visits %llu, timer %u '
+           b'ipi %u sigp disabled %u, copier %u swap %u\n',
+           b'tb321fu display: armcpu %s\n',
+           b'tb321fu display: shots %u, inner %u us outer %u us, longest outer %u us, skipped %u, unsignalled %u, '
+           b'owned %u, gate running %u disabled %u\n',
+           b'tb321fu display: scheduler %.16s\n', b'tb321fu display: gic typer %08x, %u lines\n',
+           b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
+           b'tb321fu display: copier cpu %d, bound %d\n',
+           b'tb321fu display: copier cpu %d not running, cpu_running %d')
+USB = (b'tb321fu usb: %s%s at %llu s, %u events, %u setups, %llu bytes sent, %u pending, %llu dropped, '
+       b'dsts 0x%08x, event count 0x%x, smmu not read beside storage\n',)
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
 NET = (b'tb321fu net: Ethernet controller started, hardware address',)
 
@@ -245,7 +256,7 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET + GPU if text not in data]
+              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
@@ -344,7 +355,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + AES + NET + GPU:
+    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -401,6 +412,7 @@ def main():
     print('initproc and crash traces: ' + ', '.join(repr(text) for text in TRACE) +
           ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
+    print('usb console: ' + ', '.join(repr(text) for text in USB) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')
     print('en0: ' + ', '.join(repr(text) for text in NET) + ' in the kernel; each with a changed byte refused')
     print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')

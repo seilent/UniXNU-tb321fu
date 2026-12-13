@@ -1,9 +1,9 @@
 diff --git a/osfmk/arm64/tb321fu_usb_console.c b/osfmk/arm64/tb321fu_usb_console.c
 new file mode 100644
-index 0000000..7445e3d
+index 0000000..16e5ae1
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_usb_console.c
-@@ -0,0 +1,1592 @@
+@@ -0,0 +1,1608 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright The Asahi Linux Contributors
 +#include <arm/cpu_data_internal.h>
@@ -242,7 +242,7 @@ index 0000000..7445e3d
 +	uint8_t line_coding[7];
 +	uint8_t reply[64];
 +	int failed;
-+	bool armed, running, wrapped;
++	bool armed, running, wrapped, storage;
 +} usb;
 +
 +static const uint8_t usb_device_descriptor[] = {
@@ -1059,7 +1059,12 @@ index 0000000..7445e3d
 +static void
 +usb_give(void)
 +{
-+	__atomic_store_n(&usb_busy_owner, (uintptr_t)0, __ATOMIC_RELAXED);
++	uintptr_t self = (uintptr_t)current_thread();
++
++	if (!__atomic_compare_exchange_n(&usb_busy_owner, &self, (uintptr_t)0, false, __ATOMIC_RELAXED,
++	    __ATOMIC_RELAXED)) {
++		return;
++	}
 +	__atomic_store_n(&usb_busy, 0U, __ATOMIC_RELEASE);
 +}
 +
@@ -1151,6 +1156,14 @@ index 0000000..7445e3d
 +static void
 +usb_status(uint64_t started)
 +{
++	if (usb.storage) {
++		printf("tb321fu usb: %s%s at %llu s, %u events, %u setups, %llu bytes sent, %u pending, %llu dropped, "
++		    "dsts 0x%08x, event count 0x%x, smmu not read beside storage\n",
++		    usb.configured ? "configured" : "not configured", usb.dtr ? ", read" : "", (usb_ms() - started) / 1000,
++		    usb.events, usb.setups, usb.sent, __atomic_load_n(&usb_ring_head, __ATOMIC_ACQUIRE) - usb_ring_tail,
++		    __atomic_load_n(&usb_ring_dropped, __ATOMIC_RELAXED), dwc_rd(DSTS), dwc_rd(GEVNTCOUNT(0)));
++		return;
++	}
 +	printf("tb321fu usb: %s%s at %llu s, %u events, %u setups, %llu bytes sent, %u pending, %llu dropped, "
 +	    "dsts 0x%08x, event count 0x%x, smmu gfsr 0x%08x, bank fsr 0x%08x\n",
 +	    usb.configured ? "configured" : "not configured", usb.dtr ? ", read" : "", (usb_ms() - started) / 1000,
@@ -1570,13 +1583,16 @@ index 0000000..7445e3d
 +static void
 +tb321fu_usb_console_start(void)
 +{
-+	uint32_t enabled = 0;
++	uint32_t enabled = 0, root = 0, probe = 0;
 +	const char *refused;
 +	thread_t thread;
 +
 +	if (!PE_parse_boot_argn("usb-console", &enabled, sizeof(enabled)) || enabled != 1) {
 +		return;
 +	}
++	(void)PE_parse_boot_argn("native-ufs-root", &root, sizeof(root));
++	(void)PE_parse_boot_argn("native-ufs-probe", &probe, sizeof(probe));
++	usb.storage = root != 0 || probe != 0;
 +	refused = usb_open();
 +	usb_notes();
 +	if (refused != NULL) {

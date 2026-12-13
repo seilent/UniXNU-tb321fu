@@ -135,7 +135,7 @@ static void gpuInterrupt(void *)
         irqProtect = gpuRead(kRProtectStatus);
         irqHw = gpuRead(kRHwFault);
         irqRbbm = gpuRead(kRStatus);
-        irqFatal = status;
+        __atomic_store_n(&irqFatal, status, __ATOMIC_RELEASE);
         gpuWrite(kRIntMask, kIntMask & ~kFatal);
     }
     gpuWrite(kRIntClear, status);
@@ -151,9 +151,10 @@ static IOReturn restartHook(void *, NativeAdrenoRing *, uint32_t hung)
         snprintf(rptr, sizeof(rptr), "%08x", gpuRead(kRRbRptr));
         snprintf(wptr, sizeof(wptr), "%08x", gpuRead(kRRbWptr));
     }
+    const uint32_t fatal = __atomic_load_n(&irqFatal, __ATOMIC_ACQUIRE);
     printf("tb321fu gpu: metal fault, fence %u, fsr %08x far %08x%08x fsynr %08x, irq %08x cp %08x protect %08x "
            "hw %08x rbbm %08x, rptr %s wptr %s\n", hung, native_adreno_recovery_fault[1],
-           native_adreno_recovery_fault[3], native_adreno_recovery_fault[2], native_adreno_recovery_fault[4], irqFatal,
+           native_adreno_recovery_fault[3], native_adreno_recovery_fault[2], native_adreno_recovery_fault[4], fatal,
            irqCp, irqProtect, irqHw, irqRbbm, rptr, wptr);
     return kIOReturnUnsupported;
 }
@@ -492,8 +493,8 @@ static void metalReport(void *, wait_result_t)
                "irq %08x spi %u, gx %08x\n", submitted, retired, static_cast<uint32_t>(native_adreno_fence_wake[0]),
                static_cast<uint32_t>(native_adreno_fence_wake[1]), static_cast<uint32_t>(native_adreno_fence_wake[6]),
                native_adreno_recovery[0], native_adreno_recovery[2], faultCalls, mmioRead(gmu.smmu, gmu.cb0 + kCbFsr),
-               (unsigned long long)mmioRead64(gmu.smmu, gmu.cb0 + kCbFar), irqFatal, irqMasked,
-               mmioRead(gmu.core, kSptprac));
+               (unsigned long long)mmioRead64(gmu.smmu, gmu.cb0 + kCbFar), __atomic_load_n(&irqFatal, __ATOMIC_ACQUIRE),
+               irqMasked, mmioRead(gmu.core, kSptprac));
         printf("tb321fu gpu: metal memory, free %u, refused %u %u %u %u %u, status %08x %08x %08x %08x %08x, "
                "mib %u %u %u %u %u\n", vm_page_free_count, native_adreno_client_stats[0][2],
                native_adreno_client_stats[1][2], native_adreno_client_stats[2][2], native_adreno_client_stats[3][2],

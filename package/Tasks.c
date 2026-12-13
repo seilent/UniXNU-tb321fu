@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <arm/cpu_data_internal.h>
 #include <kern/clock.h>
+#include <kern/cpu_number.h>
 #include <kern/debug.h>
 #include <kern/kalloc.h>
 #include <kern/kcdata.h>
@@ -7,13 +9,16 @@
 #include <kern/processor.h>
 #include <kern/queue.h>
 #include <kern/recount.h>
+#include <kern/sched_prim.h>
 #include <kern/spl.h>
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <kern/waitq.h>
 #include <mach/machine.h>
 #include <mach/thread_info.h>
+#include <machine/machine_routines.h>
 #include <os/atomic_private.h>
+#include <pexpert/pexpert.h>
 #include <string.h>
 
 #define TASKS_ALLPROCLIST 1U
@@ -23,6 +28,9 @@
 #define TASKS_SHOT_BYTES (256U * 1024U)
 #define TASKS_SHOT_FLAGS \
 	(STACKSHOT_KCDATA_FORMAT | STACKSHOT_THREAD_WAITINFO | STACKSHOT_TRYLOCK | STACKSHOT_NO_IO_STATS)
+#define TASKS_CPUS 8
+#define TASKS_COPIER_CPU 7
+#define TASKS_SHOT_GAP_NS (60ULL * NSEC_PER_SEC)
 
 struct proc;
 extern void proc_iterate(unsigned int flags, int (*callout)(struct proc *, void *), void *arg,
@@ -50,6 +58,7 @@ struct tasks_threads {
 	int main;
 	uint32_t hint;
 	uint64_t tid;
+	int cpu;
 };
 
 struct tasks_wait {
@@ -62,6 +71,8 @@ struct tasks_wait {
 	int pid;
 	uint32_t us;
 	int rc;
+	uint32_t inner;
+	uint32_t outer;
 };
 
 struct tasks_owner {
@@ -93,6 +104,12 @@ static uint64_t tasks_copier_tid;
 static uint32_t tasks_copier_classes[4];
 static void *tasks_shot_buffer;
 static int tasks_shot_done;
+static int tasks_sched_done;
+static uint32_t tasks_copier_cpu[TASKS_CPUS];
+static uint32_t tasks_swap_cpu[TASKS_CPUS];
+static uint64_t tasks_shots_at;
+static uint32_t tasks_unsignalled;
+static uint32_t tasks_owned;
 
 static uint32_t
 tasks_ms(uint64_t abstime)
@@ -163,9 +180,16 @@ tasks_state(thread_t thread, int *state, uint32_t *hint)
 	}
 }
 
+static int
+tasks_last_cpu(thread_t thread)
+{
+	processor_t last = thread->last_processor;
+	return last ? last->cpu_id : -1;
+}
+
 void
 native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint, uint32_t *user,
-    uint32_t *system)
+    uint32_t *system, int *cpu)
 {
 	*pid = 0;
 	*tid = 0;
@@ -173,6 +197,7 @@ native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *
 	*hint = 0;
 	*user = 0;
 	*system = 0;
+	*cpu = -1;
 	if (!__atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE)) {
 		return;
 	}
@@ -183,17 +208,54 @@ native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *
 	tasks_state(kept, state, hint);
 	*user = tasks_ms(times.rtm_user);
 	*system = tasks_ms(times.rtm_system);
+	*cpu = tasks_last_cpu(kept);
+}
+
+int
+native_tb321fu_tasks_cores(void)
+{
+	return ml_get_max_cpu_number() + 1;
+}
+
+void
+native_tb321fu_tasks_core(int cpu, uint32_t *mpidr, uint32_t *disabled, uint32_t *copier, uint32_t *swap)
+{
+	cpu_data_t *cdp = cpu_datap(cpu);
+	*mpidr = cdp ? cdp->cpu_phys_id : 0;
+	*disabled = cdp && (os_atomic_load(&cdp->cpu_signal, relaxed) & SIGPdisabled) ? 1 : 0;
+	*copier = cpu >= 0 && cpu < TASKS_CPUS ? tasks_copier_cpu[cpu] : 0;
+	*swap = cpu >= 0 && cpu < TASKS_CPUS ? tasks_swap_cpu[cpu] : 0;
+}
+
+static void
+tasks_copier_bind(void)
+{
+	unsigned smp = 0;
+	int bound = -1;
+	if (PE_parse_boot_argn("smp", &smp, sizeof(smp)) && smp != 0) {
+		cpu_data_t *cdp = TASKS_COPIER_CPU <= ml_get_max_cpu_number() ? cpu_datap(TASKS_COPIER_CPU) : NULL;
+		if (!cdp || !cdp->cpu_running) {
+			panic("tb321fu display: copier cpu %d not running, cpu_running %d", TASKS_COPIER_CPU,
+			    cdp ? (int)cdp->cpu_running : -1);
+		}
+		thread_bind(cpu_to_processor(TASKS_COPIER_CPU));
+		thread_block(THREAD_CONTINUE_NULL);
+		bound = TASKS_COPIER_CPU;
+	}
+	printf("tb321fu display: copier cpu %d, bound %d\n", cpu_number(), bound);
 }
 
 void
 native_tb321fu_tasks_copier(int slot)
 {
 	if (!__atomic_load_n(&tasks_copier, __ATOMIC_ACQUIRE)) {
+		tasks_copier_bind();
 		thread_t thread = current_thread();
 		thread_reference(thread);
 		tasks_copier_tid = thread_tid(thread);
 		__atomic_store_n(&tasks_copier, thread, __ATOMIC_RELEASE);
 	}
+	tasks_copier_cpu[cpu_number() & (TASKS_CPUS - 1)]++;
 	if (!slot || !__atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE)) {
 		return;
 	}
@@ -213,9 +275,13 @@ native_tb321fu_tasks_copier(int slot)
 			kind = 2;
 		}
 	}
+	int last = tasks_last_cpu(kept);
 	thread_unlock(kept);
 	splx(s);
 	tasks_copier_classes[kind]++;
+	if (last >= 0) {
+		tasks_swap_cpu[last & (TASKS_CPUS - 1)]++;
+	}
 }
 
 void
@@ -243,6 +309,7 @@ tasks_threads_of(task_t task, int pid, struct tasks_threads *threads)
 	int first = 1;
 	memset(threads, 0, sizeof(*threads));
 	threads->pid = pid;
+	threads->cpu = -1;
 	task_lock(task);
 	queue_iterate(&task->threads, thread, thread_t, task_threads) {
 		int state;
@@ -255,6 +322,7 @@ tasks_threads_of(task_t task, int pid, struct tasks_threads *threads)
 			threads->main = state;
 			threads->hint = hint;
 			threads->tid = thread_tid(thread);
+			threads->cpu = tasks_last_cpu(thread);
 			first = 0;
 		}
 	}
@@ -354,6 +422,41 @@ tasks_shot(int pid, unsigned *bytes, uint32_t *us)
 }
 
 static void
+tasks_shot_duration(unsigned bytes, uint32_t *inner, uint32_t *outer)
+{
+	*inner = 0;
+	*outer = 0;
+	kcdata_iter_t iter = kcdata_iter(tasks_shot_buffer, bytes);
+	KCDATA_ITER_FOREACH(iter) {
+		if (kcdata_iter_type(iter) == STACKSHOT_KCTYPE_STACKSHOT_DURATION &&
+		    kcdata_iter_size(iter) >= sizeof(struct stackshot_duration_v2)) {
+			struct stackshot_duration_v2 duration;
+			memcpy(&duration, kcdata_iter_payload(iter), sizeof(duration));
+			*inner = tasks_us(duration.stackshot_duration);
+			*outer = tasks_us(duration.stackshot_duration_outer);
+			return;
+		}
+	}
+}
+
+static void
+tasks_gate(uint32_t *running, uint32_t *disabled)
+{
+	*running = 0;
+	*disabled = 0;
+	for (int cpu = 0; cpu <= ml_get_max_cpu_number(); cpu++) {
+		cpu_data_t *cdp = cpu_datap(cpu);
+		if (!cdp || !cdp->cpu_running) {
+			continue;
+		}
+		(*running)++;
+		if (os_atomic_load(&cdp->cpu_signal, relaxed) & SIGPdisabled) {
+			(*disabled)++;
+		}
+	}
+}
+
+static void
 tasks_wait_scan(unsigned bytes, uint64_t tid, struct tasks_wait *wait)
 {
 	kcdata_iter_t iter = kcdata_iter(tasks_shot_buffer, bytes);
@@ -428,12 +531,26 @@ void
 native_tb321fu_tasks_report(void)
 {
 	static struct tasks_walk walk;
-	if (!tasks_shot_done) {
+	uint32_t running = 0, disabled = 0;
+	tasks_gate(&running, &disabled);
+	const uint32_t held = running > 1 && disabled ? 1 : 0;
+	if (held) {
+		tasks_unsignalled++;
+	}
+	if (!tasks_sched_done) {
+		tasks_sched_done = 1;
+		printf("tb321fu display: scheduler %.16s\n", sched_string);
+	}
+	if (!tasks_shot_done && !held) {
 		unsigned bytes = 0;
-		uint32_t us = 0;
+		uint32_t us = 0, inner = 0, outer = 0;
 		int rc = tasks_shot(0, &bytes, &us);
+		if (rc == KERN_SUCCESS) {
+			tasks_shot_duration(bytes, &inner, &outer);
+		}
 		tasks_shot_done = 1;
-		printf("tb321fu display: first shot pid %d, %u us %u bytes rc %d\n", 0, us, bytes, rc);
+		printf("tb321fu display: first shot pid %d, %u us %u bytes rc %d, inner %u us outer %u us\n", 0,
+		    us, bytes, rc, inner, outer);
 	}
 	memset(&walk, 0, sizeof(walk));
 	proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_callout, &walk, NULL, NULL);
@@ -461,34 +578,57 @@ native_tb321fu_tasks_report(void)
 	for (unsigned i = 0; i < 2; i++) {
 		struct tasks_threads *threads = &walk.threads[i];
 		printf("tb321fu display: threads %.16s pid %d, running %u waiting %u uninterruptible %u stopped %u halted %u, "
-		    "main %d hint %u\n", tasks_names[i + 2], threads->pid, threads->states[TH_STATE_RUNNING],
+		    "main %d hint %u cpu %d\n", tasks_names[i + 2], threads->pid, threads->states[TH_STATE_RUNNING],
 		    threads->states[TH_STATE_WAITING], threads->states[TH_STATE_UNINTERRUPTIBLE],
-		    threads->states[TH_STATE_STOPPED], threads->states[TH_STATE_HALTED], threads->main, threads->hint);
+		    threads->states[TH_STATE_STOPPED], threads->states[TH_STATE_HALTED], threads->main, threads->hint,
+		    threads->pid > 0 ? threads->cpu : -1);
 	}
-	struct tasks_wait waits[2];
-	for (unsigned i = 0; i < 2; i++) {
-		struct tasks_threads *threads = &walk.threads[i];
-		struct tasks_wait *wait = &waits[i];
-		memset(wait, 0, sizeof(*wait));
-		wait->rc = -1;
-		if (threads->pid > 0) {
-			unsigned bytes = 0;
-			wait->rc = tasks_shot(threads->pid, &bytes, &wait->us);
-			if (wait->rc == KERN_SUCCESS) {
-				tasks_wait_scan(bytes, threads->tid, wait);
+	uint64_t now = mach_absolute_time(), gap = 0;
+	nanoseconds_to_absolutetime(TASKS_SHOT_GAP_NS, &gap);
+	uint32_t skipped = !held && ml_get_cpu_count() > 1 && tasks_shots_at && now - tasks_shots_at < gap ? 1 : 0;
+	uint32_t shots = 0, inner = 0, outer = 0, longest = 0;
+	if (!held && !skipped) {
+		struct tasks_wait waits[2];
+		for (unsigned i = 0; i < 2; i++) {
+			struct tasks_threads *threads = &walk.threads[i];
+			struct tasks_wait *wait = &waits[i];
+			memset(wait, 0, sizeof(*wait));
+			wait->rc = -1;
+			if (threads->pid > 0) {
+				unsigned bytes = 0;
+				wait->rc = tasks_shot(threads->pid, &bytes, &wait->us);
+				shots++;
+				if (wait->rc == KERN_SUCCESS) {
+					tasks_wait_scan(bytes, threads->tid, wait);
+					tasks_shot_duration(bytes, &wait->inner, &wait->outer);
+				} else if (wait->rc == KERN_LOCK_OWNED) {
+					tasks_owned++;
+				}
+				inner += wait->inner;
+				outer += wait->outer;
+				if (wait->outer > longest) {
+					longest = wait->outer;
+				}
+			}
+			if (wait->turnstile & STACKSHOT_TURNSTILE_STATUS_BLOCKED_ON_TASK) {
+				wait->pid = (int)wait->to;
+			} else if (wait->turnstile & STACKSHOT_TURNSTILE_STATUS_THREAD) {
+				wait->pid = tasks_owner_pid(wait->to);
 			}
 		}
-		if (wait->turnstile & STACKSHOT_TURNSTILE_STATUS_BLOCKED_ON_TASK) {
-			wait->pid = (int)wait->to;
-		} else if (wait->turnstile & STACKSHOT_TURNSTILE_STATUS_THREAD) {
-			wait->pid = tasks_owner_pid(wait->to);
+		for (unsigned i = 0; i < 2; i++) {
+			struct tasks_threads *threads = &walk.threads[i];
+			struct tasks_wait *wait = &waits[i];
+			printf("tb321fu display: wait %.16s pid %d tid %llu, type %u flags %x owner %llu, turnstile %x "
+			    "hops %u to %llu pid %d, shot %u us rc %d\n", tasks_names[i + 2], threads->pid,
+			    threads->tid, wait->type, wait->flags, wait->owner, wait->turnstile, wait->hops, wait->to,
+			    wait->pid, wait->us, wait->rc);
+		}
+		if (shots) {
+			tasks_shots_at = now;
 		}
 	}
-	for (unsigned i = 0; i < 2; i++) {
-		struct tasks_threads *threads = &walk.threads[i];
-		struct tasks_wait *wait = &waits[i];
-		printf("tb321fu display: wait %.16s pid %d tid %llu, type %u flags %x owner %llu, turnstile %x hops %u to %llu "
-		    "pid %d, shot %u us rc %d\n", tasks_names[i + 2], threads->pid, threads->tid, wait->type, wait->flags,
-		    wait->owner, wait->turnstile, wait->hops, wait->to, wait->pid, wait->us, wait->rc);
-	}
+	printf("tb321fu display: shots %u, inner %u us outer %u us, longest outer %u us, skipped %u, unsignalled %u, "
+	    "owned %u, gate running %u disabled %u\n", shots, inner, outer, longest, skipped, tasks_unsignalled,
+	    tasks_owned, running, disabled);
 }
