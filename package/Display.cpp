@@ -51,6 +51,7 @@ extern "C" void native_tb321fu_tasks_core(int cpu, uint32_t *mpidr, uint32_t *di
 extern "C" volatile uint32_t armcpu_core_timer[8], armcpu_core_sgi[8], armcpu_gic_boot[8];
 extern "C" unsigned armcpu_stats_row(unsigned index, char *row, unsigned size);
 extern "C" bool armcpu_ipi_spi_read(uint32_t core, uint32_t *state, uint64_t *route);
+extern "C" bool armcpu_ipi_route_halves(uint32_t core, uint32_t words[2]);
 extern "C" OSObject *native_legacy_surface_create(OSObject *, void *, OSDictionary *);
 extern "C" IOReturn native_legacy_surface_allocate(OSObject *);
 extern "C" IOMemoryDescriptor *native_legacy_surface_descriptor(OSObject *);
@@ -65,7 +66,7 @@ static const uint32_t kPanelHeightMm = 190;
 static const unsigned kClientLines = 8;
 static const unsigned kBusyLeaves = 8, kBusyPerLine = 3, kBusyStanding = 3, kBusyCandidates = 8;
 static const size_t kLineBytes = 244;
-static const unsigned kCores = 8, kIpiSpiBase = 1008, kGicReportMs = 60000;
+static const unsigned kCores = 8, kIpiSpiBase = 1008, kGicReportMs = 60000, kRouteReportMs = 840000;
 
 static IOService *pendingDisplay;
 static IORegistryEntry *unitScaleChosen;
@@ -261,10 +262,10 @@ static void loadReport(void)
     uint32_t ticks[3] = {}, idle = 0;
     uint64_t visits = 0;
     native_tb321fu_tasks_cpu(0, ticks, &idle, &visits);
+    const uint32_t now = milliseconds(mach_absolute_time());
     printf("tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, "
            "last swap %u ms, copy %u ms longest %u ms\n", 0U, ticks[0], ticks[1], ticks[2], idle,
-           (unsigned long long)visits, milliseconds(mach_absolute_time()), milliseconds(lastSwap),
-           milliseconds(copyTicks), milliseconds(copyLongest));
+           (unsigned long long)visits, now, milliseconds(lastSwap), milliseconds(copyTicks), milliseconds(copyLongest));
     const unsigned cores = (unsigned)native_tb321fu_tasks_cores();
     for (unsigned cpu = 0; cpu < cores && cpu < kCores; cpu++) {
         uint32_t coreTicks[3] = {}, coreIdle = 0, mpidr = 0, disabled = 0, copies = 0, swaps = 0;
@@ -281,7 +282,7 @@ static void loadReport(void)
         printf("tb321fu display: armcpu %s\n", row);
     }
     static bool gicShown;
-    if (!gicShown && milliseconds(mach_absolute_time()) >= kGicReportMs) {
+    if (!gicShown && now >= kGicReportMs) {
         gicShown = true;
         const uint32_t typer = armcpu_gic_boot[3];
         printf("tb321fu display: gic typer %08x, %u lines\n", typer, ((typer & 31) + 1) * 32);
@@ -292,6 +293,16 @@ static void loadReport(void)
                 printf("tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n",
                        kIpiSpiBase + core, ipiState & 1, (ipiState >> 1) & 1, (ipiState >> 2) & 1, (ipiState >> 3) & 1,
                        (unsigned long long)route);
+            }
+        }
+    }
+    static bool routesShown;
+    if (!routesShown && now >= kRouteReportMs) {
+        routesShown = true;
+        for (uint32_t core = 0; core < kCores; core++) {
+            uint32_t words[2] = {};
+            if (armcpu_ipi_route_halves(core, words)) {
+                printf("tb321fu display: ipi route %u, words %08x %08x\n", core, words[0], words[1]);
             }
         }
     }

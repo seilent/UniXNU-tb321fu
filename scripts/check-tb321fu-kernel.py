@@ -53,7 +53,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: scheduler %.16s\n', b'tb321fu display: gic typer %08x, %u lines\n',
            b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
            b'tb321fu display: copier cpu %d, bound %d\n',
-           b'tb321fu display: copier cpu %d not running, cpu_running %d')
+           b'tb321fu display: copier cpu %d not running, cpu_running %d',
+           b'tb321fu display: ipi route %u, words %08x %08x\n')
 USB = (b'tb321fu usb: %s%s at %llu s, %u events, %u setups, %llu bytes sent, %u pending, %llu dropped, '
        b'dsts 0x%08x, event count 0x%x, smmu not read beside storage\n',)
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
