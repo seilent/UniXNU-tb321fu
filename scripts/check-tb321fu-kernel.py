@@ -17,10 +17,11 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_legacy_display_late_probe', '_native_legacy_display_allocate', '_native_legacy_backend_guard',
            '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start',
            '_native_crash_exit_trace', '_native_tb321fu_gpu_start', '_native_adreno_publish', '_native_gpu_dcvs',
-           '_native_gop_handoff_call')
+           '_native_gop_handoff_call', '_native_touch_load', '_native_touch_start', '_native_gpu_ladder',
+           '_native_ufs_touch_stream', '_native_ufs_touch_faults')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
-           b'apfs-boot-shim\0')
+           b'apfs-boot-shim\0', b'NativeUfs: touch stream 0xb6 group %u bank %u, buffer %llx %u bytes, %.32s\n')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
@@ -54,7 +55,10 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
            b'tb321fu display: copier cpu %d, bound %d\n',
            b'tb321fu display: copier cpu %d not running, cpu_running %d',
-           b'tb321fu display: ipi route %u, words %08x %08x\n')
+           b'tb321fu display: ipi route %u, words %08x %08x\n',
+           b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
+           b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
+           b'tb321fu display: first half swap, stride %llu allocation %llu, length %llu, %u by %u\n')
 USB = (b'tb321fu usb: %s%s at %llu s, %u events, %u setups, %llu bytes sent, %u pending, %llu dropped, '
        b'dsts 0x%08x, event count 0x%x, smmu not read beside storage\n',)
 AES = (b'tb321fu aes: IOAESAccelerator registered',)
@@ -66,11 +70,18 @@ def firmware_pin():
                                                   Path(__file__).resolve().with_name('check-tb321fu-payload.py'))
     payload = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(payload)
-    return (payload.GMU_FIRMWARE, 'kFirmware'), (payload.SQE_FIRMWARE, 'kSqe'), (payload.ZAP_FIRMWARE, 'kZap')
+    return (((payload.GMU_FIRMWARE, 'kFirmware'), (payload.SQE_FIRMWARE, 'kSqe'), (payload.ZAP_FIRMWARE, 'kZap')),
+            ((payload.TOUCH_FIRMWARE, 'kTouchFirmware'),))
 
 
-PINS = firmware_pin()
+PINS, TOUCH_PIN = firmware_pin()
 GPU_SOURCE = Path(__file__).resolve().parents[1] / 'package/gpu/Gpu.cpp'
+TOUCH_SOURCE = Path(__file__).resolve().parents[1] / 'package/touch/Touch.cpp'
+TOUCH_STEPS = ('hid family', 'gpu ladder', 'gpi stream', 'window map', 'dfs off', 'reset held', 'se4 irq enabled',
+               'gpi irq enabled', 'qup1 absent', 'qup1 vote', 'se4 clocks off', 'pins set', 'se4 protocol',
+               'fifo enabled', 'gpii busy', 'gpi ev alloc', 'gpi ch alloc', 'gpi ch start', 'gpi mode', 'spi clock',
+               'identify', 'firmware absent', 'firmware not pinned', 'upload', 'running', 'armed', 'no swap',
+               'hid resource', 'hid device', 'no thread')
 GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level %u %s, %s\n',
        b'tb321fu gpu: level %u step %u %s, %s\n',
        b'tb321fu gpu: metal open %u %s, type %x, macf %d, resolver %x, attach %u\n',
@@ -104,11 +115,52 @@ GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level 
        b'tb321fu gpu: metal stall %u,\0', b'tb321fu gpu: metal stall ring,\0', b'tb321fu gpu: metal stall mem %u,\0',
        b'tb321fu gpu: metal stall br ib2,\0', b'tb321fu gpu: metal stall find,\0',
        b'tb321fu gpu: metal ring words at %08x,\0',
+       b'tb321fu gpu: metal rbbm, samples %u pending %u unknown %u, blocks %u cp %u idle %u other %u, any %08x '
+       b'last %08x\n', b'tb321fu gpu: metal rbbm, gx off\n',
        *(text.encode() + b'\0' for pin, _ in PINS for text in (pin[0], pin[3])))
+TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
+         b'tb321fu touch: start, IOHIDFamily load %#x %.8s, metaclass %d, panel %u by %u mm\n',
+         b'tb321fu touch: gpu ladder level %u done %u, waited %u ms\n',
+         b'tb321fu touch: gpi stream %08x, buffer %llx bytes %u, %.32s\n',
+         b'tb321fu touch: clocks, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, dfs %08x\n',
+         b'tb321fu touch: dfs words %08x %08x %08x %08x %08x %08x %08x %08x, mn %02x\n',
+         b'tb321fu touch: dfs khz %u %u %u %u %u %u %u %u, table %u\n',
+         b'tb321fu touch: pins, 48 %08x 49 %08x 50 %08x 51 %08x, 161 %08x %08x, 162 %08x %08x %08x '
+         b'%08x\n',
+         b'tb321fu touch: irqs, se4 %u gpi %u pdc %u\n',
+         b'tb321fu touch: qup1 vote, bcm %05x unit %u, word %08x, status %08x, %.32s\n',
+         b'tb321fu touch: votes, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, %u us, %.32s\n',
+         b'tb321fu touch: pins set, 48 %08x 49 %08x 50 %08x 51 %08x, 162 %08x\n',
+         b'tb321fu touch: se4, fw %08x if %08x param %08x, qup %08x, protocol %u mode %.8s gpii %u, depth %u '
+         b'width %u, oversampling %u\n',
+         b'tb321fu touch: gpi, before %u %u %u type %08x src %08x %08x, allocated %u %u %u, readback %u, started %u '
+         b'%u, %u us, %.32s\n',
+         b'tb321fu touch: gpi mode, dma %08x events %08x irq %08x trans %08x, %.32s\n',
+         b'tb321fu touch: spi, level %u at %u khz, divider %u, %u hz\n',
+         b'tb321fu touch: identify %02x %02x %02x %02x %02x %02x, state %02x, version %02x %02x pid %04x, rc %d %d '
+         b'%d\n',
+         b'tb321fu touch: branch %.16s, %.32s\n',
+         b'tb321fu touch: firmware %.32s, %u bytes mode %o, sha256 %.16s, %.32s\n',
+         b'tb321fu touch: upload, halt %d, detect try %u id %02x %02x %02x %02x, segments %u dual %u dma %u, step %u '
+         b'rc %d, segment %u, mirror %02x after %u, state %02x after %u, %u ms\n',
+         b'tb321fu touch: running, version %02x %02x pid %04x, try %u, rc %d\n',
+         b'tb321fu touch: armed, irq cfg %08x status %08x, poll %u ms\n',
+         b'tb321fu touch: hid %.32s, uuid %.8s length %u, resource %u attach %u start %u registered %u\n',
+         b'tb321fu touch: published %u at %u ms on %.32s\n',
+         b'tb321fu touch: below the device, %.32s %.32s %.32s %.32s\n',
+         b'tb321fu touch: gpi fault at %.16s, gfsr %08x fsr %08x far %016llx fsynr0 %08x, glob %08x gpii %08x error '
+         b'%08x\n',
+         b'tb321fu touch: frames %u latches %u rises %u unlatched %u good %u fresh %u, gap %u ms, last %u '
+         b'ms\n',
+         b'tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors %u\n',
+         b'tb321fu touch: contact %u %.4s at %u %u, frame %u, %u ms\n',
+         *(b'\0' + step.encode() + b'\0' for step in TOUCH_STEPS),
+         *(text.encode() + b'\0' for pin, _ in TOUCH_PIN for text in (pin[0], pin[3])))
 LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
-           'com.apple.iokit.IOTimeSyncFamily')
+           'com.apple.iokit.IOTimeSyncFamily', 'com.apple.iokit.IOHIDFamily', 'com.apple.driver.AppleMultitouchDriver')
+CLASSES = ('IOHIDDevice', 'IOHIDEventService', 'IOHIDEventDriver', 'AppleMultitouchDevice')
 FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
@@ -122,12 +174,20 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_NativeGOPPresenter.cpp'),
          ('_native_legacy_display_late_probe', '_native_software_aes_start'),
          ('_native_legacy_display_late_probe', '_native_ethernet_start'),
-         ('_native_legacy_display_late_probe', '_native_tb321fu_gpu_start'))
+         ('_native_legacy_display_late_probe', '_native_tb321fu_gpu_start'),
+         ('_native_legacy_display_probe', '_native_touch_load'),
+         ('_native_legacy_display_probe', '__GLOBAL__sub_I_Touch.cpp'),
+         ('_native_legacy_display_late_probe', '_native_touch_start'))
 WINDOW = ('_native_legacy_display_probe', '__ZN11OSMetaClass10preModLoadEPKc', '__ZN11OSMetaClass11postModLoadEPv',
-          ('_native_software_aes_load', '_native_ethernet_load'),
+          ('_native_software_aes_load', '_native_ethernet_load', '_native_touch_load'),
           ('__GLOBAL__sub_I_NativeAES.cpp', '__GLOBAL__sub_I_Ethernet.cpp',
-           '__GLOBAL__sub_I_NativeGOPPresenter.cpp'))
+           '__GLOBAL__sub_I_NativeGOPPresenter.cpp', '__GLOBAL__sub_I_Touch.cpp'))
 BL, BL_MASK = 0x94000000, 0x3ffffff
+BRANCH, BRANCH_MASK, NOP = 0x14000000, 0x7c000000, 0xd503201f
+COND, COND_MASK, COMPARE, TEST, TEST_MASK = 0x54000000, 0xff000010, 0x34000000, 0x36000000, 0x7e000000
+DC_MASK, DC = 0xffffffe0, {0xd50b7e20: 'civac', 0xd50b7a20: 'cvac', 0xd5087620: 'ivac', 0xd50b7b20: 'cvau',
+                           0xd50b7c20: 'cvap'}
+FLUSH, FLUSH_DEPTH, FLUSH_WORDS = '_flush_dcache64', 3, 256
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
@@ -185,7 +245,8 @@ def fileset_entries(data):
         command, size = struct.unpack_from('<II', data, at)
         if command == 0x80000035:
             start = at + struct.unpack_from('<I', data, at + 24)[0]
-            found[bytes(data[start:data.index(b'\0', start)]).decode(errors='replace')] = start
+            name = bytes(data[start:data.index(b'\0', start)]).decode(errors='replace')
+            found[name] = (start, struct.unpack_from('<Q', data, at + 16)[0])
         at += size
     return found
 
@@ -264,10 +325,129 @@ def window_failures(data, table):
     return found
 
 
-def pin_failures(source):
-    return [f'{GPU_SOURCE.name} does not pin {pin[0]} at mode 0{pin[1]:o} and {pin[2]} bytes, the pin of '
-            'check-tb321fu-payload.py' for pin, prefix in PINS
+def pin_failures(source, pins=PINS, name=GPU_SOURCE.name):
+    return [f'{name} does not pin {pin[0]} at mode 0{pin[1]:o} and {pin[2]} bytes, the pin of '
+            'check-tb321fu-payload.py' for pin, prefix in pins
             if f'{prefix}Mode = 0{pin[1]:o}, {prefix}Bytes = {pin[2]};' not in source]
+
+
+def branch_target(pc, word):
+    if word & BRANCH_MASK == BRANCH:
+        imm = word & BL_MASK
+        return pc + (imm - (imm & 0x2000000) * 2) * 4
+    if word & COND_MASK == COND or word & TEST_MASK == COMPARE:
+        imm = (word >> 5) & 0x7ffff
+        return pc + (imm - (imm & 0x40000) * 2) * 4
+    if word & TEST_MASK == TEST:
+        imm = (word >> 5) & 0x3fff
+        return pc + (imm - (imm & 0x2000) * 2) * 4
+    return None
+
+
+def dc_loop(read, start, end):
+    seen, pending = set(), [(start, FLUSH_DEPTH)]
+    while pending:
+        at, left = pending.pop(0)
+        if at in seen:
+            continue
+        seen.add(at)
+        stop, calls, dcs, backs = end(at), [], [], []
+        for pc in range(at, stop, 4):
+            word = read(pc)
+            if word is None:
+                break
+            if word & DC_MASK in DC:
+                dcs.append((pc, DC[word & DC_MASK]))
+            target = branch_target(pc, word)
+            if target is None:
+                continue
+            call = word & BRANCH_MASK == BRANCH and word >> 31
+            if at <= target <= pc and not call:
+                backs.append((target, pc))
+            if word & BRANCH_MASK == BRANCH and (call or not at <= target < stop):
+                calls.append(target)
+        for pc, operation in dcs:
+            if any(target <= pc < back for target, back in backs):
+                return operation, pc
+        if left:
+            pending += [(target, left - 1) for target in calls]
+    return 'none', None
+
+
+def flush_operation(data, table):
+    rows = table.get(FLUSH, [])
+    if len(rows) != 1:
+        return 'none', None
+    starts = sorted(address for entries in table.values() for address, _ in entries)
+
+    def read(address):
+        try:
+            return struct.unpack_from('<I', data, offset(data, address, 4))[0]
+        except SystemExit:
+            return None
+
+    def end(address):
+        later = next((start for start in starts if start > address), address + 4 * FLUSH_WORDS)
+        return min(later, address + 4 * FLUSH_WORDS)
+
+    return dc_loop(read, rows[0][0], end)
+
+
+def fixture_operation(words, starts):
+    last = max(words) + 4
+    return dc_loop(lambda address: words.get(address), starts[0],
+                   lambda address: next((start for start in starts if start > address), last))[0]
+
+
+def symbol_table(data, base):
+    if base + 32 > len(data) or struct.unpack_from('<I', data, base)[0] != 0xfeedfacf:
+        return None
+    at = base + 32
+    for _ in range(struct.unpack_from('<I', data, base + 16)[0]):
+        command, size = struct.unpack_from('<II', data, at)
+        if command == 2:
+            symoff, count, stroff, strsize = struct.unpack_from('<4I', data, at + 8)
+            good = count and symoff + 16 * count <= len(data) and stroff + strsize <= len(data)
+            return (symoff, count, stroff, strsize) if good else None
+        at += size
+    return None
+
+
+def class_entries(data):
+    wanted = {f'__ZN{len(name)}{name}10gMetaClassE'.encode(): name for name in CLASSES}
+    longest = max(len(name) for name in wanted) + 1
+    found, bare = dict.fromkeys(CLASSES), []
+    for entry, (_, base) in fileset_entries(data).items():
+        symtab = symbol_table(data, base)
+        if not symtab:
+            bare.append(entry)
+            continue
+        symoff, count, stroff, strsize = symtab
+        for index in range(count):
+            strx, kind = struct.unpack_from('<IB', data, symoff + 16 * index)
+            if strx >= strsize or (kind & 0x0e) != 0x0e:
+                continue
+            name = bytes(data[stroff + strx:stroff + strx + longest]).split(b'\0', 1)[0]
+            if name in wanted and not found[wanted[name]]:
+                found[wanted[name]] = (entry, stroff + strx)
+    return found, bare
+
+
+def class_fixture(kind):
+    name, symbol = b'com.apple.iokit.IOHIDFamily\0', b'\0__ZN11IOHIDDevice10gMetaClassE\0'
+    command = struct.pack('<IIQQII', 0x80000035, 64, 0, 0x100, 32, 0) + name.ljust(32, b'\0')
+    head = struct.pack('<IiiIIIII', 0xfeedfacf, 0x0100000c, 0, 12, 1, len(command), 0, 0) + command
+    entry = (struct.pack('<IiiIIIII', 0xfeedfacf, 0x0100000c, 0, 11, 1, 24, 0, 0) +
+             struct.pack('<6I', 2, 24, 0x200, 1, 0x210, len(symbol)))
+    table = struct.pack('<IBBHQ', 1, kind, 1 if (kind & 0x0e) == 0x0e else 0, 0, 0)
+    return bytearray(head.ljust(0x100, b'\0') + entry.ljust(0x100, b'\0') + table + symbol)
+
+
+def class_failures(data, classes):
+    name, hit = b'__ZN11IOHIDDevice10gMetaClassE', classes.get('IOHIDDevice')
+    if not hit or bytes(data[hit[1]:hit[1] + len(name) + 1]) != name + b'\0':
+        return ['the kernel collection holds no IOHIDDevice class']
+    return []
 
 
 def level_words(source):
@@ -296,7 +476,7 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU if text not in data]
+              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU + TOUCH if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
@@ -352,14 +532,42 @@ def main():
     data = bytearray(args.kernel.read_bytes())
     table = symbols(args.kernel)
     key, headers = policies(args.policies)
-    source = GPU_SOURCE.read_text()
+    source, touch = GPU_SOURCE.read_text(), TOUCH_SOURCE.read_text()
     levels, rows, bandwidth_words = level_words(source)
-    found = failures(data, table, key, headers) + pin_failures(source) + levels
+    classes, bare = class_entries(data)
+    found = (failures(data, table, key, headers) + pin_failures(source) + levels +
+             pin_failures(touch, TOUCH_PIN, TOUCH_SOURCE.name) + class_failures(data, classes))
     if found:
         raise SystemExit(f'{args.kernel}:\n' + '\n'.join(found))
     for pin, prefix in PINS:
         if not pin_failures(source.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')):
             raise SystemExit(f'the check takes a {GPU_SOURCE.name} with another size of {pin[0]} than the pin')
+    for pin, prefix in TOUCH_PIN:
+        changed = touch.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')
+        if not pin_failures(changed, TOUCH_PIN, TOUCH_SOURCE.name):
+            raise SystemExit(f'the check takes a {TOUCH_SOURCE.name} with another size of {pin[0]} than the pin')
+    at = classes['IOHIDDevice'][1]
+    data[at] ^= 0x20
+    red = class_failures(data, classes)
+    data[at] ^= 0x20
+    if not red:
+        raise SystemExit('the check takes a kernel collection whose IOHIDDevice metaclass symbol has a changed byte')
+    defined, undefined = class_fixture(0x0f), class_fixture(0x01)
+    if (class_failures(defined, class_entries(defined)[0]) or
+            not class_failures(undefined, class_entries(undefined)[0])):
+        raise SystemExit('the class read misses a defined IOHIDDevice metaclass or takes an undefined import of it')
+    behind = {0x1000: BL | 4, 0x1004: RETURNS[0], 0x1010: 0xd50b7e20, 0x1014: 0x91010000, 0x1018: 0xf1000421,
+              0x101c: 0x54ffffa5, 0x1020: RETURNS[0]}
+    lone = {0x1000: 0xd50b7a20, 0x1004: 0xd50b7e20, 0x1008: 0x91010000, 0x100c: 0xf1000421, 0x1010: 0x54ffffa1,
+            0x1014: RETURNS[0]}
+    if (fixture_operation(behind, (0x1000, 0x1010)) != 'civac' or
+            fixture_operation({**behind, 0x1000: BRANCH | 4}, (0x1000, 0x1010)) != 'civac' or
+            fixture_operation(lone, (0x1000,)) != 'civac' or
+            fixture_operation({0x1000: 0xd50b7a20, 0x1004: RETURNS[0]}, (0x1000,)) != 'none' or
+            fixture_operation({0x1000: NOP, 0x1004: RETURNS[0]}, (0x1000,)) != 'none'):
+        raise SystemExit('the flush_dcache64 read misses a dc civac loop a call or a tail branch down, takes a dc '
+                         'outside a loop, or names one where none is')
+    flush, flush_at = flush_operation(data, table)
     for row, (frequency, level, peak) in enumerate(rows[1:], 1):
         changed = source.replace(f'{{{frequency}, {level}, {peak}}}', f'{{{frequency}, {level}, {peak + 1}}}')
         if changed == source or not level_words(changed)[0]:
@@ -394,13 +602,13 @@ def main():
         if not any(line.startswith(prefix) for line in red):
             raise SystemExit(f'the check takes a kernel whose {LOCKDOWN} {what}')
     for name in FILESET:
-        at = fileset_entries(data)[name]
+        at = fileset_entries(data)[name][0]
         data[at] ^= 0x20
         red = failures(data, table, key, headers)
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU:
+    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU + TOUCH:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -461,15 +669,27 @@ def main():
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')
     print('en0: ' + ', '.join(repr(text) for text in NET) + ' in the kernel; each with a changed byte refused')
     print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')
+    print('touch: ' + ', '.join(repr(text) for text in TOUCH) + ' in the kernel; each with a changed byte refused')
     for pin, _ in PINS:
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')
+    for pin, _ in TOUCH_PIN:
+        print(f'touch pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in '
+              f'check-tb321fu-payload.py, {TOUCH_SOURCE.name} and the kernel; another size in {TOUCH_SOURCE.name} '
+              'refused')
     print(f'gpu levels: {GPU_SOURCE.name} rows 1 to {GPU_ROWS} give the bandwidth words ' +
           ' '.join(f'{bandwidth_words[row]:08x}' for row in sorted(bandwidth_words)) + '; rows ' +
           ', '.join(str(row) for row in LEVEL_WORDS) + ' as pinned; each row with another peak refused')
     entries = fileset_entries(data)
     print(f'kernel collection: {len(entries)} fileset entries, ' + ', '.join(FILESET) + ' among them, each with a '
           f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')
+    print('kernel collection classes: ' + ', '.join(f'{name} {classes[name][0] if classes[name] else "absent"}'
+                                                     for name in CLASSES) +
+          f'; no symbols {", ".join(bare) if bare else "none"}; a collection without IOHIDDevice and one with only '
+          'an undefined import of it refused')
+    print(f'flush_dcache64: {flush}' + (f' at {flush_at:#x}' if flush_at is not None else '') +
+          ', the first dc under a backward branch through its calls and tail branches; fixtures: a civac loop a call '
+          'or a tail branch down civac, a lone cvac before a civac loop civac, a dc in no loop none, no dc none')
     print('PASS')
 
 
