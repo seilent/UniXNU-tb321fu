@@ -19,10 +19,10 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
-                   '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o')
+                   '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
-          '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', 'routine')
+          '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -35,9 +35,10 @@ ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
-                '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o')
+                '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p')
 HELD_STAGES = ('7n-first', '7n')
-SMP_STAGES = ('7o-first', '7o')
+SMP_STAGES = ('7o-first', '7o', '7p-first', '7p')
+LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p')
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
@@ -50,7 +51,8 @@ METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
                            (('9',), ('7k-first', '7k')), (('10',), METAL_STAGES)),
             'gpu-addon': ((('1',), METAL_STAGES),),
-            'fb-half-rate': ((('10',), SMP_STAGES),)}
+            'fb-half-rate': ((('10',), ('7o-first', '7o')), (('20',), LEVEL_STAGES)),
+            'tb321fu-gpu-level': ((('8',), LEVEL_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
                   '7l', *ROW_STAGES)
 DISPLAY_AUTORESET, ROW_AUTORESET = '480', '900'
@@ -71,7 +73,9 @@ FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first
                    '7n-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7n': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7o-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
-                   '7o': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
+                   '7o': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7p-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7p': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
               for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -88,6 +92,7 @@ BUNDLE_CLASS, MARKER, MARKER_MODE = 'NativeAdrenoMetalDevice', 'GPUBundles/Nativ
 LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist',
                    'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
+AWAKE = {'Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.awake.plist'}
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
 
@@ -111,7 +116,7 @@ def expected(stage):
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
     if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first',
-                 '7m-first', '7n-first', '7o-first'):
+                 '7m-first', '7n-first', '7o-first', '7p-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
@@ -326,7 +331,7 @@ def bundle_failures(files, entries):
     return failures
 
 
-def shim_failures(addon, trust, logs=False, firmware=(), metal=False):
+def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
@@ -342,10 +347,12 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False):
     entries = trust_entries(trust)
     failures = bundle_failures(files, entries) if metal else []
     others = sorted(name for name in files if not name.startswith(BUNDLES))
-    with_logs = sorted([SHIM, *LOGS, *pinned])
-    if others != with_logs and (logs or others != sorted([SHIM, *pinned])):
+    taken = [sorted([SHIM, *pinned, *held, *woken]) for held in ([*LOGS], *([] if logs else [[]]))
+             for woken in ([*AWAKE], *([] if awake else [[]]))]
+    if others not in taken:
         shim = ' and '.join([SHIM, *pinned])
         wanted = f'{shim} with the log stream job' if logs else f'{shim} alone or with the log stream job'
+        wanted += ' and the awake job' if awake else ', with or without the awake job'
         return failures + [f'the GPU addon holds {others}, not {wanted}'], None
     mode, body = files[SHIM]
     failures += [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
@@ -357,7 +364,7 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False):
             failures.append(f'{name} holds {len(blob)} bytes, not the pinned {size}')
         elif hashlib.sha256(blob).hexdigest() != digest:
             failures.append(f'{name} has another sha256 than the pin {digest[:16]}')
-    for name, path in LOGS.items():
+    for name, path in {**LOGS, **AWAKE}.items():
         if name in files:
             mode, carried = files[name]
             if mode != LOGS_MODE:
@@ -508,7 +515,7 @@ def main():
             else:
                 found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES,
                                             firmware=FIRMWARE_STAGES.get(args.stage, ()),
-                                            metal=args.stage in METAL_STAGES)
+                                            metal=args.stage in METAL_STAGES, awake=args.stage in AWAKE_STAGES)
                 policies += found
         inputs = {}
         for key, name in INPUTS.items():

@@ -354,7 +354,8 @@ jobs:
           if check.vnode_failures(defaults(check.MAXVNODES)) or not check.vnode_failures(defaults(check.CONFIG_VNODES)):
               raise SystemExit(f'the payload check takes /defaults kern.maxvnodes {check.CONFIG_VNODES} or refuses '
                                f'{check.MAXVNODES}')
-          for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1)):
+          for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1),
+                                        ('7p', check.CORES, 1)):
               if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
                   raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
           adt = module('adt', Path(sys.argv[2]).with_name('check-tb321fu-adt.py'))
@@ -396,21 +397,29 @@ jobs:
           runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash,
                          metal['cdhash'])
           trust = (out / 'trustcache.bin').read_bytes()
-          failures, found = check.shim_failures(addon.read_bytes(), trust, True)
+          failures, found = check.shim_failures(addon.read_bytes(), trust, True, awake=True)
           if failures or found != cdhash:
               raise SystemExit(f'the payload check refuses the shim: {failures}')
           if check.trust_entries(trust).get(bytes.fromhex(metal['cdhash'])) != check.SHA256:
               raise SystemExit(f'the trust cache holds no SHA-256 entry for the Metal bundle CDHash {metal["cdhash"]}')
-          daemons = work / 'daemons-755'
-          daemons.mkdir()
-          plist = daemons / 'org.unixnu.tb321fu.logstream.plist'
-          plist.write_bytes((device / 'package/LaunchDaemons' / plist.name).read_bytes())
-          plist.chmod(0o755)
+          stream, awake = 'org.unixnu.tb321fu.logstream.plist', 'org.unixnu.tb321fu.awake.plist'
+          def daemons(name, modes):
+              folder = work / name
+              folder.mkdir()
+              for plist, mode in modes.items():
+                  (folder / plist).write_bytes((device / 'package/LaunchDaemons' / plist).read_bytes())
+                  (folder / plist).chmod(mode)
+              return ('Library/LaunchDaemons', folder, *logs)
           for why, text, pairs in (('without the plist', 'with the log stream job', logs),
-                                   ('with the plist at mode 755', 'has mode 755', ('Library/LaunchDaemons', daemons,
-                                                                                    *logs))):
+                                   ('with the plist at mode 755', f'{stream} has mode 755',
+                                    daemons('daemons-755', {stream: 0o755, awake: 0o644})),
+                                   ('without the awake plist', 'and the awake job',
+                                    daemons('daemons-stream', {stream: 0o644})),
+                                   ('with the awake plist at mode 755', f'{awake} has mode 755',
+                                    daemons('daemons-awake-755', {stream: 0o644, awake: 0o755}))):
               runtime.script('addon-add-dir.py', shims, work / 'red.bin', *pairs)
-              if not any(text in line for line in check.shim_failures((work / 'red.bin').read_bytes(), trust, True)[0]):
+              red = check.shim_failures((work / 'red.bin').read_bytes(), trust, True, awake=True)[0]
+              if not any(text in line for line in red):
                   raise SystemExit(f'the payload check takes a GPU addon {why}')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
           report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'apfs_boot_util_sha256': digest(shim),
