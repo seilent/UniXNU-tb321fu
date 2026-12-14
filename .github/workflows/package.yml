@@ -544,6 +544,49 @@ jobs:
           image=$(python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from unixnu.ipsw import decrypt_aea; print(decrypt_aea(Path(sys.argv[1])))' "$member" | grep -v '^== ')
           rm -f "${member:?}"
           echo "OS_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: System tools
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          out=../out/data-seed
+          mkdir -p "$out"
+          python3 - "$OS_IMAGE" "$out" "$RUNNER_TEMP/system-tools" <<'PY'
+          import hashlib, importlib.util, json, shutil, stat, subprocess, sys
+          from pathlib import Path
+          image, out, work = Path(sys.argv[1]), Path(sys.argv[2]).resolve(), Path(sys.argv[3])
+          def module(name, path):
+              spec = importlib.util.spec_from_file_location(name, path)
+              loaded = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(loaded)
+              return loaded
+          runtime = module('boot_runtime', 'scripts/build-boot-runtime.py')
+          check = module('check', '../device/scripts/check-tb321fu-payload.py')
+          name, tool, thin = 'usr/bin/caffeinate', work / 'caffeinate', work / 'caffeinate-arm64e'
+          (work / 'mount').mkdir(parents=True)
+          with runtime.os_mount(image, work / 'mount') as root:
+              mode = (root / name).lstat().st_mode
+              if not stat.S_ISREG(mode) or not mode & 0o111:
+                  raise SystemExit(f'{name} is no regular file with execute bits in the OS image')
+              shutil.copyfile(root / name, tool)
+          whole = tool.read_bytes()
+          slices = subprocess.run(['lipo', '-archs', str(tool)], check=True, text=True,
+                                  stdout=subprocess.PIPE).stdout.split()
+          if 'arm64e' not in slices:
+              raise SystemExit(f'{name} holds the slices {slices}, no arm64e')
+          if whole[:4] in (b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf'):
+              subprocess.run(['lipo', '-thin', 'arm64e', str(tool), '-output', str(thin)], check=True)
+          else:
+              shutil.copyfile(tool, thin)
+          sliced = thin.read_bytes()
+          cdhash = check.cdhash(sliced)
+          if cdhash is None:
+              raise SystemExit(f'{name} has no one SHA-256 CodeDirectory in its arm64e slice')
+          record = {'path': '/' + name, 'mode': f'{stat.S_IMODE(mode):o}', 'bytes': len(whole),
+                    'sha256': hashlib.sha256(whole).hexdigest(), 'slices': slices, 'arm64e_bytes': len(sliced),
+                    'arm64e_sha256': hashlib.sha256(sliced).hexdigest(), 'arm64e_cdhash': cdhash.hex()}
+          (out / 'system-tools.json').write_text(json.dumps({'caffeinate': record}, indent=2) + '\n')
+          print(f'{name}: {len(whole)} bytes, slices {" ".join(slices)}, arm64e slice {len(sliced)} bytes')
+          PY
       - name: Data seed
         working-directory: UniXNU
         run: |
@@ -565,11 +608,11 @@ jobs:
               if size != gib * 1024**3:
                   raise SystemExit(f'{name}: {size} bytes, not {gib} GiB')
           PY
-          shasum -a 256 data.dbr data-ram.dbr seed-check.json seed-check-ram.json
-          for f in data.dbr data-ram.dbr seed-check.json seed-check-ram.json; do
+          shasum -a 256 data.dbr data-ram.dbr seed-check.json seed-check-ram.json system-tools.json
+          for f in data.dbr data-ram.dbr seed-check.json seed-check-ram.json system-tools.json; do
             age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
           done
-          shasum -a 256 data.dbr.age data-ram.dbr.age seed-check.json.age seed-check-ram.json.age > SHA256SUMS
+          shasum -a 256 data.dbr.age data-ram.dbr.age seed-check.json.age seed-check-ram.json.age system-tools.json.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -581,6 +624,7 @@ jobs:
             out/data-seed/data-ram.dbr.age
             out/data-seed/seed-check.json.age
             out/data-seed/seed-check-ram.json.age
+            out/data-seed/system-tools.json.age
             out/data-seed/SHA256SUMS
       - name: launchd
         working-directory: UniXNU

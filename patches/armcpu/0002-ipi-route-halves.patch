@@ -1,0 +1,24 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/ArmCpu.cpp b/ArmCpu.cpp
+index cdb2534..2ff9607 100644
+--- a/ArmCpu.cpp
++++ b/ArmCpu.cpp
+@@ -1100,6 +1100,17 @@ extern "C" bool armcpu_ipi_spi_read (uint32_t core, uint32_t *state, uint64_t *r
+   return true;
+ }
+ 
++extern "C" bool armcpu_ipi_route_halves (uint32_t core, uint32_t words[2])
++{
++  if (gDist == 0 || core >= 8 || words == nullptr) { return false; }
++  const uint32_t id = kIpiSpiBase + core;
++  const uint64_t daif = distTake ();
++  words[0] = read32 (gDist, 0x6000 + 8 * id);
++  words[1] = read32 (gDist, 0x6000 + 8 * id + 4);
++  distGive (daif);
++  return true;
++}
++
+ extern "C" IOReturn armcpu_spi_attach (uint32_t intid, bool edge, void (*handler) (void *), void *context,
+                                        uint32_t *readback, uint64_t *router)
+ {

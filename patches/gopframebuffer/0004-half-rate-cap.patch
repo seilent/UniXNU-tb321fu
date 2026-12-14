@@ -1,0 +1,15 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index f951e0e..5301f0e 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -690,7 +690,7 @@ public:
+     }
+     bool startHeld() {
+         unsigned rate=4;PE_parse_boot_argn("fb-half-rate",&rate,sizeof(rate));
+-        if(rate>10)rate=10;
++        if(rate>20)rate=20;
+         native_legacy_half_rate=rate;
+         if(!rate)return true;
+         nanoseconds_to_absolutetime(1000000000ull/rate,&heldInterval);
