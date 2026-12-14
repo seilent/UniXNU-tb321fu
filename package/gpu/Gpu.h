@@ -12,6 +12,7 @@
 struct Ladder;
 
 extern "C" volatile uint32_t native_gpu_dcvs[15];
+extern "C" volatile uint32_t native_gpu_ladder[2];
 
 namespace tb321fu {
 
@@ -38,6 +39,20 @@ struct Buffer {
 enum { kIcache, kDummy, kLog, kHfi, kDebug, kBuffers };
 
 enum { kSqe, kRing, kShadow, kPwrup, kScratch, kCpBuffers };
+
+enum Halt { kHaltDelay, kHaltVoted, kHaltVotedHwcg };
+
+struct Pin {
+    const char *name;
+    size_t nameBytes;
+    uint32_t mode, bytes;
+    const char *sha256, *absent, *notPinned;
+};
+
+struct Floor {
+    uint32_t address, unit, word, status;
+    bool found;
+};
 
 struct Gmu {
     Window core, rscc, misc, smmu, pdc, gbif, gpu;
@@ -117,5 +132,13 @@ inline void faultReads(uint32_t *set)
 }
 
 const char *levelTen(::Ladder &state, char *fields, size_t size);
+bool mapWindow(Window &window, uint64_t physical, uint64_t bytes, bool writable);
+void unmapWindow(Window &window);
+bool clockReady(uint32_t value, Halt halt);
+bool branchWait(const Window &window, uint32_t offset, Halt halt, uint32_t &value);
+uint32_t gicEnabled(uint32_t offset, uint32_t bits);
+bool addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries);
+const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin, uint8_t *&out);
+const char *bcmFloor(const char *name, Floor &floor);
 
 }

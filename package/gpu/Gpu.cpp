@@ -197,13 +197,6 @@ struct KitWords {
     const char *busy, *overlap, *mismatch, *fault;
 };
 
-struct Pin {
-    const char *name;
-    size_t nameBytes;
-    uint32_t mode, bytes;
-    const char *sha256, *absent, *notPinned;
-};
-
 struct Entry {
     uint32_t address;
     size_t length, aux;
@@ -257,6 +250,10 @@ Gmu gmu;
 NativeAdrenoRing cpRing;
 }
 
+extern "C" {
+volatile uint32_t native_gpu_ladder[2];
+}
+
 extern "C" int native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes);
 extern "C" void flush_dcache64(addr64_t addr, unsigned count, int phys);
 
@@ -272,14 +269,14 @@ static bool mmioWriteSync(const Window &window, uint32_t offset, uint32_t value)
     return false;
 }
 
-static void unmapWindow(Window &window)
+void tb321fu::unmapWindow(Window &window)
 {
     OSSafeReleaseNULL(window.map);
     OSSafeReleaseNULL(window.descriptor);
     window.base = nullptr;
 }
 
-static bool mapWindow(Window &window, uint64_t physical, uint64_t bytes, bool writable)
+bool tb321fu::mapWindow(Window &window, uint64_t physical, uint64_t bytes, bool writable)
 {
     window.descriptor = IOMemoryDescriptor::withPhysicalAddress(physical, bytes,
                                                                 writable ? kIODirectionInOut : kIODirectionIn);
@@ -395,7 +392,7 @@ static void ccText(const Ladder &state, char *text, size_t size)
              state.smmuVote, state.hubCmd, state.hubCfg);
 }
 
-static uint32_t gicEnabled(uint32_t offset, uint32_t bits)
+uint32_t tb321fu::gicEnabled(uint32_t offset, uint32_t bits)
 {
     Window gic = {};
     const uint32_t enabled = mapWindow(gic, kGicd, kPage, false) ? mmioRead(gic, offset) & bits : UINT32_MAX;
@@ -492,16 +489,20 @@ static const char *levelTwo(Ladder &state, char *fields, size_t size)
     return verdict ? verdict : "ok";
 }
 
-enum Halt { kHaltDelay, kHaltVoted, kHaltVotedHwcg };
+bool tb321fu::clockReady(uint32_t value, Halt halt)
+{
+    return value != UINT32_MAX &&
+           ((halt == kHaltVotedHwcg && (value & kHwcg)) || !(value & kClockOff) || (value & kNocFsm) == kNocOn);
+}
 
-static bool branchWait(const Window &window, uint32_t offset, Halt halt, uint32_t &value)
+bool tb321fu::branchWait(const Window &window, uint32_t offset, Halt halt, uint32_t &value)
 {
     for (unsigned polls = 0; polls < 200; polls++) {
         value = mmioRead(window, offset);
         if (value == UINT32_MAX) {
             return false;
         }
-        if ((halt == kHaltVotedHwcg && (value & kHwcg)) || !(value & kClockOff) || (value & kNocFsm) == kNocOn) {
+        if (clockReady(value, halt)) {
             return true;
         }
         IODelay(1);
@@ -1208,8 +1209,8 @@ static bool inflateEntry(const uint8_t *packed, uint64_t packedBytes, uint8_t *d
     return result == Z_STREAM_END && stream.total_out == bytes && !stream.avail_in;
 }
 
-static const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin,
-                                uint8_t *&out)
+const char *tb321fu::firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin,
+                                  uint8_t *&out)
 {
     uint64_t at = 24;
     for (uint32_t index = 0; index < entries; index++) {
@@ -1254,7 +1255,7 @@ static const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t e
     return pin.absent;
 }
 
-static bool addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries)
+bool tb321fu::addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries)
 {
     const bool found = native_ram_block_gpu_addon(&addon, &bytes) && addon && bytes >= 24 &&
                        memcmp(addon, "NGPUADD2", 8) == 0 && le64(addon + 16) == bytes;
@@ -2563,6 +2564,47 @@ static const char *cryptoVote(Ladder &state, Vote &vote)
     return verdict;
 }
 
+const char *tb321fu::bcmFloor(const char *name, Floor &floor)
+{
+    floor = {};
+    if (!native_gpu_ladder[1]) {
+        return "refused (ladder not ended)";
+    }
+    Window db = {};
+    uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
+                                                              : nullptr;
+    if (!copy) {
+        unmapWindow(db);
+        return "refused (cmd-db unmapped)";
+    }
+    for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
+        const uint32_t word = mmioRead(db, offset);
+        memcpy(copy + offset, &word, sizeof(word));
+    }
+    unmapWindow(db);
+    Entry entry = {};
+    floor.found = !findEntry(copy, kCmdDbBytes, name, kBcmSlave, entry) && entry.length >= 8;
+    floor.address = entry.address;
+    floor.unit = floor.found ? le32(copy + entry.aux) : 0;
+    IOFreeData(copy, kCmdDbBytes);
+    if (!floor.found) {
+        return "refused (bcm absent)";
+    }
+    if (!rscLayout(ladder, 1)) {
+        return "refused (rsc layout)";
+    }
+    Window rsc = {};
+    if (!mapWindow(rsc, kRscDrv2, kRscBytes, true)) {
+        return "refused (rsc unmapped)";
+    }
+    floor.word = bcmCommand(true, true, 1, 1);
+    const Command command = {kMsgWrite, floor.address, floor.word};
+    uint32_t irq = 0;
+    const char *verdict = tcsSend(ladder, rsc, &command, 1, irq, &floor.status);
+    unmapWindow(rsc);
+    return verdict;
+}
+
 static bool metaOn(const uint8_t *file, const Zap &zap)
 {
     if (!tablesOn(gmu.meta, kCpuPage, kOutputLimit)) {
@@ -2753,6 +2795,7 @@ static void runLadder(void *, wait_result_t)
     static const char *(*const levels[kMaxLevel])(Ladder &, char *, size_t) = {
         levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight, levelNine, levelTen};
     char fields[224];
+    unsigned passed = 0;
     IOSleep(10000);
     for (unsigned level = 1; level <= ladder.last; level++) {
         if (level != 3) {
@@ -2765,8 +2808,12 @@ static void runLadder(void *, wait_result_t)
         if (strncmp(verdict, "ok", 3) != 0) {
             break;
         }
+        passed = level;
     }
     oobClear();
+    native_gpu_ladder[0] = passed;
+    barrier();
+    native_gpu_ladder[1] = 1;
     thread_terminate(current_thread());
 }
 
