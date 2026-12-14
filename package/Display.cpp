@@ -25,21 +25,24 @@ extern "C" void native_legacy_display_static_init(void) __asm__("__GLOBAL__sub_I
 extern "C" void native_gop_presenter_static_init(void) __asm__("__GLOBAL__sub_I_NativeGOPPresenter.cpp");
 extern "C" void native_aes_static_init(void) __asm__("__GLOBAL__sub_I_NativeAES.cpp");
 extern "C" void native_ethernet_static_init(void) __asm__("__GLOBAL__sub_I_Ethernet.cpp");
+extern "C" void native_touch_static_init(void) __asm__("__GLOBAL__sub_I_Touch.cpp");
 extern "C" IOService *native_legacy_display_allocate(void);
 extern "C" bool native_software_aes_load(kern_return_t *result);
 extern "C" void native_software_aes_start(void);
 extern "C" bool native_ethernet_load(kern_return_t *result);
 extern "C" void native_ethernet_start(void);
+extern "C" bool native_touch_load(kern_return_t *result);
+extern "C" void native_touch_start(uint32_t widthMm, uint32_t heightMm);
 extern "C" void native_tb321fu_gpu_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" volatile uint64_t native_legacy_half_rows[9];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
+extern "C" volatile uint64_t native_legacy_half_checks[10];
+extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
-extern "C" volatile uint64_t native_legacy_half_checks[10];
-extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" int native_tb321fu_tasks_copy_thread(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system, int *cpu);
@@ -323,9 +326,6 @@ static void loadReport(void)
            "last %u to %u\n", (unsigned long long)half[0], (unsigned long long)half[1], (unsigned long long)half[4],
            (unsigned long long)half[2], milliseconds(half[3]), milliseconds(half[5]), (uint32_t)(half[6] >> 32),
            (uint32_t)half[6]);
-    uint64_t held[13];
-    for (unsigned i = 0; i < 13; i++) {
-        held[i] = native_legacy_half_copies[i];
     static bool firstShown;
     if (!firstShown && __atomic_load_n(&native_legacy_half_first[0], __ATOMIC_ACQUIRE)) {
         firstShown = true;
@@ -334,6 +334,9 @@ static void loadReport(void)
                (unsigned long long)native_legacy_half_first[2], (uint32_t)native_legacy_half_first[3],
                (uint32_t)native_legacy_half_first[4]);
     }
+    uint64_t held[13];
+    for (unsigned i = 0; i < 13; i++) {
+        held[i] = native_legacy_half_copies[i];
     }
     printf("tb321fu display: held copies %llu of %llu, failed %llu dropped %llu noloop %llu cancelled %llu "
            "timeouts %llu, rate %u\n", (unsigned long long)held[1], (unsigned long long)held[0],
@@ -349,9 +352,6 @@ static void loadReport(void)
            "running %u set %u port %u other %u, at hand overs %u\n", milliseconds(half[7]), milliseconds(half[8]),
            (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
            (uint32_t)held[11]);
-    native_tb321fu_tasks_report();
-}
-
     if (native_legacy_swap_accepted_count) {
         uint64_t checks[10];
         for (unsigned i = 0; i < 10; i++) {
@@ -364,6 +364,9 @@ static void loadReport(void)
                (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
                (unsigned long long)checks[8], (unsigned long long)checks[7]);
     }
+    native_tb321fu_tasks_report();
+}
+
 static void swapReport(void *, wait_result_t)
 {
     uint64_t busySet = 0;
@@ -676,9 +679,10 @@ void native_legacy_display_probe(void)
         return;
     }
     native_legacy_stage = 1;
-    kern_return_t crypto = KERN_SUCCESS, network = KERN_SUCCESS;
+    kern_return_t crypto = KERN_SUCCESS, network = KERN_SUCCESS, hid = KERN_SUCCESS;
     bool aes = native_software_aes_load(&crypto);
     bool net = native_ethernet_load(&network);
+    bool touch = native_touch_load(&hid);
     printf("tb321fu display: metaclass registration starts\n");
     void *handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if (!handle) {
@@ -693,6 +697,9 @@ void native_legacy_display_probe(void)
     }
     if (net) {
         native_ethernet_static_init();
+    }
+    if (touch) {
+        native_touch_static_init();
     }
     native_legacy_meta_status = OSMetaClass::postModLoad(handle);
     printf("tb321fu display: metaclass NativeLegacyDisplay, status %d, IOCryptoAcceleratorFamily load %#x, "
@@ -738,6 +745,7 @@ void native_legacy_display_probe(void)
 void native_legacy_display_late_probe(void)
 {
     native_tb321fu_gpu_start();
+    native_touch_start(kPanelWidthMm, kPanelHeightMm);
     if (!native_legacy_meta_status) {
         native_software_aes_start();
         native_ethernet_start();

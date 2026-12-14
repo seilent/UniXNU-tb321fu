@@ -29,6 +29,9 @@ NET_FAMILY = ('IONetworkController', 'IOEthernetController', 'IONetworkMedium', 
 NET_HEADERS = 'IONetworkingFamily-188'
 NET_HEADERS_COMMIT = 'bb910e2b458939f6b1f53c0fa6907f258b431ea4'
 NET_HEADERS_GIT = 'https://github.com/apple-oss-distributions/IONetworkingFamily.git'
+TOUCH_FIXTURE = f'hid-device-{BUILD}.json'
+TOUCH_INIT = '__GLOBAL__sub_I_Touch.cpp'
+TOUCH_FAMILY = ('IOHIDDevice',)
 KERNEL_TEXT = ('d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9',
                0xfffffe000ba90000, 0xfffffe000c4a0000)
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
@@ -39,8 +42,10 @@ GOP_INIT = '__GLOBAL__sub_I_NativeGOPPresenter.cpp'
 ACCELERATOR_INIT = '__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp'
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
            '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', '_native_legacy_half_rows',
-           '_native_legacy_half_copies', INIT, '_native_software_aes_load', '_native_software_aes_start', AES_INIT,
-           '_native_ethernet_load', '_native_ethernet_start', NET_INIT, GOP_INIT, ACCELERATOR_INIT)
+           '_native_legacy_half_copies', '_native_legacy_half_checks', '_native_legacy_half_first', INIT,
+           '_native_software_aes_load', '_native_software_aes_start', AES_INIT, '_native_ethernet_load',
+           '_native_ethernet_start', NET_INIT, '_native_touch_load', '_native_touch_start', TOUCH_INIT, GOP_INIT,
+           ACCELERATOR_INIT)
 ADRENO = ('NativeAdrenoGpuContext', 'NativeAdrenoSmmuContext', 'NativeAdrenoSmmuMemory', 'NativeAdrenoPool',
           'NativeAdrenoCpu', 'NativeAdrenoRing', 'NativeAdrenoCpInit', 'NativeAdrenoPreempt', 'NativeAdrenoPwrup',
           'NativeAdrenoSha256', 'NativeAdrenoTimer', 'NativeAdrenoVm', 'NativeAdrenoUserClient', 'NativeAdrenoMemory',
@@ -914,6 +919,30 @@ def main():
     gpu, metal = out / 'Gpu.o', out / 'Metal.o'
     compile_source(build, target, record, gpu_source, gpu, gpu_includes)
     compile_source(build, target, record, metal_source, metal, gpu_includes)
+    touch_fixture = device / 'scripts' / TOUCH_FIXTURE
+    touch_abi = json.loads(touch_fixture.read_text())
+    same_collection(abi, touch_abi, TOUCH_FIXTURE)
+    spi = catalog.resolve().parent / 'drivers/QcomGeniSpi'
+    require((spi / 'GeniSpi.h').is_file() and (spi / 'LICENSE').is_file(),
+            f'{spi} lacks GeniSpi.h or its LICENSE: Touch.cpp takes the register names of the UniXNU checkout\'s '
+            'drivers/QcomGeniSpi, found through the tree\'s components.toml link')
+    touch_out = out / 'touch'
+    touch_out.mkdir()
+    touch_source, touch_object = device / 'package/touch/Touch.cpp', touch_out / 'Touch.o'
+    compile_source(build, target, record, touch_source, touch_object, ['-I', str(spi), *gpu_includes],
+                   ['-idirafter', kernel_headers, f'-DTB321FU_HID_DEVICE_SIZE={touch_abi["instance_size"]}'])
+    touch_raw = touch_object.read_bytes()
+    touch_bindings, touch_slots, touch_reds = family_plan(touch_raw, 'Tb321fuTouch', 'IOHIDDevice', touch_abi, slide,
+                                                          TOUCH_FAMILY, kernel)
+    touch_late = touch_out / 'Touch.late.o'
+    run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={TOUCH_INIT}', touch_object,
+         touch_late])
+    touch_objects = [touch_late, *assemble(target, sdk, touch_out, 'hid', touch_bindings)]
+    passed(f'touch: Touch.cpp with the macOS SDK\'s Kernel.framework headers and GeniSpi.h of {spi} against '
+           f'{TOUCH_FIXTURE}, {touch_slots} IOHIDDevice entries signed with the original diversities and each '
+           f'IOService entry on kernel code, {len(touch_bindings)} original bindings, the IOHIDDevice of '
+           f'{touch_abi["instance_size"]} bytes; GeniSpi.c not compiled; fixtures with ' + ', '.join(touch_reds) +
+           ' refused')
     tasks_source, tasks = device / 'package/Tasks.c', out / 'Tasks.o'
     compile_source(build, target, c_record, tasks_source, tasks, [])
     passed(f'tasks: {tasks_source.name} with the kernel C recipe, for the cpu, swap thread, task, top and threads '
@@ -921,8 +950,8 @@ def main():
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
-    objects = [late, *originals, *aes_objects, *net_objects, *kit_objects, pm4_object, *adreno_objects,
-               *accelerator_objects, gop_late, gpu, metal, tasks, display]
+    objects = [late, *originals, *aes_objects, *net_objects, *touch_objects, *kit_objects, pm4_object,
+               *adreno_objects, *accelerator_objects, gop_late, gpu, metal, tasks, display]
     ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, tasks]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
@@ -953,6 +982,7 @@ def main():
                [source, aes_source, net_source, *kit_sources, pm4 / 'AdrenoPM4.c', *adreno_sources, *views,
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
                 gpu_source.with_name('Gpu.h'), metal_source, tasks_source, fixture, aes_fixture, net_fixture,
+                touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
                 *sorted(headers.glob('*.h')), Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),
@@ -960,6 +990,7 @@ def main():
                   archive_sha256=sha(archive), bindings={name: hex(address) for name, address in bindings.items()},
                   aes_bindings={name: hex(address) for name, address in aes_bindings.items()},
                   ethernet_bindings={name: hex(address) for name, address in net_bindings.items()},
+                  touch_bindings={name: hex(address) for name, address in touch_bindings.items()},
                   virtual_entries=len(slots), owned_entries=owned, inherited_native_entries=native,
                   target=target.TRIPLE, checks=checks)
     (out / 'build-report.json').write_text(json.dumps(report, indent=2) + '\n')
