@@ -692,13 +692,13 @@ void native_legacy_display_probe(void)
     }
     native_legacy_display_static_init();
     native_gop_presenter_static_init();
-    if (aes) {
+    if (__builtin_expect(aes, 1)) {
         native_aes_static_init();
     }
-    if (net) {
+    if (__builtin_expect(net, 1)) {
         native_ethernet_static_init();
     }
-    if (touch) {
+    if (__builtin_expect(touch, 1)) {
         native_touch_static_init();
     }
     native_legacy_meta_status = OSMetaClass::postModLoad(handle);
