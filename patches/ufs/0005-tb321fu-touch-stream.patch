@@ -1,0 +1,92 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index 22ee1bb..d5d1cc1 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -1013,6 +1013,30 @@ static void hostWrite (unsigned offset, uint32_t value)
+ #include "RootQueue.h"
+ 
+ #include "RootCommands.h"
++}
++
++extern "C" volatile uint32_t native_ufs_touch_stream;
++extern "C" uint8_t *native_ufs_touch_va;
++extern "C" volatile uint64_t native_ufs_touch_pa;
++extern "C" volatile uint32_t native_ufs_touch_bytes;
++extern "C" const char *native_ufs_touch_error;
++
++extern "C" IOReturn native_ufs_touch_faults (uint32_t words[5])
++{
++  if (!(native_ufs_touch_stream & 0x80000000U) || !gHost.smmu) return kIOReturnNotReady;
++  if (!hostLock ()) return kIOReturnBusy;
++  const uint32_t bank = (native_ufs_touch_stream >> 16) & 0x7fff;
++  const uintptr_t cb = gHost.smmu + ((1U << (((read32 (gHost.smmu, 0x24) >> 28) & 7) + 1)) + bank) * 4096;
++  words[0] = read32 (gHost.smmu, 0x48);
++  words[1] = read32 (cb, 0x58);
++  words[2] = read32 (cb, 0x60);
++  words[3] = read32 (cb, 0x64);
++  words[4] = read32 (cb, 0x68);
++  IOLockUnlock (gHost.lock);
++  return kIOReturnSuccess;
++}
++
++namespace {
+ 
+ // Bring the live controller up for reading: map, SMMU pass-through for the UFS stream, take over
+ // the request list, wake the device from UFS-PowerDown and wait for LUN 0 to be ready.
+@@ -1069,6 +1093,44 @@ static bool hostBringUp (const char **why)
+   if (!hostStopQueue (why)) return false;
+   smmuBypassStream (0x60, gHost.smmuMap, report, gHost.phys, kDmaBytes);
+   gHost.smmu = gHost.smmuMap->getVirtualAddress ();
++  uint32_t touch = 0;
++  if (PE_parse_boot_argn ("tb321fu-touch", &touch, sizeof (touch)) && touch == 1) {
++    constexpr uint32_t kTouchBytes = 128U << 10;
++    IOBufferMemoryDescriptor *touchBuffer = IOBufferMemoryDescriptor::inTaskWithOptions (
++      kernel_task, static_cast<IOOptionBits> (kIODirectionInOut) | static_cast<IOOptionBits> (kIOMemoryPhysicallyContiguous) |
++      static_cast<IOOptionBits> (kIOMemoryMapperNone),
++      kTouchBytes, 4096);
++    uint8_t *touchVa = touchBuffer ? static_cast<uint8_t *> (touchBuffer->getBytesNoCopy ()) : nullptr;
++    IOByteCount touchContiguous = 0;
++    const uint64_t touchPa = touchBuffer ? touchBuffer->getPhysicalSegment (0, &touchContiguous, kIOMemoryMapperNone) : 0;
++    if (!touchVa || !touchPa || (touchPa & 4095) || touchContiguous < kTouchBytes) {
++      OSSafeReleaseNULL (touchBuffer);
++      native_ufs_touch_error = "touch buffer";
++    } else {
++      bzero (touchVa, kTouchBytes);
++      cacheCivac (touchVa, kTouchBytes);
++      const uintptr_t smmu = gHost.smmu;
++      UfsSmmuPlan plan = planUfsSmmu (0xb6, touchPa, kTouchBytes, [smmu](unsigned offset) { return read32 (smmu, offset); });
++      IOLog ("NativeUfs: touch stream 0xb6 group %u bank %u, buffer %llx %u bytes, %.32s\n", plan.slot, plan.bank,
++             static_cast<unsigned long long> (touchPa), kTouchBytes, plan.error ? plan.error : "planned");
++      const char *failure = plan.error ? plan.error : configureUfsSmmu (plan, 0xb6,
++        [smmu](unsigned offset) { return read32 (smmu, offset); },
++        [smmu](unsigned offset, uint32_t value) {
++          write32 (smmu, offset, value);
++          __asm__ volatile ("dsb sy" ::: "memory");
++        });
++      if (!failure) {
++        const uint32_t touchReport = plan.slot | (plan.bank << 16);
++        native_ufs_touch_va = touchVa;
++        native_ufs_touch_pa = touchPa;
++        native_ufs_touch_bytes = kTouchBytes;
++        native_ufs_touch_stream = 0x80000000U | touchReport;
++      } else {
++        OSSafeReleaseNULL (touchBuffer);
++      }
++      native_ufs_touch_error = failure;
++    }
++  }
+   // The board's WiFi endpoint (sheng-wifi=2 or more) needs a pass-through stream of its own, set up here with the same code and at the same moment as the
+   // storage stream: the registers of the stream matching group are not safe to touch from another thread later (a read of the first one never returned).
+   uint32_t wifi = 0;
+@@ -1375,6 +1437,11 @@ extern "C" int native_ufs_store_sync (void)
+ // part of the boot image. Nothing here writes: only reads of 4096-byte blocks of the LUN the name was found on.
+ // The stream-match slot | context bank << 16 of the extra pass-through stream, bit 31 set once it exists (0: not requested).
+ extern "C" volatile uint32_t native_ufs_extra_stream = 0;
++extern "C" volatile uint32_t native_ufs_touch_stream = 0;
++extern "C" uint8_t *native_ufs_touch_va = nullptr;
++extern "C" volatile uint64_t native_ufs_touch_pa = 0;
++extern "C" volatile uint32_t native_ufs_touch_bytes = 0;
++extern "C" const char *native_ufs_touch_error = nullptr;
+ // The endpoint's DMA buffer: physically contiguous, seen by the endpoint at native_ufs_extra_iova (it only addresses 32 bits).
+ extern "C" uint8_t *native_ufs_extra_va = nullptr;
+ extern "C" volatile uint32_t native_ufs_extra_uncached = 0;

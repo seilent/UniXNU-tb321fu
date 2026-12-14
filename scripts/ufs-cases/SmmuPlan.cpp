@@ -55,9 +55,27 @@ static Readout readout (const char *path)
   return out;
 }
 
-static UfsSmmuPlan plan (const Readout &state)
+static UfsSmmuPlan plan (const Readout &state, uint16_t stream = 0x60, unsigned bytes = 0)
 {
-  return planUfsSmmu (0x60, state.dma, state.bytes, [&] (unsigned at) { return state.r.at (at / 4); });
+  return planUfsSmmu (stream, state.dma, bytes ? bytes : state.bytes,
+                      [&] (unsigned at) { return state.r.at (at / 4); });
+}
+
+static Readout withStorage (const Readout &state)
+{
+  Readout written = state;
+  const char *failure = configureUfsSmmu (plan (state), 0x60, [&] (unsigned at) { return written.r.at (at / 4); },
+                                          [&] (unsigned at, uint32_t value) { written.r.at (at / 4) = value; });
+  assert (!failure);
+  return written;
+}
+
+static Readout withGroup (const Readout &state, unsigned group, uint32_t smr, uint32_t s2cr)
+{
+  Readout changed = state;
+  changed.r[(0x800 + 4 * group) / 4] = smr;
+  changed.r[(0xc00 + 4 * group) / 4] = s2cr;
+  return changed;
 }
 
 static bool plansAsPrinted (const Readout &state)
@@ -84,6 +102,20 @@ int main (int argc, char **argv)
   translating.r[(state.pages + 69) * 4096 / 4] |= 1;
   moved = plan (translating);
   assert (!plansAsPrinted (translating) && !moved.error && moved.slot == 105 && moved.bank == 68);
+  const unsigned touchBytes = 128U << 10;
+  const Readout storage = withStorage (state);
+  assert (storage.r[(0x800 + 4 * 105) / 4] == 0x80000060 && storage.r[(0xc00 + 4 * 105) / 4] == 69);
+  UfsSmmuPlan touch = plan (storage, 0xb6, touchBytes);
+  assert (!touch.error && touch.slot == 104 && touch.bank == 68 && !touch.reuse);
+  touch = plan (state, 0xb6, touchBytes);
+  assert (!touch.error && touch.slot == 105 && touch.bank == 69);
+  const std::string conflict = "conflicting UFS stream mapping";
+  touch = plan (withGroup (storage, 20, 0x800000b6, 3), 0xb6, touchBytes);
+  assert (touch.error && conflict == touch.error && touch.slot == 20);
+  touch = plan (withGroup (storage, 20, 0x801f00a0, 3), 0xb6, touchBytes);
+  assert (touch.error && conflict == touch.error && touch.slot == 20);
   puts ("PASS: SMMU plan from the stage 5a-smmu readout: group 105 and bank 69 with no reuse, as printed; with bank 69 "
-        "held by another stream or translating the plan moves to bank 68");
+        "held by another stream or translating the plan moves to bank 68; with 0x60's group 105 and bank 69 written, "
+        "0xb6 plans group 104 and bank 68 with no reuse; the readout without them plans 0xb6 at 105 and 69, and a "
+        "firmware match of 0xb6 or a mask 0x1f match from 0xa0 is a conflicting UFS stream mapping");
 }

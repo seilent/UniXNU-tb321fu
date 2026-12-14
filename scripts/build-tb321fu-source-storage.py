@@ -22,6 +22,7 @@ ALLOWED = {
                                        'RootQueue.h': {'after': (2,)}},
     '0003-tb321fu-probe-readout.patch': {'NativeUfs.cpp': {'lines': ((824, 859), (2167, 2216))}},
     '0004-tb321fu-host-lock-busy.patch': {'RootCommands.h': {'lines': ((240, 257), (266, 274), (282, 341))}},
+    '0005-tb321fu-touch-stream.patch': {'NativeUfs.cpp': {'lines': ((988, 988), (1040, 1040), (1346, 1346))}},
 }
 LOCK = '0004-tb321fu-host-lock-busy.patch'
 FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.patch', 'RootQueue.h:18:'),
