@@ -1,7 +1,7 @@
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
-index 5301f0e..ea541fd 100644
+index 5301f0e..dca669b 100644
 --- a/NativeLegacyDisplay.cpp
 +++ b/NativeLegacyDisplay.cpp
 @@ -79,6 +79,7 @@ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t
@@ -113,15 +113,17 @@ index 5301f0e..ea541fd 100644
          frame.surface->retain();frame.memory->retain();
          heldRequest=frame.request;copyOwed=true;transferred=true;shadowValid=false;
          frame.handed=mach_absolute_time();frame.backed=heldBacking;
-@@ -928,6 +967,11 @@ public:
+@@ -928,7 +967,12 @@ public:
          if(half) {
              if(!native_legacy_prepare_scanout()) {halfValid=false;native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
              if(heldLock) {
+-                handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,width,height,false});
 +                if(!native_legacy_half_first[0]) {
 +                    native_legacy_half_first[1]=allocation;native_legacy_half_first[2]=memory->getLength();
 +                    native_legacy_half_first[3]=width;native_legacy_half_first[4]=height;
 +                    __atomic_store_n(&native_legacy_half_first[0],sourceStride,__ATOMIC_RELEASE);
 +                }
-                 handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,width,height,false});
++                handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,width,height,false,0,false});
                  return;
              }
+             const IOReturn result=copyHalf(memory,allocation,sourceStride,video.v_rowBytes,width,height,length);
