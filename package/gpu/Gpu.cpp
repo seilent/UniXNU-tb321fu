@@ -82,10 +82,19 @@ static const uint32_t kHfiQueueDwords = 1024, kHfiAckDwords = 19, kHfiErrorId = 
 static const uint32_t kHfiBwTable = 3, kHfiCoreFwStart = 14, kHfiStart = 10, kHfiPerfVote = 30;
 static const uint32_t kGpuLevels = 12, kGmuLevels = 3, kBwLevels = 7, kBcms = 4, kDdrBcms = 3, kAcv = 2, kBcmSlave = 5;
 static const uint32_t kPerfDwords = 59, kBwDwords = 160, kPerfmode = 1u << 2, kPerfmodeBw = 10687500;
-static const uint32_t kVoteLevel = 1, kVoteBw = 0x097f0101;
-static const uint32_t kGpuOpp[kGpuLevels][2] = {{0, 0},         {231000, 52},  {310000, 56},  {366000, 60},
-                                                {422000, 64},   {500000, 80},  {578000, 128}, {629000, 144},
-                                                {680000, 192},  {720000, 224}, {770000, 256}, {834000, 320}};
+static const uint32_t kAbShare = 25, kMaxAbVote = 0xfffe, kAbEnable = 1u << 8;
+static const uint32_t kGpuOpp[kGpuLevels][3] = {{0, 0, 0},
+                                                {231000, 52, 2136718},
+                                                {310000, 56, 2136718},
+                                                {366000, 60, 6074218},
+                                                {422000, 64, 8171875},
+                                                {500000, 80, 8171875},
+                                                {578000, 128, 8171875},
+                                                {629000, 144, 10687500},
+                                                {680000, 192, 12449218},
+                                                {720000, 224, 12449218},
+                                                {770000, 256, 12449218},
+                                                {834000, 320, 14398437}};
 static const uint32_t kGmuOpp[kGmuLevels][2] = {{0, 0}, {260000, 64}, {625000, 128}};
 static const uint32_t kBandwidths[kBwLevels] = {0, 2136718, 6074218, 8171875, 10687500, 12449218, 14398437};
 static const uint32_t kBusWidths[kDdrBcms] = {16, 4, 1};
@@ -94,7 +103,7 @@ static const uint32_t kRRbbmGbifHalt = 0x16, kRTsbCntl = 0xf803, kRTsbBase = 0xf
 static const uint32_t kRClockGlobal = 0xad, kRCgcLoad = 0x11e, kRCgcTrig = 0x11f, kRCgcStatus = 0x122, kRQos = 0x11;
 static const uint32_t kRUcheGbif = 0xe3a, kRBusyMasked = 0x50b, kRTrapBase = 0xe09, kRWriteThru = 0xe07;
 static const uint32_t kRGmemMin = 0xe0b, kRGmemMax = 0xe0d, kRCacheWays = 0xe17, kRCpAhb = 0x98d, kRPerfCntl = 0x500;
-static const uint32_t kRCpSel = 0x8d0, kRRbNc = 0x8e08, kRTpl1Nc = 0xb604, kRSpNc = 0xae02, kRAperture = 0xa00;
+static const uint32_t kRRbNc = 0x8e08, kRTpl1Nc = 0xb604, kRSpNc = 0xae02, kRAperture = 0xa00;
 static const uint32_t kRGrasNc = 0x8602, kRUcheMode = 0xe01, kRRbbmNc = 0x534, kRHangCntl = 0x1f, kRClientPf = 0xe19;
 static const uint32_t kRProtectCntl = 0x84f, kRProtect = 0x850, kRCmdqConfig = 0xe3c, kRApriv = 0x844;
 static const uint32_t kRBvApriv = 0xad0, kRLpacApriv = 0xb31, kRRbCmpEco = 0x8e28, kRTpl1Eco = 0xb602;
@@ -1631,6 +1640,21 @@ static bool arcVote(const Arc &primary, const Arc &secondary, uint32_t level, ui
     return true;
 }
 
+static bool bandwidthWord(uint32_t peak, uint32_t &word)
+{
+    unsigned index = 1;
+    while (index < kBwLevels && kBandwidths[index] != peak) {
+        index++;
+    }
+    if (index == kBwLevels) {
+        return false;
+    }
+    uint64_t ab = (uint64_t)peak * kAbShare / 100 * kMaxAbVote / kBandwidths[kBwLevels - 1];
+    ab = ab < 1 ? 1 : ab > kMaxAbVote ? kMaxAbVote : ab;
+    word = (uint32_t)ab << 16 | kAbEnable | index;
+    return true;
+}
+
 static uint32_t bcmCommand(bool commit, bool valid, uint32_t x, uint32_t y)
 {
     return (commit ? 1u << 30 : 0) | (valid ? 1u << 29 : 0) | (x & 0x3fff) << 14 | (y & 0x3fff);
@@ -1724,7 +1748,8 @@ static bool portFailure(const char *verdict)
                                            "refused (tcs0 readback)",      "refused (gpu vm)",
                                            "refused (ring rptr)",          "refused (ring attach)",
                                            "refused (cp init base)",       "refused (cp init)",
-                                           "refused (secure mode submit)"};
+                                           "refused (secure mode submit)", "refused (gpu level)",
+                                           "refused (gpu bandwidth)"};
     for (const char *failure : failures) {
         if (verdict && !strcmp(verdict, failure)) {
             return true;
@@ -1798,10 +1823,20 @@ static const char *levelSeven(Ladder &, char *fields, size_t size)
         }
     }
     if (!verdict) {
-        snprintf(text, sizeof(text), "level %u bw %08x", kVoteLevel, kVoteBw);
-        stepLine(7, 4, "perf vote", text);
-        uint32_t vote[4] = {0, 1, kVoteLevel, kVoteBw};
-        verdict = hfiSend(kHfiPerfVote, vote, 4, set);
+        unsigned row = 1;
+        PE_parse_boot_argn("tb321fu-gpu-level", &row, sizeof(row));
+        uint32_t word = 0;
+        if (!row || row >= kGpuLevels) {
+            verdict = "refused (gpu level)";
+        } else if (!bandwidthWord(kGpuOpp[row][2], word)) {
+            verdict = "refused (gpu bandwidth)";
+        } else {
+            snprintf(text, sizeof(text), "level %u bw %08x, vote %08x", row, word, votes.gx[row]);
+            stepLine(7, 4, "perf vote", text);
+            native_gpu_dcvs[1] = row;
+            uint32_t vote[4] = {0, 1, row, word};
+            verdict = hfiSend(kHfiPerfVote, vote, 4, set);
+        }
     }
     if (!verdict) {
         info = mmioRead(gmu.core, kHostInfo);

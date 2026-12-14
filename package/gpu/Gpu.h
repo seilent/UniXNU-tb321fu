@@ -11,12 +11,15 @@
 
 struct Ladder;
 
+extern "C" volatile uint32_t native_gpu_dcvs[15];
+
 namespace tb321fu {
 
 static const uint32_t kHostInfo = 0x14648, kAoStatus = 0x24c14, kHostSet = 0x14650, kSptprac = 0x14340, kGxOff = 3;
 static const uint32_t kOobAck = 1u << 31, kSgfsr = 0x48, kCbFsr = 0x58, kCbFar = 0x60, kFsrFault = 0xc00001fe;
 static const uint32_t kRIntMask = 0x38, kRIntStatus = 0x201, kRStatus = 0x210, kRRbRptr = 0x806, kRRbWptr = 0x807;
 static const uint32_t kRHwFault = 0x821, kRCpInterrupt = 0x823, kRProtectStatus = 0x824;
+static const uint32_t kRCpSel = 0x8d0;
 static const uint32_t kCpInputBits = 39, kCpOutputBits = 36;
 
 struct Window {

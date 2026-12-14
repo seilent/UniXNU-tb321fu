@@ -69,12 +69,19 @@ extern volatile uint64_t native_adreno_client_slots[8][4][2];
 extern char native_adreno_client_names[8][20];
 extern volatile uint64_t native_adreno_import_diag[10];
 extern volatile uint32_t native_adreno_import_memory[4], native_adreno_import_owners[24][4];
+extern volatile uint64_t native_adreno_hang_watch[4], native_adreno_hung_job[8];
+extern volatile uint32_t native_adreno_stall[2 + NativeAdrenoRingStallWords], native_adreno_stall_ring[10];
+extern volatile uint32_t native_adreno_stall_mem[4 + 3 * 17 + 4], native_adreno_stall_find[14];
+extern volatile uint32_t native_adreno_stall_br_ib2[17];
 volatile uint32_t native_gpu_dcvs[15];
 }
 
 static const uint32_t kGpuIntid = 332, kIntMask = 0x33d283c2, kFatal = 0x33c002c2, kRIntClear = 0x37, kStorm = 10000;
 static const uint32_t kMaskAllOnes = 2, kMaskStorm = 3, kAcceleratorBytes = 136, kCpChecks = 5;
 static const uint64_t kCoherenceIova = 0x18000000;
+static const uint32_t kRIb1Base = 0x928, kRIb1Rem = 0x92a, kRIb2Base = 0x92b, kRIb2Rem = 0x92d, kRBvRptr = 0xa66;
+static const uint32_t kRRoqIb1 = 0x93a, kRRoqIb2 = 0x93b, kRRoqAvail1 = 0x949, kRRoqAvail2 = 0x94a, kRPerfCp0 = 0x300;
+static const uint32_t kRAlwaysOn = 0x980, kPowerXoclk0 = 0x14110, kStallRptr = 10, kRingWords = GpuRingBytes / 4;
 
 static NativeAdrenoSubmit submitter;
 static NativeAdrenoTimer cpTimer;
@@ -143,11 +150,40 @@ static void gpuInterrupt(void *)
     native_adreno_gpu_interrupt(status);
 }
 
+static void wordLine(char *line, size_t size, int used, const volatile uint32_t *words, unsigned count)
+{
+    for (unsigned index = 0; index < count && used > 0 && static_cast<size_t>(used) < size; index++) {
+        used += snprintf(line + used, size - static_cast<size_t>(used), " %08x", words[index]);
+    }
+    printf("%s\n", line);
+}
+
+static void hungJobLine(void)
+{
+    const volatile uint64_t *job = native_adreno_hung_job;
+    const uint32_t pid = static_cast<uint32_t>(job[1]);
+    char name[sizeof(native_adreno_client_names[0])] = "none";
+    for (unsigned i = 0; job[7] && i < 8; i++) {
+        if (native_adreno_client_calls[i][0] == pid + 1) {
+            memcpy(name, native_adreno_client_names[i], sizeof(name));
+            name[sizeof(name) - 1] = '\0';
+            break;
+        }
+    }
+    printf("tb321fu gpu: metal hung job, fence %u, pid %d %.16s, age %llu ms run %llu ms, ib %u bytes, ibs %u, "
+           "context %u, replays %u\n", static_cast<uint32_t>(job[0]), static_cast<int>(pid), name,
+           static_cast<unsigned long long>(job[5] > job[2] ? (job[5] - job[2]) / 1000 : 0),
+           static_cast<unsigned long long>(job[5] > job[6] ? (job[5] - job[6]) / 1000 : 0),
+           static_cast<uint32_t>(job[3]), static_cast<uint32_t>(job[3] >> 32) / 4, static_cast<uint32_t>(job[4]),
+           static_cast<uint32_t>(job[4] >> 32));
+}
+
 static IOReturn restartHook(void *, NativeAdrenoRing *, uint32_t hung)
 {
-    char rptr[12] = "none", wptr[12] = "none";
+    char rptr[12] = "none", wptr[12] = "none", line[256];
     faultCalls = faultCalls + 1;
-    if (!(mmioRead(gmu.core, kSptprac) & kGxOff)) {
+    const bool gxOn = !(mmioRead(gmu.core, kSptprac) & kGxOff);
+    if (gxOn) {
         snprintf(rptr, sizeof(rptr), "%08x", gpuRead(kRRbRptr));
         snprintf(wptr, sizeof(wptr), "%08x", gpuRead(kRRbWptr));
     }
@@ -156,6 +192,37 @@ static IOReturn restartHook(void *, NativeAdrenoRing *, uint32_t hung)
            "hw %08x rbbm %08x, rptr %s wptr %s\n", hung, native_adreno_recovery_fault[1],
            native_adreno_recovery_fault[3], native_adreno_recovery_fault[2], native_adreno_recovery_fault[4], fatal,
            irqCp, irqProtect, irqHw, irqRbbm, rptr, wptr);
+    hungJobLine();
+    if (gxOn) {
+        printf("tb321fu gpu: metal live, rbbm %08x %08x %08x %08x, ib1 %08x%08x %08x, ib2 %08x%08x %08x, bv %08x, "
+               "roq %08x %08x, avail %08x %08x\n", gpuRead(kRStatus), gpuRead(kRStatus + 1), gpuRead(kRStatus + 2),
+               gpuRead(kRStatus + 3), gpuRead(kRIb1Base + 1), gpuRead(kRIb1Base), gpuRead(kRIb1Rem),
+               gpuRead(kRIb2Base + 1), gpuRead(kRIb2Base), gpuRead(kRIb2Rem), gpuRead(kRBvRptr), gpuRead(kRRoqIb1),
+               gpuRead(kRRoqIb2), gpuRead(kRRoqAvail1), gpuRead(kRRoqAvail2));
+    }
+    for (unsigned part = 0; part < 2; part++) {
+        wordLine(line, sizeof(line), snprintf(line, sizeof(line), "tb321fu gpu: metal stall %u,", part),
+                 &native_adreno_stall[12 * part], 12);
+    }
+    wordLine(line, sizeof(line), snprintf(line, sizeof(line), "tb321fu gpu: metal stall ring,"),
+             native_adreno_stall_ring, 10);
+    for (unsigned part = 0; part < 5; part++) {
+        wordLine(line, sizeof(line), snprintf(line, sizeof(line), "tb321fu gpu: metal stall mem %u,", part),
+                 &native_adreno_stall_mem[12 * part], part < 4 ? 12 : 11);
+    }
+    wordLine(line, sizeof(line), snprintf(line, sizeof(line), "tb321fu gpu: metal stall br ib2,"),
+             native_adreno_stall_br_ib2, 17);
+    wordLine(line, sizeof(line), snprintf(line, sizeof(line), "tb321fu gpu: metal stall find,"),
+             native_adreno_stall_find, 14);
+    const uint32_t at = native_adreno_stall[kStallRptr];
+    const volatile uint32_t *ring = reinterpret_cast<volatile uint32_t *>(gmu.cp[kRing]);
+    uint32_t around[16];
+    barrier();
+    for (unsigned index = 0; index < 16; index++) {
+        around[index] = ring[(at + kRingWords - 8 + index) & (kRingWords - 1)];
+    }
+    wordLine(line, sizeof(line), snprintf(line, sizeof(line), "tb321fu gpu: metal ring words at %08x,", at), around,
+             16);
     return kIOReturnUnsupported;
 }
 
@@ -460,6 +527,88 @@ static void clientReport(void)
            c_segment_pages_compressed);
 }
 
+static uint64_t gpuCounter(uint32_t reg)
+{
+    const uint32_t high = gpuRead(reg + 1);
+    uint32_t low = gpuRead(reg);
+    const uint32_t again = gpuRead(reg + 1);
+    if (again != high) {
+        low = gpuRead(reg);
+    }
+    return static_cast<uint64_t>(again) << 32 | low;
+}
+
+static uint64_t gmuCounter(uint32_t offset)
+{
+    const uint32_t high = mmioRead(gmu.core, offset + 4);
+    uint32_t low = mmioRead(gmu.core, offset);
+    const uint32_t again = mmioRead(gmu.core, offset + 4);
+    if (again != high) {
+        low = mmioRead(gmu.core, offset);
+    }
+    return static_cast<uint64_t>(again) << 32 | low;
+}
+
+static void ringReport(void)
+{
+    const volatile uint32_t *shadow = reinterpret_cast<volatile uint32_t *>(gmu.cp[kShadow]);
+    barrier();
+    const uint32_t fence = shadow[1], copy = shadow[0];
+    const uint64_t busy = gmuCounter(kPowerXoclk0);
+    if (!(mmioRead(gmu.core, kSptprac) & kGxOff)) {
+        printf("tb321fu gpu: metal ring, fence %u, rptr %08x wptr %08x shadow %08x, cycles %llu busy %llu always %llu, "
+               "sel %08x\n", fence, gpuRead(kRRbRptr), gpuRead(kRRbWptr), copy,
+               static_cast<unsigned long long>(gpuCounter(kRPerfCp0)), static_cast<unsigned long long>(busy),
+               static_cast<unsigned long long>(gpuCounter(kRAlwaysOn)), gpuRead(kRCpSel));
+    } else {
+        printf("tb321fu gpu: metal ring, fence %u, shadow %08x, busy %llu, gx off\n", fence, copy,
+               static_cast<unsigned long long>(busy));
+    }
+}
+
+static void jobsReport(void)
+{
+    static bool shown[8];
+    static uint64_t printed[8];
+    const volatile uint32_t *times = native_adreno_job_time;
+    printf("tb321fu gpu: metal jobs, timed %u stamped %u, over 8 ms %u 16 ms %u 33 ms %u 100 ms %u, longest %u us, "
+           "slow %u\n", times[0], times[1], times[2], times[3], times[4], times[5], times[6], times[7]);
+    uint64_t jobs[8][8];
+    uint32_t numbers[8];
+    bool whole[8];
+    for (unsigned row = 0; row < 8; row++) {
+        const uint64_t number = native_adreno_long_jobs[row][7];
+        barrier();
+        for (unsigned word = 0; word < 8; word++) {
+            jobs[row][word] = native_adreno_long_jobs[row][word];
+        }
+        barrier();
+        whole[row] = number == native_adreno_long_jobs[row][7];
+        numbers[row] = static_cast<uint32_t>(jobs[row][7]);
+    }
+    printf("tb321fu gpu: metal long jobs, %u %u %u %u %u %u %u %u\n", numbers[0], numbers[1], numbers[2], numbers[3],
+           numbers[4], numbers[5], numbers[6], numbers[7]);
+    for (unsigned row = 0; row < 8; row++) {
+        const uint64_t *job = jobs[row];
+        const uint64_t number = job[7];
+        if (!whole[row] || !job[1] || (shown[row] && printed[row] == number)) {
+            continue;
+        }
+        shown[row] = true;
+        printed[row] = number;
+        printf("tb321fu gpu: metal long job %u, number %u fence %u ibs %u ring %u src %u replays %u, %u us, "
+               "ib %u bytes, pid %d level %u, queued to retire %llu us\n", row, static_cast<uint32_t>(number),
+               static_cast<uint32_t>(job[0]), static_cast<uint32_t>(job[0] >> 32) & 0xff,
+               static_cast<uint32_t>(job[0] >> 40) & 0xf, static_cast<uint32_t>(job[0] >> 52) & 0xf,
+               static_cast<uint32_t>(job[0] >> 56), static_cast<uint32_t>(job[1] > UINT32_MAX ? UINT32_MAX : job[1]),
+               static_cast<uint32_t>(job[2]), static_cast<int>(static_cast<uint32_t>(job[3])),
+               static_cast<uint32_t>(job[3] >> 40) & 0xffff, static_cast<unsigned long long>(job[6]));
+    }
+    printf("tb321fu gpu: metal checks, near %u, last %u ms longest %u ms\n",
+           static_cast<uint32_t>(native_adreno_hang_watch[1]), static_cast<uint32_t>(native_adreno_hang_watch[2]),
+           static_cast<uint32_t>(native_adreno_hang_watch[3]));
+}
+
 static void metalReport(void *, wait_result_t)
 {
     uint32_t printed = 0, submitted = 0, retired = 0;
@@ -495,6 +644,8 @@ static void metalReport(void *, wait_result_t)
                native_adreno_recovery[0], native_adreno_recovery[2], faultCalls, mmioRead(gmu.smmu, gmu.cb0 + kCbFsr),
                (unsigned long long)mmioRead64(gmu.smmu, gmu.cb0 + kCbFar), __atomic_load_n(&irqFatal, __ATOMIC_ACQUIRE),
                irqMasked, mmioRead(gmu.core, kSptprac));
+        ringReport();
+        jobsReport();
         printf("tb321fu gpu: metal memory, free %u, refused %u %u %u %u %u, status %08x %08x %08x %08x %08x, "
                "mib %u %u %u %u %u\n", vm_page_free_count, native_adreno_client_stats[0][2],
                native_adreno_client_stats[1][2], native_adreno_client_stats[2][2], native_adreno_client_stats[3][2],
@@ -582,7 +733,6 @@ const char *tb321fu::levelTen(Ladder &, char *fields, size_t size)
         snprintf(text, sizeof(text), "coherent %u %u %u %u %u %u, import %u %u, tries %u", counts[0][0], counts[0][1],
                  counts[0][2], counts[1][0], counts[1][1], counts[1][2], observed[0], observed[1], tries);
         stepLine(10, 5, "irq", text);
-        native_gpu_dcvs[1] = 1;
         if (armcpu_spi_attach(kGpuIntid, false, gpuInterrupt, nullptr, &irq, nullptr)) {
             verdict = "refused (irq attach)";
         } else if ((irq & 7) != 3) {

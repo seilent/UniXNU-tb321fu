@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import importlib.util
+import re
 import shutil
 import struct
 import subprocess
@@ -86,7 +87,24 @@ GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level 
        b'compressed %u\n',
        b'tb321fu gpu: metal fault, fence %u, fsr %08x far %08x%08x fsynr %08x, irq %08x cp %08x protect %08x '
        b'hw %08x rbbm %08x, rptr %s wptr %s\n',
+       b'tb321fu-gpu-level\0', b'refused (gpu level)\0', b'refused (gpu bandwidth)\0',
+       b'level %u bw %08x, vote %08x\0',
+       b'tb321fu gpu: metal ring, fence %u, rptr %08x wptr %08x shadow %08x, cycles %llu busy %llu always %llu, '
+       b'sel %08x\n', b'tb321fu gpu: metal ring, fence %u, shadow %08x, busy %llu, gx off\n',
+       b'tb321fu gpu: metal jobs, timed %u stamped %u, over 8 ms %u 16 ms %u 33 ms %u 100 ms %u, longest %u us, '
+       b'slow %u\n', b'tb321fu gpu: metal long jobs, %u %u %u %u %u %u %u %u\n',
+       b'tb321fu gpu: metal long job %u, number %u fence %u ibs %u ring %u src %u replays %u, %u us, ib %u bytes, '
+       b'pid %d level %u, queued to retire %llu us\n',
+       b'tb321fu gpu: metal checks, near %u, last %u ms longest %u ms\n',
+       b'tb321fu gpu: metal hung job, fence %u, pid %d %.16s, age %llu ms run %llu ms, ib %u bytes, ibs %u, '
+       b'context %u, replays %u\n',
+       b'tb321fu gpu: metal live, rbbm %08x %08x %08x %08x, ib1 %08x%08x %08x, ib2 %08x%08x %08x, bv %08x, '
+       b'roq %08x %08x, avail %08x %08x\n',
+       b'tb321fu gpu: metal stall %u,\0', b'tb321fu gpu: metal stall ring,\0', b'tb321fu gpu: metal stall mem %u,\0',
+       b'tb321fu gpu: metal stall br ib2,\0', b'tb321fu gpu: metal stall find,\0',
+       b'tb321fu gpu: metal ring words at %08x,\0',
        *(text.encode() + b'\0' for pin, _ in PINS for text in (pin[0], pin[3])))
+LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
            'com.apple.iokit.IOTimeSyncFamily')
@@ -251,6 +269,27 @@ def pin_failures(source):
             if f'{prefix}Mode = 0{pin[1]:o}, {prefix}Bytes = {pin[2]};' not in source]
 
 
+def level_words(source):
+    opp = re.search(r'kGpuOpp\[kGpuLevels\]\[3\] = \{(.*?)\};', source, re.S)
+    peaks = re.search(r'kBandwidths\[kBwLevels\] = \{([^}]*)\};', source)
+    if not opp or not peaks:
+        return [f'{GPU_SOURCE.name} holds no three column kGpuOpp or no kBandwidths'], [], {}
+    rows = [[int(value) for value in row.split(',')] for row in re.findall(r'\{([^{}]*)\}', opp[1])]
+    bandwidths = [int(value) for value in peaks[1].split(',')]
+    found = [] if len(rows) == GPU_ROWS + 1 else [f'{GPU_SOURCE.name} holds {len(rows)} kGpuOpp rows, not '
+                                                  f'{GPU_ROWS + 1}']
+    words = {}
+    for row, (_, _, peak) in enumerate(rows[1:], 1):
+        if peak not in bandwidths[1:]:
+            found.append(f'{GPU_SOURCE.name} row {row} has the peak {peak}, which kBandwidths lacks')
+            continue
+        vote = min(max(peak * AB_SHARE // 100 * MAX_AB_VOTE // bandwidths[-1], 1), MAX_AB_VOTE)
+        words[row] = vote << 16 | 1 << 8 | bandwidths.index(peak, 1)
+    found += [f'{GPU_SOURCE.name} gives row {row} the bandwidth word {words.get(row, 0):08x}, not {word:08x}'
+              for row, word in LEVEL_WORDS.items() if words.get(row) != word]
+    return found, rows, words
+
+
 def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
@@ -313,12 +352,17 @@ def main():
     table = symbols(args.kernel)
     key, headers = policies(args.policies)
     source = GPU_SOURCE.read_text()
-    found = failures(data, table, key, headers) + pin_failures(source)
+    levels, rows, words = level_words(source)
+    found = failures(data, table, key, headers) + pin_failures(source) + levels
     if found:
         raise SystemExit(f'{args.kernel}:\n' + '\n'.join(found))
     for pin, prefix in PINS:
         if not pin_failures(source.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')):
             raise SystemExit(f'the check takes a {GPU_SOURCE.name} with another size of {pin[0]} than the pin')
+    for row, (frequency, level, peak) in enumerate(rows[1:], 1):
+        changed = source.replace(f'{{{frequency}, {level}, {peak}}}', f'{{{frequency}, {level}, {peak + 1}}}')
+        if changed == source or not level_words(changed)[0]:
+            raise SystemExit(f'the check takes a {GPU_SOURCE.name} whose row {row} has another peak')
     for name, flip in (('_verified_root_key', 1), ('_PE_builtin_boot_args', 0x20)):
         at = offset(data, table[name][0][0], 1)
         data[at] ^= flip
@@ -419,6 +463,9 @@ def main():
     for pin, _ in PINS:
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')
+    print(f'gpu levels: {GPU_SOURCE.name} rows 1 to {GPU_ROWS} give the bandwidth words ' +
+          ' '.join(f'{words[row]:08x}' for row in sorted(words)) + '; rows ' +
+          ', '.join(str(row) for row in LEVEL_WORDS) + ' as pinned; each row with another peak refused')
     entries = fileset_entries(data)
     print(f'kernel collection: {len(entries)} fileset entries, ' + ', '.join(FILESET) + ' among them, each with a '
           f'changed byte refused; {FILESET_READ} {"present" if FILESET_READ in entries else "absent"}')

@@ -141,6 +141,42 @@ VIEWS = {
          '        log(stall_fence,3,pending,r0&0xffff,w0);\n'
          '    }\n',
          '    if(kick_due && !working)stall_stage=1;\n', 1),
+        ('extern "C" {volatile uint32_t native_adreno_stall_hang;}\n',
+         'extern "C" {volatile uint32_t native_adreno_stall_hang;}\n'
+         'extern "C" {volatile uint64_t native_adreno_hang_watch[4],native_adreno_hung_job[8];'
+         'volatile uint32_t native_adreno_stall_br_ib2[17];}\n', 1),
+        ('    if(fence!=hang_fence_) {hang_fence_=fence;progress_retries_=0;return kIOReturnSuccess;}\n'
+         '    if(fence>=last || madeProgress())return kIOReturnSuccess;\n',
+         '    const uint64_t watched=clock_now_?clock_now_(clock_cookie_):0;\n'
+         '    if(fence!=hang_fence_) {hang_fence_=fence;progress_retries_=0;native_adreno_hang_watch[0]=watched;'
+         'return kIOReturnSuccess;}\n'
+         '    if(fence<last && watched) {\n'
+         '        const Job *running=find(fence+1);\n'
+         '        uint64_t since=native_adreno_hang_watch[0];\n'
+         '        if(running && running->submit_us>since)since=running->submit_us;\n'
+         '        const uint64_t span=watched>since?(watched-since)/1000:0;\n'
+         '        if(span>=500) {\n'
+         '            native_adreno_hang_watch[1]=native_adreno_hang_watch[1]+1;native_adreno_hang_watch[2]=span;\n'
+         '            if(span>native_adreno_hang_watch[3])native_adreno_hang_watch[3]=span;\n'
+         '        }\n'
+         '    }\n'
+         '    if(fence>=last || madeProgress())return kIOReturnSuccess;\n', 1),
+        ('    IOReturn status=restart(cookie,ring(0),hung);\n',
+         '    for(unsigned i=0;i<8;++i)native_adreno_hung_job[i]=0;\n'
+         '    if(guilty) {\n'
+         '        native_adreno_hung_job[0]=guilty->fence;native_adreno_hung_job[1]=(uint32_t)guilty->owner;\n'
+         '        native_adreno_hung_job[2]=guilty->submit_us;\n'
+         '        native_adreno_hung_job[3]=guilty->ib_bytes|(uint64_t)guilty->word_count<<32;\n'
+         '        native_adreno_hung_job[4]=guilty->context|(uint64_t)guilty->replays<<32;\n'
+         '        native_adreno_hung_job[5]=clock && clock->now_us?clock->now_us(clock->cookie):0;\n'
+         '        native_adreno_hung_job[6]=guilty->submit_us>native_adreno_hang_watch[0]?guilty->submit_us:'
+         'native_adreno_hang_watch[0];\n'
+         '        native_adreno_hung_job[7]=1;\n'
+         '    }\n'
+         '    IOReturn status=restart(cookie,ring(0),hung);\n', 1),
+        ('    peekFetch(space,(uint64_t)words[21]<<32|words[20],&native_adreno_stall_mem[4+34]);\n',
+         '    peekFetch(space,(uint64_t)words[21]<<32|words[20],&native_adreno_stall_mem[4+34]);\n'
+         '    peekFetch(space,(uint64_t)words[14]<<32|words[13],native_adreno_stall_br_ib2);\n', 1),
     ),
     'NativeAdrenoPublish.cpp': (
         ('enum : UInt32 {NativeAdrenoExportMethod=0x7100,NativeAdrenoExportMaxPiece=3968};\n'
