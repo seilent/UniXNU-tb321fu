@@ -19,10 +19,11 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
-                   '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p')
+                   '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
+                   '7q-first', '7q')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
-          '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p', 'routine')
+          '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p', '7q-first', '7q', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -35,10 +36,12 @@ ENTRY_KEYS = {'id', 'title', 'type', 'path', 'initrd', 'args', 'enabled'}
 RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []}
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
-                '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p')
+                '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
+                '7q-first', '7q')
 HELD_STAGES = ('7n-first', '7n')
-SMP_STAGES = ('7o-first', '7o', '7p-first', '7p')
-LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p')
+SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q')
+LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q')
+TOUCH_STAGES = ('7q-first', '7q')
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
@@ -52,7 +55,8 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
                            (('9',), ('7k-first', '7k')), (('10',), METAL_STAGES)),
             'gpu-addon': ((('1',), METAL_STAGES),),
             'fb-half-rate': ((('10',), ('7o-first', '7o')), (('20',), LEVEL_STAGES)),
-            'tb321fu-gpu-level': ((('8',), LEVEL_STAGES),)}
+            'tb321fu-gpu-level': ((('8',), LEVEL_STAGES),),
+            'tb321fu-touch': ((('1',), TOUCH_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
                   '7l', *ROW_STAGES)
 DISPLAY_AUTORESET, ROW_AUTORESET = '480', '900'
@@ -63,6 +67,8 @@ SQE_FIRMWARE = ('firmware/gen70900_sqe.fw', 0o644, 85364,
                 'f756bafe5f69a87161c7c53385386374a791861a574c244e845baba677993842')
 ZAP_FIRMWARE = ('firmware/gen70900_zap.mbn', 0o644, 12088,
                 '50d71a72a54155d5e8bd178151d333320b5b628fd17bc0da69691e2b5aeb227d')
+TOUCH_FIRMWARE = ('firmware/novatek_ts_boe_fw.bin', 0o644, 196608,
+                  '9397719683cf6acd6cf4c16888f516ed0209e3d6866baeff9e3151deb9caa61d')
 FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first': (GMU_FIRMWARE, SQE_FIRMWARE),
                    '7j': (GMU_FIRMWARE, SQE_FIRMWARE), '7k-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7k': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
@@ -75,9 +81,11 @@ FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first
                    '7o-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7o': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7p-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
-                   '7p': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
+                   '7p': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
+                   '7q-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
+                   '7q': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
-              for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE)}
+              for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
            'offline-legacy-unit-scale': '2', 'offline-legacy-pm': '1', 'offline-legacy-validate': '1',
            'offline-legacy-transfer': '1', 'offline-legacy-phase': '4', 'offline-legacy-cpu-present': '1',
@@ -116,7 +124,7 @@ def expected(stage):
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
     if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first',
-                 '7m-first', '7n-first', '7o-first', '7p-first'):
+                 '7m-first', '7n-first', '7o-first', '7p-first', '7q-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
