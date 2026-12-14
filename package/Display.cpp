@@ -38,6 +38,8 @@ extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
+extern "C" volatile uint64_t native_legacy_half_checks[10];
+extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" int native_tb321fu_tasks_copy_thread(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system, int *cpu);
@@ -324,6 +326,14 @@ static void loadReport(void)
     uint64_t held[13];
     for (unsigned i = 0; i < 13; i++) {
         held[i] = native_legacy_half_copies[i];
+    static bool firstShown;
+    if (!firstShown && __atomic_load_n(&native_legacy_half_first[0], __ATOMIC_ACQUIRE)) {
+        firstShown = true;
+        printf("tb321fu display: first half swap, stride %llu allocation %llu, length %llu, %u by %u\n",
+               (unsigned long long)native_legacy_half_first[0], (unsigned long long)native_legacy_half_first[1],
+               (unsigned long long)native_legacy_half_first[2], (uint32_t)native_legacy_half_first[3],
+               (uint32_t)native_legacy_half_first[4]);
+    }
     }
     printf("tb321fu display: held copies %llu of %llu, failed %llu dropped %llu noloop %llu cancelled %llu "
            "timeouts %llu, rate %u\n", (unsigned long long)held[1], (unsigned long long)held[0],
@@ -342,6 +352,18 @@ static void loadReport(void)
     native_tb321fu_tasks_report();
 }
 
+    if (native_legacy_swap_accepted_count) {
+        uint64_t checks[10];
+        for (unsigned i = 0; i < 10; i++) {
+            checks[i] = native_legacy_half_checks[i];
+        }
+        printf("tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n",
+               (unsigned long long)checks[0], (unsigned long long)checks[1], (unsigned long long)checks[2],
+               (unsigned long long)checks[3]);
+        printf("tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n",
+               (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
+               (unsigned long long)checks[8], (unsigned long long)checks[7]);
+    }
 static void swapReport(void *, wait_result_t)
 {
     uint64_t busySet = 0;

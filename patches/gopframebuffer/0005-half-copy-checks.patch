@@ -1,0 +1,127 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 5301f0e..ea541fd 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -79,6 +79,7 @@ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t
+ extern "C" {volatile uint32_t native_legacy_formats[10];}
+ extern "C" {volatile uint64_t native_legacy_half_rows[9];}
+ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t native_legacy_half_rate;}
++extern "C" {volatile uint64_t native_legacy_half_checks[10];volatile uint64_t native_legacy_half_first[5];}
+ extern "C" void native_legacy_held_observed(unsigned event,int status);
+ extern "C" volatile uint64_t native_gop_transfers __attribute__((weak_import));
+ static inline void countFormat(unsigned index) {native_legacy_formats[index]=native_legacy_formats[index]+1;}
+@@ -194,8 +195,9 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     struct HeldFrame {
+         const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
+         uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
++        uint32_t fence;bool known;
+     };
+-    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval;bool heldEnding,heldEnded,heldBacking;
++    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval;bool heldEnding,heldEnded,heldBacking,heldBehind;
+     const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
+     bool primary=false;
+     bool logicalPM=false;
+@@ -209,11 +211,12 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+         for(auto entry: validated)if(entry==request)return true;
+         return false;
+     }
+-    void removeValidated(const OriginalLegacySwapRequest *request) {for(unsigned i=0;i<8;++i)if(validated[i]==request){validated[i]=nullptr;validatedAt[i]=0;traceRequestIds[i]=0;}}
++    void removeValidated(const OriginalLegacySwapRequest *request) {for(unsigned i=0;i<8;++i)if(validated[i]==request){validated[i]=nullptr;validatedAt[i]=0;validatedKnown[i]=false;traceRequestIds[i]=0;}}
+     uint64_t traceRequestIds[8];
+     uint64_t traceNextRequest=0;
+     uint64_t traceId(const OriginalLegacySwapRequest *r) {for(unsigned i=0;i<8;++i)if(validated[i]==r){if(!traceRequestIds[i])traceRequestIds[i]=++traceNextRequest;return traceRequestIds[i];}return 0;}
+-    uint64_t validatedAt[8];   // no initializer: IOKit objects are allocated zeroed, and a member memset would push the constructor's call to the original C2 out of the binding check's window
++    uint64_t validatedAt[8];
++    uint32_t validatedFence[8];bool validatedKnown[8];
+     static uint64_t nowUs() {uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time(),&ns);return ns/1000;}
+     unsigned validatedCount() const {unsigned n=0;for(auto entry: validated)if(entry)++n;return n;}
+     void stat(unsigned index) {native_legacy_swapstat[index]=native_legacy_swapstat[index]+1;}
+@@ -263,8 +266,13 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     }
+     void addValidated(const OriginalLegacySwapRequest *request) {
+         if(isValidated(request))return;
+-        for(unsigned i=0;i<8;++i)if(!validated[i]){validated[i]=request;validatedAt[i]=nowUs();return;}
+-        validated[0]=request;validatedAt[0]=nowUs();
++        unsigned slot=0;
++        while(slot<8 && validated[slot])++slot;
++        if(slot==8)slot=0;
++        uint32_t submitted=0,retired=0,detail[3]={0,0,0};
++        validatedKnown[slot]=&native_adreno_fences_detail && native_adreno_fences_detail(&submitted,&retired,detail);
++        validatedFence[slot]=submitted;
++        validated[slot]=request;validatedAt[slot]=nowUs();
+     }
+     const OriginalLegacySwapRequest *gpuRequest=nullptr;
+     uint64_t gpuTraceRequest=0;
+@@ -653,6 +661,21 @@ public:
+                 halfHashes,halfChanged,!full,halfClock,counts))return false;
+             halfValid=true;halfSince=full?0:halfSince+1;halfWidth=width;halfHeight=height;halfStride=sourceStride;halfRowBytes=rowBytes;
+             halfMapping=bootMapping;halfTransfers=transfers;
++            bool moved=false;
++            uint32_t skipped=0;
++            for(uint32_t y=0;y<height;++y) {
++                const bool converted=halfChanged[y>>3]&(1U<<(y&7));
++                if(!converted && (!heldBehind || (skipped++&7)))continue;
++                const uint64_t *row=reinterpret_cast<const uint64_t *>(static_cast<const uint8_t *>(src)+sourceStride*y);
++                flush_dcache64((addr64_t)row,width*8,false);
++                const unsigned at=converted?4:7;
++                native_legacy_half_checks[at]=native_legacy_half_checks[at]+1;
++                if(native_legacy_half_row_hash(row,width)!=halfHashes[y]) {
++                    native_legacy_half_checks[at+1]=native_legacy_half_checks[at+1]+1;
++                    moved|=converted;
++                }
++            }
++            if(moved)native_legacy_half_checks[6]=native_legacy_half_checks[6]+1;
+         }
+         native_legacy_half_rows[0]=native_legacy_half_rows[0]+counts[0];
+         native_legacy_half_rows[1]=native_legacy_half_rows[1]+counts[1];
+@@ -740,6 +763,20 @@ public:
+         IOLockUnlock(heldLock);
+     }
+     void copyHeld(const HeldFrame &frame,bool slotted,uint64_t start) {
++        uint32_t submitted=0,retired=0,detail[3]={0,0,0};
++        const bool known=&native_adreno_fences_detail && native_adreno_fences_detail(&submitted,&retired,detail);
++        heldBehind=false;
++        if(!known || !frame.known) {
++            native_legacy_half_checks[2]=native_legacy_half_checks[2]+1;
++        } else {
++            native_legacy_half_checks[0]=native_legacy_half_checks[0]+1;
++            const int32_t gap=int32_t(retired-frame.fence);
++            if(gap<0) {
++                heldBehind=true;
++                native_legacy_half_checks[1]=native_legacy_half_checks[1]+1;
++                if(uint64_t(-int64_t(gap))>native_legacy_half_checks[3])native_legacy_half_checks[3]=uint64_t(-int64_t(gap));
++            }
++        }
+         const uint64_t waited=start-frame.handed;
+         native_legacy_half_copies[5]=native_legacy_half_copies[5]+waited;
+         if(waited>native_legacy_half_copies[6])native_legacy_half_copies[6]=waited;
+@@ -747,6 +784,7 @@ public:
+         native_legacy_held_observed(slotted?1:2,0);
+         IOReturn result=copyHalf(frame.memory,frame.allocation,frame.sourceStride,frame.rowBytes,frame.width,frame.height,
+                                  frame.length);
++        heldBehind=false;
+         uint64_t end=mach_absolute_time();
+         IOWorkLoop *loop=getWorkLoop();
+         if(loop) {
+@@ -798,6 +836,7 @@ public:
+         finishTransfer(frame.request);
+     }
+     void handOver(HeldFrame frame) {
++        for(unsigned i=0;i<8;++i)if(validated[i]==frame.request){frame.fence=validatedFence[i];frame.known=validatedKnown[i];}
+         frame.surface->retain();frame.memory->retain();
+         heldRequest=frame.request;copyOwed=true;transferred=true;shadowValid=false;
+         frame.handed=mach_absolute_time();frame.backed=heldBacking;
+@@ -928,6 +967,11 @@ public:
+         if(half) {
+             if(!native_legacy_prepare_scanout()) {halfValid=false;native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
+             if(heldLock) {
++                if(!native_legacy_half_first[0]) {
++                    native_legacy_half_first[1]=allocation;native_legacy_half_first[2]=memory->getLength();
++                    native_legacy_half_first[3]=width;native_legacy_half_first[4]=height;
++                    __atomic_store_n(&native_legacy_half_first[0],sourceStride,__ATOMIC_RELEASE);
++                }
+                 handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,width,height,false});
+                 return;
+             }
