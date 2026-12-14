@@ -112,10 +112,10 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
   kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, the formats
   of the display's cpu, core, armcpu, swap thread, half rows, held copies, held waits, copy parts, task, top, threads,
-  wait, shots, scheduler, gic typer and ipi spi lines, of its copier start, copier cpu, copier hand back and first shot
-  lines, the copier's panic text, and the `fb-half-rows` and `fb-half-rate` strings, so the display, its report lines,
-  the row compare, the held copies and the copier's core are compiled in. The kernel also holds the format of the USB
-  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
+  wait, shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and
+  first shot lines, the copier's panic text, and the `fb-half-rows` and `fb-half-rate` strings, so the display, its
+  report lines, the row compare, the held copies and the copier's core are compiled in. The kernel also holds the format
+  of the USB console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
   `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
   first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
@@ -124,24 +124,30 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   controller's static initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the
   second, and the kernel holds the `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet
   controller is compiled in. `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and
-  the kernel holds the `tb321fu-gpu`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu:
-  level %u step %u %s, %s` strings, so the GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs`
-  and `_native_gop_handoff_call` are defined and the kernel holds the eleven `tb321fu gpu: metal` line formats, so the
-  Metal device and its report lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and
-  zap firmware that `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. The
-  kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily and
-  IOTimeSyncFamily, and the check prints whether it holds IOGraphicsFamily. `scripts/pack-tb321fu-kernel.py` expands the
-  stream again and compares it with `kernel.macho` before it writes it.
+  the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s`
+  and `tb321fu gpu: level %u step %u %s, %s` strings, with the fields and the two refusals of level 7's perf vote, so
+  the GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs` and `_native_gop_handoff_call` are
+  defined and the kernel holds the 25 `tb321fu gpu: metal` line formats, so the Metal device, its report lines and its
+  hang lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and zap firmware that
+  `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. The check also reads the
+  GPU's performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does,
+  and refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`,
+  `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily,
+  IONetworkingFamily and IOTimeSyncFamily, and the check prints whether it holds IOGraphicsFamily.
+  `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, with no account and no
   automatic login. The run builds each in its own container. `data.dbr` is 237 GiB, for the Data store of stages
-  6c-first to 7o and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
+  6c-first to 7p and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock
   keeps the writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a
   larger disk takes writes only through the store. The kernel runs in 6 GiB, and swap lands on Data too, so the RAM seed
   is 1 GiB, a sixth of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
   `make-macos-data-seed.py` and `seed-data-grow.py` take 3 GiB at least, and `patches/unixnu/seed-floor-1gib.patch`
   lowers both to 1 GiB for the run. Setup Assistant makes the account on the tablet. `scripts/check-tb321fu-seed.py`
   mounts each seed read only and refuses an account, a home, automatic login, `kcpassword`, `.AppleSetupDone` and
-  `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size.
+  `com.apple.SetupAssistant.managed.plist`, and the run refuses a seed of any other size. `system-tools.json` records
+  `/usr/bin/caffeinate` of the IPSW's OS image, which the awake job runs (USB console): its mode, size, sha256 and
+  slices, and the size, sha256 and CDHash of its arm64e slice. The run stops when the file is no executable with an
+  arm64e slice, or when that slice has no one SHA-256 CodeDirectory.
 - `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of its
   Mach-O file with the segment, section, file offset and sha256 of each, and `launchd-extra.tar`,
   `/usr/libexec/applekeystored` with every file named after it in `/System/Library/Sandbox/Profiles` and
@@ -150,18 +156,20 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
   with the CDHashes of UniXNU's `apfs_boot_util` (Kernel) and of the Metal bundle's executable. The IPSW modules stay
   byte for byte, and `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool
-  as `bootshim/apfs_boot_util`, and the log stream job (USB console). The run builds the tool with UniXNU's
-  `build_boot_shims` and appends both CDHashes with UniXNU's `trust-append-module.py`. It stops when the CDHash
-  `codesign` reports for the tool or the Metal bundle differs from the one `check-tb321fu-payload.py` computes from the
-  CodeDirectory, when that check refuses the addon with the log stream job and the bundle, or when it takes an addon
-  without the job's property list or with the property list at mode 755. `boot-shims.json` holds both CDHashes, the
-  tool's size and the sha256 of the tool, the addon and both bundles. `metal-bundle.tar` holds
-  `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its `upstream.toml` pin with the three patches
-  of `patches/nativemetal`. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's patches, the driver's
-  Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and links them against the SDK's frameworks. IOGPU
-  is linked weakly, from the SDK's stub, or from a stub the run writes with IOGPU's install name and the names the link
-  needs, and the run stops when one of those names is not IOGPU's. The bundle is signed ad hoc with 4 KiB pages.
-  `metal-bundle.json` holds its CDHash, the executable's size and sha256, and the IOGPU stub the link took.
+  as `bootshim/apfs_boot_util`, the log stream job and the awake job (USB console). The run builds the tool with
+  UniXNU's `build_boot_shims` and appends both CDHashes with UniXNU's `trust-append-module.py`. The run stops when the
+  CDHash `codesign` reports for the tool or the Metal bundle differs from the one `check-tb321fu-payload.py` computes
+  from the CodeDirectory, when that check refuses the addon with both jobs and the bundle, or when it takes an addon
+  without the property lists, with the log stream job's at mode 755, without the awake job's, or with the awake job's at
+  mode 755. `boot-shims.json` holds both CDHashes, the tool's size and the sha256 of the tool, the addon and both
+  bundles. `metal-bundle.tar` holds `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its
+  `upstream.toml` pin with the three patches of `patches/nativemetal`. The run builds Mesa's shader compiler at UniXNU's
+  pin with UniXNU's patches, the driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and links
+  them against the SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes with
+  IOGPU's install name and the names the link needs, and the run stops when one of those names is not IOGPU's. The
+  bundle is signed ad hoc with 4 KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and
+  the IOGPU stub the link
+  took.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -305,7 +313,7 @@ nvram is off`, so both sysctls report 0, off. xnu-12377 has no `security.mac.loc
 and macOS-DroidVM add it under that name.
 
 The display is UniXNU's GopFramebuffer driver, `NativeLegacyDisplay`, a subclass of macOS's own
-`IOMobileFramebufferLegacy`. It scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000:
+`IOMobileFramebufferLegacy`. The driver scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000:
 NativeLegacyDisplay copies each swap it accepts into it. `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` links the driver and calls
 its two probes, which `package/Display.cpp` holds. The driver's GPU fence calls and GPU trace come from UniXNU's
 Adreno740 driver in the same archive (level 10 below). Until the Metal device is published the fence calls answer that
@@ -316,16 +324,17 @@ write to the framebuffer convert every row. `fb-half-rows=0` converts every row 
 A thread of the driver's own copies each half float frame, at most 4 frames a second, and the swap retires after its
 copy. WindowServer's swap returns before the copy while the frame waits for its turn. A frame that comes a quarter
 second or more after the last copy is copied at once, and its swap returns after the copy. `fb-half-rate=<n>` sets the
-rate from 1 to 10 frames a second, and a higher value is taken as 10: from about 13 a second the copies would run back
-to back and take the core. `fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped.
+rate from 1 to 20 frames a second, and a higher value is taken as 20. Only the eight core stages carry a rate: on one
+core the copies would run back to back from about 13 a second and take the core, and with `smp=1` the copier runs on
+core 7. `fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped.
 Before its first copy the copier thread prints `tb321fu display: copier cpu <core>, bound <core>`, with bound -1 when it
 stays unbound. With `smp=1` it binds itself to core 7 first, and the boot panics with `tb321fu display: copier cpu 7 not
 running` when core 7 is not running then.
 `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to GopFramebuffer and
 `0002-half-copies-held.patch` the held copies, each with its host cases in `Test/request-state.c`.
 `0003-half-copies-smp.patch` sends a swap queue kick that comes from outside the driver's work loop through the loop's
-gate, and counts those kicks and the cancelled copies atomically. The package run applies all three, in order, to
-UniXNU's checkout before the kernel build.
+gate, and counts those kicks and the cancelled copies atomically, and `0004-half-rate-cap.patch` raises the rate's cap
+from 10 to 20. The package run applies all four, in order, to UniXNU's checkout before the kernel build.
 `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
 With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
 registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts
@@ -353,11 +362,12 @@ that refuses signals, the stackshots refused while another one held the stacksho
 that refuse signals. The first report that may take stackshots also takes one of kernel_task and prints its time, its
 result and its inner and outer times. The first report prints the scheduler's name once, and the first report at 60 s or
 later prints the GIC's line count and each core's IPI SPI as the distributor then holds it: set, group, edge, enabled
-and route. The copier prints its start once. While the busy count is above 0, up to 8 of the busy services with no busy
-child follow, 3 to a line, each with its class and its own count. The third report in a row with the same busy services
-also prints, once, the first one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match
-it, each with its class, bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not
-fit on one. Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
+and route. The first report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit words. The
+copier prints its start once. While the busy count is above 0, up to 8 of the busy services with no busy child follow, 3
+to a line, each with its class and its own count. The third report in a row with the same busy services also prints,
+once, the first one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each
+with its class, bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one.
+Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
@@ -421,16 +431,21 @@ words pass on the fault mask Linux tests, so a FORMAT field alone is no fault.
 
 Level 7 sends the GMU the HFI messages MicroOS's Linux kernel sends this firmware once the GMU runs, without ACD and
 IFPC: the performance table voted from the command database's GX, MX and CX levels, the bandwidth table voted from its
-bus resources, CORE_FW_START and START. Each one must be acknowledged. The level then votes the lowest GPU level, 231
-MHz, and asks the GMU to raise GX, the GPU's own power domain. Level 8 calls TrustZone's GPU_INIT_REGS and brings up
-context bank 0 of the GPU SMMU, for streams 0 and 1, with UniXNU's Adreno740 GPU context: five buffers for the command
-processor at fixed addresses, with Linux's permissions, so no user command stream reaches the ring, the memptrs or the
-power up list. It then writes the GPU's registers in Linux's order, loads `firmware/gen70900_sqe.fw` from the GPU addon
-at its pin into the command processor and attaches UniXNU's ring. Last, UniXNU's CP_INIT runs on that ring. It passes
-when the command processor has read the ten dwords of its ring, the GPU is idle by Linux's checks and the GPU's unmasked
-interrupt status has no fault bit set. The level masks the GPU's interrupts, so the hang detect bit of the masked status
-is only read. Every read of a GX register comes after a check that GX is on. The GX request stays held from level 7 to
-the ladder's last level, and a level that refuses releases it.
+bus resources, CORE_FW_START and START. Each one must be acknowledged. Level 7 then votes the performance level that
+`tb321fu-gpu-level=<n>` names, 1 to 11, or performance level 1, 231 MHz, without it, and asks the GMU to raise GX, the
+GPU's own power domain. The vote carries the DDR bandwidth word Linux works out for that performance level: the place of
+its peak bandwidth in the bandwidth table, and a quarter of that peak over the table's top, scaled to 0xfffe.
+Performance level 1 gives `097f0101`, 8, at 680 MHz, gives `37550105`, and 11, at 834 MHz, gives `3fff0106`. Any other
+value of the argument, or a peak the table lacks, refuses level 7. Level 7's step 4 line prints the performance level,
+the word and its GX vote. Level 8 calls TrustZone's GPU_INIT_REGS and brings up context bank 0 of the GPU SMMU, for
+streams 0 and 1, with UniXNU's Adreno740 GPU context: five buffers for the command processor at fixed addresses, with
+Linux's permissions, so no user command stream reaches the ring, the memptrs or the power up list. Level 8 then writes
+the GPU's registers in Linux's order, loads `firmware/gen70900_sqe.fw` from the GPU addon at its pin into the command
+processor and attaches UniXNU's ring. Last, UniXNU's CP_INIT runs on that ring. Level 8 passes when the command
+processor has read the ten dwords of its ring, the GPU is idle by Linux's checks and the GPU's unmasked interrupt status
+has no fault bit set. The level masks the GPU's interrupts, so the hang detect bit of the masked status is only read.
+Every read of a GX register comes after a check that GX is on. The GX request stays held from level 7 to the ladder's
+last level, and a level that refuses releases it.
 
 Level 9 loads the GPU's zap shader, `firmware/gen70900_zap.mbn`, the tablet's own Lenovo signed file, from the GPU addon
 at its pin, and checks its ELF headers as Linux does. It asks TrustZone whether PAS_AUTH_AND_RESET is available, then
@@ -441,41 +456,44 @@ command processor out of secure mode with CP_SET_SECURE_MODE 0 on its ring. It p
 command processor has read the twelve dwords, the GPU is idle again and its unmasked interrupt status has no fault bit
 set.
 
-Level 10 publishes the Metal device WindowServer looks for. It loads IOGraphicsFamily, registers UniXNU's
+Level 10 publishes the Metal device WindowServer looks for. The level loads IOGraphicsFamily, registers UniXNU's
 `AGXAccelerator`, an `IOAccelerator` that names the `NativeAdrenoMetal` bundle, and attaches UniXNU's submission object
-to the ring. It then checks with two copy tests that the GPU sees the CPU's cached writes, and only then maps memory
-coherent. It attaches the GPU's interrupt, publishes UniXNU's `NativeAdrenoGpu` service, which first checks that the
-command processor switches page tables itself, unmasks the GPU's interrupts and registers the accelerator. Each process
-that opens it gets its own GPU address space. Every 10 s after that the kernel prints `tb321fu gpu: metal` lines: each
-new opener with its sandbox verdicts, the client counts, the fences and interrupts, the memory each client holds, each
-calling process's calls entered and returned with its oldest call in flight, the imports and their owners, and the VM's
-page counts. A
-GPU hang prints a `tb321fu gpu: metal fault` line and ends the GPU for the boot, since the port makes no GPU reset.
+to the ring. The level then checks with two copy tests that the GPU sees the CPU's cached writes, and only then maps
+memory coherent. Then the level attaches the GPU's interrupt, publishes UniXNU's `NativeAdrenoGpu` service, which first
+checks that the command processor switches page tables itself, unmasks the GPU's interrupts and registers the
+accelerator. Each process that opens it gets its own GPU address space. Every 10 s after that the kernel prints `tb321fu
+gpu: metal` lines: each new opener with its sandbox verdicts, the client counts, the fences and interrupts, the memory
+each client holds, each calling process's calls entered and returned with its oldest call in flight, the imports and
+their owners, the VM's page counts, the ring's pointers with the GPU's cycle, busy and always on counters, the GPU jobs
+by run time with the 8 longest, and the near misses, the hang checks that found the next job running 500 ms or more with
+no job retired in that time. A GPU hang prints a `tb321fu gpu: metal fault` line, then the job it hung on, the GPU's
+live registers when GX is on, the command processor's state at the stall and 16 ring words around its read pointer, and
+ends the GPU for the boot, since the port makes no GPU reset.
 
 Before each step that touches the hardware, levels 3 to 10 print a `tb321fu gpu: level <n> step <m> <name>, ...` line
 with the values it starts from, seven of them at level 3. The ladder waits 100 ms after each start and step line, so the
 last line on the console names the step that stopped. The steps follow Linux's GCC, GPU clock, power domain, RSC, SMMU
 and GPU drivers, but for the MX vote and the ACTLR value, which come from the tablet's own device tree, and for what
-levels 7 to 10 take from breezeczz/UniXNU-caihong: GPU_INIT_REGS after GX is on, the perf vote at the lowest level,
-context bank 0 through UniXNU's GPU context with no stall, ASID 2 and 39 input bits, the zap's cached metadata buffer
-and the readback of its copy, and the Metal device's publish order, interrupt handler and copy tests. Levels 8 and 9
-leave the GPU's interrupts masked, and level 10 unmasks them. Every line fits in the 255 bytes the USB console keeps of
-a kernel line.
+levels 7 to 10 take from breezeczz/UniXNU-caihong: GPU_INIT_REGS after GX is on, the perf vote at the lowest level by
+default, context bank 0 through UniXNU's GPU context with no stall, ASID 2 and 39 input bits, the zap's cached metadata
+buffer and the readback of its copy, and the Metal device's publish order, interrupt handler and copy tests. Levels 8
+and 9 leave the GPU's interrupts masked, and level 10 unmasks them. Every line fits in the 255 bytes the USB console
+keeps of a kernel line.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
 other volume. So Apple's tool fails to create the VM volume and aborts, and launchd panics 3 s later (stage 6a,
 2026-12-09). The kernel mounts Data itself, and `/System/Volumes/VM` is a firmlink to `/private/var/vm` on Data. With
 `apfs-boot-shim=1`, after the Data mount, the kernel writes the payload's GPU addon below `/private/var/ngpu` on Data.
-It then shows `/private/var/ngpu/bootshim` over `/System/Library/Filesystems/apfs.fs/Contents/Resources` as a read only
-union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the union is mounted, the
-sealed `apfs_checkseal` is still visible through it and an `apfs_boot_util` is visible through it; the tool's own phase
-line shows that it is the owner's. This is UniXNU's `macos-apfs-boot-shim.patch` in the profile's series. The owner
-tool, UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and returns
-0, at `mount-phase-1` with `phase 1` and at `mount-phase-2` with `phase 2` (stage 6c-first, 2026-12-09). Its CDHash is
-in the payload's trust cache (CI). Stages 7l-first to 7o carry `gpu-addon=1`: the kernel then writes the addon's
-`GPUBundles/` files, the Metal bundle and its `NativeAdrenoMetal.publish` marker, to `/Library/GPUBundles` on Data,
-protects them, and prints `owner Data: GPU addon <n> files, ...`. No other stage carries `gpu-addon=1` or a
+The kernel then shows `/private/var/ngpu/bootshim` over `/System/Library/Filesystems/apfs.fs/Contents/Resources` as a
+read only union, and prints `owner Data: apfs_boot_util shim stage <n>, status <n>`. Stage 5 means the union is mounted,
+the sealed `apfs_checkseal` is still visible through it and an `apfs_boot_util` is visible through it; the tool's own
+phase line shows that it is the owner's. This is UniXNU's `macos-apfs-boot-shim.patch` in the profile's series. The
+owner tool, UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and
+returns 0, at `mount-phase-1` with `phase 1` and at `mount-phase-2` with `phase 2` (stage 6c-first, 2026-12-09). The
+tool's CDHash is in the payload's trust cache (CI). Stages 7l-first to 7p carry `gpu-addon=1`: the kernel then writes
+the addon's `GPUBundles/` files, the Metal bundle and its `NativeAdrenoMetal.publish` marker, to `/Library/GPUBundles`
+on Data, protects them, and prints `owner Data: GPU addon <n> files, ...`. No other stage carries `gpu-addon=1` or a
 `GPUBundles/` file.
 
 The build exports ShengUfs at its pin and applies each patch of `patches/ufs/series` alone to it, then all of them. It
@@ -521,17 +539,17 @@ cover the size its verification record checked.
 
 ## Payload
 
-From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with
-`age -d -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built
-from them fits stages 4 to 7o (Stages); a `--kernel-arg` replaces the board argument of the same name.
+From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with `age -d
+-i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built from them
+fits stages 4 to 7p (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
-The kernel of stages 3 to 7o carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
+The kernel of stages 3 to 7p carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right before
 the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
 `kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel
-arguments, then the LZMA pack. It refuses anything but an arm64e kernel collection, and a seal that fails stops it.
-`unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
+arguments, then the LZMA pack. The script refuses anything but an arm64e kernel collection, and a seal that fails stops
+it. `unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
 --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
-was sealed. Stages 3 to 7o need the report, and the check refuses a kernel probed with anything but the bars alone
+was sealed. Stages 3 to 7p need the report, and the check refuses a kernel probed with anything but the bars alone
 (`--no-reset`). Stage 4:
 
 ```
@@ -544,18 +562,18 @@ UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payloa
   --stage 4 --unique-chip-id-file ~/keys/tb321fu/unique-chip-id --prepared kernel-probe.lzma.json
 ```
 
-Stage 4-smp takes `--kernel-arg smp=1` in both argument lists, `--stage 4-smp`, and
-`source = "device:dts/tb321fu.dts"` in `[device_tree]` of `board.toml`, the device tree with all eight cores. Stages
-7o-first and 7o take the same device tree.
+Stage 4-smp takes `--kernel-arg smp=1` in both argument lists, `--stage 4-smp`, and `source = "device:dts/tb321fu.dts"`
+in `[device_tree]` of `board.toml`, the device tree with all eight cores. Stages 7o-first to 7p take the same device
+tree.
 
 `unique-chip-id` is a random 64 bit value made once for this tablet and kept outside every checkout. The keychain key
 derives from it. It is in no repository and no CI run, and the payload and the boot image that carry it are not
 published.
 
-The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot
-hands the packed file to the kernel, where a dense copy would take the volume's whole container.
-`check-tb321fu-payload.py` refuses a DBRDISK1 seed without that record. It reads the seed each entry's `initrd`
-names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first to 7o and `routine` one of 2 GiB or less.
+The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot hands
+the packed file to the kernel, where a dense copy would take the volume's whole container. `check-tb321fu-payload.py`
+refuses a DBRDISK1 seed without that record. The check reads the seed each entry's `initrd` names: at stages 6a and 6b
+it refuses one above 1 GiB, and at 6c-first to 7p and `routine` one of 2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
@@ -578,23 +596,24 @@ than the committed public key, a device tree without the `RootPolicies` record, 
 
 From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. At stages 7i-first
-to 7o the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at 7j-first
-to 7o its SQE firmware too, at 7k-first to 7o its zap shader, and at 7l-first to 7o the Metal bundle of the trustcache
+to 7p the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at 7j-first
+to 7p its SQE firmware too, at 7k-first to 7p its zap shader, and at 7l-first to 7p the Metal bundle of the trustcache
 artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, with UniXNU's
 `scripts/addon-add-dir.py`; the CI addon carries no firmware and no bundle. DarwinBoot hands the addon to the kernel.
-`check-tb321fu-payload.py` takes the same file with `--gpu-addon`. It refuses a payload whose addon is no NGPUADD2 file
-of the size its header gives, or holds another set of files than one of three: `bootshim/apfs_boot_util` with mode 755
-alone; the same with the log stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
-`logstream/logstream.sh`, each with mode 644 and the bytes of the file in `package`, which stages 7g-first, 7g and
-7m-first to 7o require; at stages 7i-first and 7i, which require it, either of those with `firmware/gmu_gen70900.bin`
-with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which require both, either of those with
-that file and `firmware/gen70900_sqe.fw`, also mode 644 at its pinned size and sha256; and at stages 7k-first to 7o,
-which require all three, either of those with both files and `firmware/gen70900_zap.mbn`, also mode 644 at its pinned
-size and sha256.
-Stages 7l-first to 7o also require `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` that names
+`check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check refuses a payload whose addon is no
+NGPUADD2 file of the size its header gives, or holds another set of files than these: `bootshim/apfs_boot_util` with
+mode 755, alone or with the log stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
+`logstream/logstream.sh`, which stages 7g-first, 7g and 7m-first to 7p require; either of them with or without the awake
+job, `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first and 7p require, each job file with
+mode 644 and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
+`firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which
+require both, any of those with that file and `firmware/gen70900_sqe.fw`, also mode 644 at its pinned size and sha256;
+and at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`,
+also mode 644 at its pinned size and sha256.
+Stages 7l-first to 7p also require `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` that names
 `NativeAdrenoMetalDevice` and a `Contents/MacOS/NativeAdrenoMetal` whose one SHA-256 CodeDirectory the trust cache
 holds, and `GPUBundles/NativeAdrenoMetal.publish`, empty, with mode 644. A stage refuses a pinned file it does not take,
-every other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7o refuses one with
+every other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7p refuses one with
 a `GPUBundles/` entry. The check also refuses a device tree without the `GpuAddon` record, and a trust cache with no
 SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of
 the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it. The check
@@ -605,23 +624,23 @@ byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
 
-The payload's device tree gives the kernel the boot core alone at every stage but 4-smp, 7o-first and 7o. `board.toml`
+The payload's device tree gives the kernel the boot core alone at every stage but 4-smp and 7o-first to 7p. `board.toml`
 builds it from `dts/tb321fu-one-core.dts`, which takes `dts/tb321fu.dts` and turns `cpu1` to `cpu7` off. ArmCpu starts
-the other cores only with `smp=1`, which those three stages alone carry, and they build the device tree from
+the other cores only with `smp=1`, which those five stages alone carry, and they build the device tree from
 `dts/tb321fu.dts`, with all eight cores. `check-tb321fu-payload.py` refuses a device tree with other than one core, and
-at those three stages one with other than eight. Before it builds the boot shim, the package workflow checks that the
-payload check takes one core and refuses eight at stage 7f, and takes eight and refuses one at stages 4-smp and 7o. The
-workflow also checks that the core rules of `check-tb321fu-adt.py` take the boot core alone and all eight cores, and
+at those five stages one with other than eight. Before it builds the boot shim, the package workflow checks that the
+payload check takes one core and refuses eight at stage 7f, and takes eight and refuses one at stages 4-smp, 7o and 7p.
+The workflow also checks that the core rules of `check-tb321fu-adt.py` take the boot core alone and all eight cores, and
 refuse cpu 0x100 alone, cpus 0x0 and 0x100, eight cores with PSCI over HVC where the live device tree has SMC, and a
 boot core that waits.
 
 XNU refuses to signal a core until that core has handled one IPI. With `armcpu-self-ipi=1` each core signals itself as
-ArmCpu starts it, and with `armcpu-spi-ipi=1` ArmCpu sends IPIs as the software pended SPIs 1008 to 1015, one a core,
-in place of SGI 0. Stages 7o-first and 7o carry both. The eight SPIs share their group and trigger words in the GIC
-distributor, and two cores can start at once, so `patches/armcpu/0001-smp-shared-counts.patch` makes ArmCpu change
-those words under one lock taken with interrupts masked. The patch also adds a read of each core's SPI as the
-distributor holds it, and counts ArmCpu's interrupts and IPIs atomically. The package run applies it to UniXNU's ArmCpu
-before the kernel build.
+ArmCpu starts it, and with `armcpu-spi-ipi=1` ArmCpu sends IPIs as the software pended SPIs 1008 to 1015, one a core, in
+place of SGI 0. Stages 7o-first to 7p carry both. The eight SPIs share their group and trigger words in the GIC
+distributor, and two cores can start at once, so `patches/armcpu/0001-smp-shared-counts.patch` makes ArmCpu change those
+words under one lock taken with interrupts masked. The patch also adds a read of each core's SPI as the distributor
+holds it, and counts ArmCpu's interrupts and IPIs atomically. `0002-ipi-route-halves.patch` adds a read of each core's
+SPI route as its two 32-bit words. The package run applies both, in order, to UniXNU's ArmCpu before the kernel build.
 
 `scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
 kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live
@@ -636,34 +655,36 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. The entry's arguments are `-v`, `vc-text=1`, the dead man arguments
 `uefi-watchdog=1` and `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset
-less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7o, `smp=1` on stages 4-smp, 7o-first and 7o only, and the
+less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7p, `smp=1` on stages 4-smp and 7o-first to 7p only, and the
 storage arguments of its stage, nothing else. The check refuses `smp=1` beside `native-ufs-probe`, `native-ufs-root`,
-`native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first and 7o, where ShengUfs's reads,
+`native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first to 7p, where ShengUfs's reads,
 writes and cache syncs wait for the host lock (Kernel). From stage 6a they also carry `disable-watchdogd=1`,
 `sched_preemption_disable_debug_mode=0` and `interrupt-masked-debug-mode=0`, which turn off the development kernel's
 scheduler checks whose default mode panics, and `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1`
-and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7o also carry the display arguments,
+and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7p also carry the display arguments,
 `offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2
 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-phase=4
-offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at stages 7m-first to 7o
-(Kernel). Stages 7c-first to 7o may also carry `initproc-trace=1` and `crash-trace=1`, the initproc and crash traces
+offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at stages 7m-first to 7p
+(Kernel). Stages 7c-first to 7p may also carry `initproc-trace=1` and `crash-trace=1`, the initproc and crash traces
 (Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first levels of the GPU's power ladder
 (Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the GMU's levels of the ladder (Kernel), and their
 GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j carry `tb321fu-gpu=7` or `8`, the ladder's HFI, GX
 and command processor levels (Kernel), and their GPU addon carries the GMU and SQE firmware (Payload). Stages 7k-first
 and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and their GPU addon carries the GMU, SQE and zap firmware
-(Payload). Stages 7l-first to 7o carry `tb321fu-gpu=10`, the ladder's Metal device level (Kernel), and `gpu-addon=1`,
+(Payload). Stages 7l-first to 7p carry `tb321fu-gpu=10`, the ladder's Metal device level (Kernel), and `gpu-addon=1`,
 which every other stage refuses, and their GPU addon carries the three firmware files and the Metal bundle (Payload).
-Stages 7m-first to 7o may also carry `fb-half-rows=0`, which converts every half float row (Kernel), and no other stage
+Stages 7m-first to 7p may also carry `fb-half-rows=0`, which converts every half float row (Kernel), and no other stage
 takes it. Stages 7n-first and 7n may also carry `fb-half-rate=0`, which copies each half float frame on WindowServer's
 thread (Kernel), and no other stage takes it. Stages 7o-first and 7o carry `fb-half-rate=10`, at most 10 held copies a
-second (Kernel), and `armcpu-spi-ipi=1` and `armcpu-self-ipi=1`, which every other stage refuses: ArmCpu then signals
-each core through an SPI of its own, and each core signals itself once as it starts (Payload). Stages 6a to 7o may also
-carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait
-status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. The numbers are decimals with no
-leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and 7m-first to 7o also carry `tb321fu-logstream=1`,
-which turns the log stream job on (USB console), and no other stage takes it; their GPU addon must carry the job beside
-the boot shim (Payload).
+second, and stages 7p-first and 7p `fb-half-rate=20` (Kernel). Stages 7o-first to 7p carry `armcpu-spi-ipi=1` and
+`armcpu-self-ipi=1`, which every other stage refuses: ArmCpu then signals each core through an SPI of its own, and each
+core signals itself once as it starts (Payload). Stages 7p-first and 7p carry `tb321fu-gpu-level=8`, the GPU's
+performance level 8 at 680 MHz (Kernel), which every other stage refuses, and their GPU addon must carry the awake job
+(USB console). Stages 6a to 7p may also carry `exec-log=1`, and no other stage: the kernel then prints every program it
+starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other
+value. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and 7m-first
+to 7p also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage takes it;
+their GPU addon must carry the job beside the boot shim (Payload).
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -701,6 +722,8 @@ the boot shim (Payload).
 | `7n` | the Metal device, its log stream and the held half float copies | those of `7m` |
 | `7o-first` | the Metal device, its log stream and the held half float copies on all eight cores, first boot | those of `7n-first` and `smp=1 armcpu-spi-ipi=1 armcpu-self-ipi=1 fb-half-rate=10` |
 | `7o` | the Metal device, its log stream and the held half float copies on all eight cores | those of `7n` and `smp=1 armcpu-spi-ipi=1 armcpu-self-ipi=1 fb-half-rate=10` |
+| `7p-first` | the Metal device, its log stream and the held half float copies on all eight cores, with the GPU at 680 MHz, first boot | those of `7o-first`, with `fb-half-rate=20` and `tb321fu-gpu-level=8` |
+| `7p` | the Metal device, its log stream and the held half float copies on all eight cores, with the GPU at 680 MHz | those of `7o`, with `fb-half-rate=20` and `tb321fu-gpu-level=8` |
 | `routine` | `boot_a`, flashed | those of `7c` |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
@@ -744,6 +767,12 @@ again 10 s after it ends with an error. The job's lines follow on the USB consol
 file from Data, so the job stays on the Data store after a boot that carried it, and a boot without the argument leaves
 it off.
 
+The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
+own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
+long as it runs. The port has no way to put a core to sleep and wake it again, and nothing wakes the panel once it is
+off: touch is not started, and the keys are read in UEFI alone. launchd does not start the job again when it ends. Every
+addon of a package run carries it, and stages 7p-first and 7p require it (Payload).
+
 ## Boot image
 
 Header v2: gzip of the board's BootShim (`firmware/BootShim/BootShim.S`) and the FD as the kernel, the stock device tree
@@ -779,8 +808,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `NativeUfs.cpp`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name
   BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of
   UniXNU@0c1bac3d, the patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`,
-  `NativeLegacyDisplay.cpp` and `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patch in `patches/armcpu`,
-  a change to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose `LICENSE` is
+  `NativeLegacyDisplay.cpp` and `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in
+  `patches/armcpu`, changes to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose
+  `LICENSE` is
   BSD-2-Clause-Patent, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
   `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
   `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
@@ -837,14 +867,15 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
   `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
   `ArmSmmu4KStreams.c`, `ArmSmmu4KMmio.c` and `ArmSmmu4KLive.c` of `kits/ArmSmmu4K` in UniXNU@0c1bac3d, Copyright (c)
-  2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which `scripts/build-tb321fu-legacy-display.py` compiles from
-  the UniXNU checkout. Its Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them
-  through that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose
-  `LICENSE` is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit,
-  Copyright (c) 2026 NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links `AdrenoPM4.c` of
-  `kits/AdrenoPM4`, Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache artifact's
-  `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names
-  MIT. Its Metal bundle is UniXNU/NativeMetal@72721e42, whose SPDX lines and Cargo workspace name MIT, with the patches
+  2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which `scripts/build-tb321fu-legacy-display.py` compiles from the
+  UniXNU checkout. The display archive's Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d,
+  four of them through that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno
+  contributors, whose `LICENSE` is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the
+  same commit, Copyright (c) 2026 NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links
+  `AdrenoPM4.c` of `kits/AdrenoPM4`, Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache
+  artifact's `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX
+  line names MIT. The trustcache artifact's Metal bundle is UniXNU/NativeMetal@72721e42, whose SPDX lines and Cargo
+  workspace name MIT, with the patches
   in `patches/nativemetal` (MIT), which take out the three pieces NativeMetal adapted from
   brunostjohn/ios-on-switch-lmao; the bundle carries no code of that project. The bundle links Mesa@85fda3b3's compiler
   archives of `src/freedreno`, `src/compiler`, `src/util` and `src/c11` (MIT, The Mesa Project), with NativeMetal's copy
