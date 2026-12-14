@@ -353,7 +353,7 @@ def main():
     table = symbols(args.kernel)
     key, headers = policies(args.policies)
     source = GPU_SOURCE.read_text()
-    levels, rows, words = level_words(source)
+    levels, rows, bandwidth_words = level_words(source)
     found = failures(data, table, key, headers) + pin_failures(source) + levels
     if found:
         raise SystemExit(f'{args.kernel}:\n' + '\n'.join(found))
@@ -465,7 +465,7 @@ def main():
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')
     print(f'gpu levels: {GPU_SOURCE.name} rows 1 to {GPU_ROWS} give the bandwidth words ' +
-          ' '.join(f'{words[row]:08x}' for row in sorted(words)) + '; rows ' +
+          ' '.join(f'{bandwidth_words[row]:08x}' for row in sorted(bandwidth_words)) + '; rows ' +
           ', '.join(str(row) for row in LEVEL_WORDS) + ' as pinned; each row with another peak refused')
     entries = fileset_entries(data)
     print(f'kernel collection: {len(entries)} fileset entries, ' + ', '.join(FILESET) + ' among them, each with a '
