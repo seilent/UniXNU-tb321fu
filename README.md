@@ -534,9 +534,10 @@ under its host lock. Once armed the thread prints its frame and report counts ev
 and up. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host cases: the frame parse, the
 DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback, the TREs and their ring
 positions, the event walk, the firmware's segment table, the reports and the descriptor.
-`scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with the macOS SDK's Kernel.framework headers and the
-register names of QcomGeniSpi's `GeniSpi.h`, compiles none of QcomGeniSpi's code, and binds `Tb321fuTouch` to macOS
-27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
+`scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at commit
+e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers the SDK
+lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code and binds
+`Tb321fuTouch` to macOS 27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -873,7 +874,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
   The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
-  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches.
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
+  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
+  fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

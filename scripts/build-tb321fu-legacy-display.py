@@ -32,6 +32,9 @@ NET_HEADERS_GIT = 'https://github.com/apple-oss-distributions/IONetworkingFamily
 TOUCH_FIXTURE = f'hid-device-{BUILD}.json'
 TOUCH_INIT = '__GLOBAL__sub_I_Touch.cpp'
 TOUCH_FAMILY = ('IOHIDDevice',)
+HID_HEADERS = 'IOHIDFamily-2238.120.5'
+HID_HEADERS_COMMIT = 'e31e90a24c27ad6cbe981650d12a1a4124065b03'
+HID_HEADERS_GIT = 'https://github.com/apple-oss-distributions/IOHIDFamily.git'
 KERNEL_TEXT = ('d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9',
                0xfffffe000ba90000, 0xfffffe000c4a0000)
 DRIVER = ('NativeLegacyDisplay.cpp', 'NativeLegacyRequest.h', 'NativeGpuTrace.h', 'NativeGOPWire.h',
@@ -927,9 +930,16 @@ def main():
             f'{spi} lacks GeniSpi.h or its LICENSE: Touch.cpp takes the register names of the UniXNU checkout\'s '
             'drivers/QcomGeniSpi, found through the tree\'s components.toml link')
     touch_out = out / 'touch'
-    touch_out.mkdir()
+    (touch_out / 'include/IOKit').mkdir(parents=True)
+    hid_headers = tree / '.cache' / HID_HEADERS
+    if not (hid_headers / 'IOHIDFamily/IOHIDDevice.h').is_file():
+        run(['git', 'clone', '-q', '--depth', '1', '--branch', HID_HEADERS, HID_HEADERS_GIT, hid_headers])
+    pinned = run(['git', '-C', hid_headers, 'rev-parse', 'HEAD']).strip()
+    require(pinned == HID_HEADERS_COMMIT, f'{hid_headers} is at {pinned}, not {HID_HEADERS} {HID_HEADERS_COMMIT}')
+    (touch_out / 'include/IOKit/hid').symlink_to(hid_headers / 'IOHIDFamily')
     touch_source, touch_object = device / 'package/touch/Touch.cpp', touch_out / 'Touch.o'
-    compile_source(build, target, record, touch_source, touch_object, ['-I', str(spi), *gpu_includes],
+    compile_source(build, target, record, touch_source, touch_object,
+                   ['-I', str(touch_out / 'include'), '-I', str(spi), *gpu_includes],
                    ['-idirafter', kernel_headers, f'-DTB321FU_HID_DEVICE_SIZE={touch_abi["instance_size"]}'])
     touch_raw = touch_object.read_bytes()
     touch_bindings, touch_slots, touch_reds = family_plan(touch_raw, 'Tb321fuTouch', 'IOHIDDevice', touch_abi, slide,
@@ -938,8 +948,9 @@ def main():
     run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={TOUCH_INIT}', touch_object,
          touch_late])
     touch_objects = [touch_late, *assemble(target, sdk, touch_out, 'hid', touch_bindings)]
-    passed(f'touch: Touch.cpp with the macOS SDK\'s Kernel.framework headers and GeniSpi.h of {spi} against '
-           f'{TOUCH_FIXTURE}, {touch_slots} IOHIDDevice entries signed with the original diversities and each '
+    passed(f'touch: Touch.cpp with the {HID_HEADERS} headers at {HID_HEADERS_COMMIT[:8]} as IOKit/hid before the '
+           f'macOS SDK\'s Kernel.framework headers, and GeniSpi.h of {spi}, against {TOUCH_FIXTURE}, {touch_slots} '
+           'IOHIDDevice entries signed with the original diversities and each '
            f'IOService entry on kernel code, {len(touch_bindings)} original bindings, the IOHIDDevice of '
            f'{touch_abi["instance_size"]} bytes; GeniSpi.c not compiled; fixtures with ' + ', '.join(touch_reds) +
            ' refused')
@@ -983,7 +994,8 @@ def main():
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
                 gpu_source.with_name('Gpu.h'), metal_source, tasks_source, fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
-                *sorted(headers.glob('*.h')), Path(__file__).resolve()])
+                *sorted(headers.glob('*.h')), *sorted((hid_headers / 'IOHIDFamily').glob('*.h')),
+                Path(__file__).resolve()])
     report = dict(source_sha256={str(path): sha(path) for path in sources},
                   generated_abi_sha256=sha(out / 'OriginalLegacyFramebufferABI.h'),
                   kernelcache_sha256=abi['kernelcache_sha256'], compiled_object_sha256=sha(obj),
