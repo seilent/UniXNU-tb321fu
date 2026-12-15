@@ -12,6 +12,7 @@
 #include "Gpu.h"
 #include "NativeAdrenoCpInit.h"
 #include "NativeAdrenoGpuContext.h"
+#include "../touch/TouchProtocol.h"
 
 using namespace tb321fu;
 
@@ -233,6 +234,12 @@ struct Vote {
     bool low;
 };
 
+struct Ledger {
+    const char *name, *file;
+    uint32_t line, word;
+    bool done;
+};
+
 static const Pin kGmuPin = {kFirmwareName, sizeof(kFirmwareName), kFirmwareMode, kFirmwareBytes, kFirmwareSha256,
                             "refused (firmware absent)", "refused (firmware not pinned)"};
 static const Pin kSqePin = {kSqeName, sizeof(kSqeName), kSqeMode, kSqeBytes, kSqeSha256, "refused (sqe absent)",
@@ -244,6 +251,11 @@ static const Bcm kCrypto[kCryptoBcms] = {{"CE0", 8, 0},  {"SN3", 16, 0}, {"SN0",
                                          {"SH0", 16, 0}, {"ACV", 0, 1},  {"MC0", 4, 0}};
 
 static Ladder ladder;
+static Ledger appsLedger[] = {{"CE0", nullptr, 0, 0, false}, {"SN3", nullptr, 0, 0, false},
+                              {"SN0", nullptr, 0, 0, false}, {"SH1", nullptr, 0, 0, false},
+                              {"SH0", nullptr, 0, 0, false}, {"ACV", nullptr, 0, 0, false},
+                              {"MC0", nullptr, 0, 0, false}, {"QUP1", nullptr, 0, 0, false},
+                              {"CN0", nullptr, 0, 0, false}, {"SN2", nullptr, 0, 0, false}};
 
 namespace tb321fu {
 Gmu gmu;
@@ -532,6 +544,30 @@ static bool commandDone(const Command &command, uint32_t status)
 {
     const uint32_t needed = kIssued | ((command.msgId & kRespReq) ? kCompleted : 0);
     return (status & needed) == needed;
+}
+
+static Ledger *ledgerRow(const char *name)
+{
+    for (Ledger &row : appsLedger) {
+        if (!strcmp(row.name, name)) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+static void ledgerWrite(const char *name, const Command &command, uint32_t status, const char *verdict, uint32_t line)
+{
+    Ledger *row = ledgerRow(name);
+    if (!row) {
+        return;
+    }
+    row->done = !verdict && commandDone(command, status);
+    if (row->done) {
+        row->word = command.data;
+        row->file = __FILE_NAME__;
+        row->line = line;
+    }
 }
 
 static const char *tcsSend(Ladder &state, const Window &rsc, const Command *commands, unsigned count, uint32_t &irq,
@@ -2560,6 +2596,7 @@ static const char *cryptoVote(Ladder &state, Vote &vote)
     unmapWindow(rsc);
     for (unsigned index = 0; index < kCryptoBcms; index++) {
         vote.done |= commandDone(list[index], status[index]) ? 1u << index : 0u;
+        ledgerWrite(kCrypto[order[index]].name, list[index], status[index], verdict, __LINE__);
     }
     return verdict;
 }
@@ -2602,6 +2639,83 @@ const char *tb321fu::bcmFloor(const char *name, Floor &floor)
     uint32_t irq = 0;
     const char *verdict = tcsSend(ladder, rsc, &command, 1, irq, &floor.status);
     unmapWindow(rsc);
+    ledgerWrite(name, command, floor.status, verdict, __LINE__);
+    return verdict;
+}
+
+const char *tb321fu::bcmPaths(touch::Paths &paths)
+{
+    paths = {};
+    for (char &source : paths.source) {
+        source = '-';
+    }
+    if (!native_gpu_ladder[1]) {
+        return "refused (ladder not ended)";
+    }
+    Window db = {};
+    uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
+                                                              : nullptr;
+    if (!copy) {
+        unmapWindow(db);
+        return "refused (cmd-db unmapped)";
+    }
+    for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
+        const uint32_t word = mmioRead(db, offset);
+        memcpy(copy + offset, &word, sizeof(word));
+    }
+    unmapWindow(db);
+    uint32_t vcd[touch::kPathBcms] = {}, x[touch::kPathBcms] = {}, y[touch::kPathBcms] = {};
+    const char *verdict = nullptr;
+    for (unsigned index = 0; index < touch::kPathBcms; index++) {
+        const touch::PathBcm &bcm = touch::kPathBcm[index];
+        Entry entry = {};
+        if (findEntry(copy, kCmdDbBytes, bcm.name, kBcmSlave, entry) || entry.length < 8) {
+            verdict = "refused (bcm absent)";
+            break;
+        }
+        paths.address[index] = entry.address;
+        paths.unit[index] = le32(copy + entry.aux);
+        paths.width[index] = le16(copy + entry.aux + 4);
+        vcd[index] = copy[entry.aux + 6];
+        if (!touch::pathLinux(bcm, paths.unit[index], paths.width[index], paths.x[index], paths.y[index])) {
+            verdict = "refused (bcm absent)";
+            break;
+        }
+        const Ledger *row = ledgerRow(bcm.name);
+        const bool done = row && row->done;
+        paths.ledger[index] = done ? row->word : 0;
+        const touch::PathVote vote = touch::pathVote(bcm, paths.x[index], paths.y[index], done, paths.ledger[index]);
+        x[index] = vote.x;
+        y[index] = vote.y;
+        paths.source[index] = vote.source;
+    }
+    IOFreeData(copy, kCmdDbBytes);
+    if (verdict) {
+        return verdict;
+    }
+    unsigned order[touch::kPathBcms] = {};
+    bool commit[touch::kPathBcms] = {};
+    touch::pathOrder(vcd, order, commit);
+    Command list[touch::kPathBcms] = {};
+    for (unsigned index = 0; index < touch::kPathBcms; index++) {
+        const unsigned pick = order[index];
+        const uint32_t msgId = commit[index] ? kMsgWrite : kMsgWrite & ~kRespReq;
+        list[index] = {msgId, paths.address[pick], touch::pathWord(commit[index], x[pick], y[pick])};
+        paths.word[pick] = list[index].data;
+    }
+    if (!rscLayout(ladder, touch::kPathBcms)) {
+        return "refused (rsc layout)";
+    }
+    Window rsc = {};
+    if (!mapWindow(rsc, kRscDrv2, kRscBytes, true)) {
+        return "refused (rsc unmapped)";
+    }
+    uint32_t irq = 0, status[touch::kPathBcms] = {};
+    verdict = tcsSend(ladder, rsc, list, touch::kPathBcms, irq, status);
+    unmapWindow(rsc);
+    for (unsigned index = 0; index < touch::kPathBcms; index++) {
+        ledgerWrite(touch::kPathBcm[order[index]].name, list[index], status[index], verdict, __LINE__);
+    }
     return verdict;
 }
 

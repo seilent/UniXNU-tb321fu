@@ -11,6 +11,10 @@
 
 struct Ladder;
 
+namespace touch {
+struct Paths;
+}
+
 extern "C" volatile uint32_t native_gpu_dcvs[15];
 extern "C" volatile uint32_t native_gpu_ladder[2];
 
@@ -140,5 +144,6 @@ uint32_t gicEnabled(uint32_t offset, uint32_t bits);
 bool addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries);
 const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin, uint8_t *&out);
 const char *bcmFloor(const char *name, Floor &floor);
+const char *bcmPaths(touch::Paths &paths);
 
 }
