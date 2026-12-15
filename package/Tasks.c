@@ -245,6 +245,18 @@ tasks_copier_bind(void)
 	printf("tb321fu display: copier cpu %d, bound %d\n", cpu_number(), bound);
 }
 
+int
+native_tb321fu_tasks_bind(int cpu)
+{
+	cpu_data_t *cdp = cpu >= 0 && cpu <= ml_get_max_cpu_number() ? cpu_datap(cpu) : NULL;
+	if (!cdp || !cdp->cpu_running) {
+		return -1;
+	}
+	thread_bind(cpu_to_processor(cpu));
+	thread_block(THREAD_CONTINUE_NULL);
+	return cpu_number();
+}
+
 void
 native_tb321fu_tasks_copier(int slot)
 {

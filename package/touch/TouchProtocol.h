@@ -36,7 +36,14 @@ static const uint8_t kEventTransfer = 0x22, kEventImmediate = 0x30, kCodeError =
 
 static const uint32_t kEventRing = 0x0, kTxRing = 0x1000, kRxRing = 0x1400, kRxData = 0x2000, kTxData = 0x10000;
 static const uint32_t kEventRingBytes = 0x1000, kRingBytes = 0x400, kRxDataBytes = 0x1000, kTxDataBytes = 0x10000;
-static const uint32_t kBufferBytes = 0x20000;
+static const uint32_t kBufferBytes = 0x20000, kIovaBase = 0xfffe0000;
+
+static const unsigned kSmmuFirstBank = 63, kSmmuBanks = 8;
+static const uint32_t kBankSpis[kSmmuBanks] = {0x158, 0x159, 0x18b, 0x18c, 0x18d, 0x18e, 0x18f, 0x190};
+static const uint32_t kSmmuGlobalSpi = 0x41;
+
+static const unsigned kPathBcms = 7, kPathKbps = 1, kPathScale = 1000;
+static const uint32_t kPathMax = 0x3fff;
 
 static const uint32_t kChipId = 0x3f004, kLoader = 0x3f0fe, kHalt = 0x7fff80, kCodeCrc = 0x3f100, kDataCrc = 0x3f104;
 static const uint32_t kStart = 0x3f10d, kCodeLength = 0x3f118, kCodeDestination = 0x3f128;
@@ -111,6 +118,28 @@ struct Image {
     uint8_t version;
     uint16_t product;
     Segment segments[kSegments];
+};
+
+struct PathBcm {
+    const char *name;
+    uint32_t busWidth, channels;
+    bool mask, keepalive;
+};
+
+static const PathBcm kPathBcm[kPathBcms] = {{"SH1", 0, 0, true, false},   {"CN0", 0, 0, true, true},
+                                            {"SN2", 16, 1, false, false}, {"SN0", 16, 1, false, true},
+                                            {"SH0", 16, 4, false, true},  {"MC0", 4, 4, false, true},
+                                            {"ACV", 0, 0, true, false}};
+
+struct PathVote {
+    uint32_t x, y;
+    char source;
+};
+
+struct Paths {
+    uint32_t address[kPathBcms], unit[kPathBcms], width[kPathBcms], x[kPathBcms], y[kPathBcms];
+    uint32_t ledger[kPathBcms], word[kPathBcms];
+    char source[kPathBcms];
 };
 
 static const uint8_t kDescriptor[] = {
@@ -462,9 +491,23 @@ static inline uint32_t eventDoorbell(const EventRing &ring)
     return (uint32_t)(ring.base + kElement * ring.write);
 }
 
-static inline bool eventDone(const Event &event, uint64_t tre, uint32_t length, bool &good)
+static inline uint64_t partIova(uint64_t base, uint32_t part)
 {
-    if ((event.type != kEventTransfer && event.type != kEventImmediate) || event.channel || event.pointer != tre) {
+    return base + part;
+}
+
+static inline bool treOffset(uint64_t pointer, uint64_t base, uint32_t &offset)
+{
+    offset = (uint32_t)(pointer - base);
+    return pointer >= base && pointer - base < kBufferBytes && !(offset & (kElement - 1)) &&
+           (inside(kTxRing, kRingBytes, offset, kElement) || inside(kRxRing, kRingBytes, offset, kElement));
+}
+
+static inline bool eventDone(const Event &event, uint64_t base, uint32_t tre, uint32_t length, bool &good)
+{
+    uint32_t offset = 0;
+    if ((event.type != kEventTransfer && event.type != kEventImmediate) || event.channel ||
+        !treOffset(event.pointer, base, offset) || offset != tre) {
         return false;
     }
     good = event.code != kCodeError && event.length == length;
@@ -557,6 +600,101 @@ static inline bool imageParse(const uint8_t *data, size_t size, Image &image)
         }
     }
     return true;
+}
+
+static inline uint64_t pathDiv(uint64_t value, uint64_t base)
+{
+    return value && value < base ? 1 : value / base;
+}
+
+static inline bool pathLinux(const PathBcm &bcm, uint32_t unit, uint32_t width, uint32_t &x, uint32_t &y)
+{
+    if (bcm.mask) {
+        x = bcm.keepalive ? 1 : 0;
+        y = 1;
+        return true;
+    }
+    if (!unit) {
+        return false;
+    }
+    uint64_t vx = pathDiv(pathDiv((uint64_t)kPathKbps * width, bcm.busWidth * bcm.channels) * kPathScale, unit);
+    uint64_t vy = pathDiv(pathDiv((uint64_t)kPathKbps * width, bcm.busWidth) * kPathScale, unit);
+    if (bcm.keepalive && !vx && !vy) {
+        vx = vy = 1;
+    }
+    x = (uint32_t)(vx > kPathMax ? kPathMax : vx);
+    y = (uint32_t)(vy > kPathMax ? kPathMax : vy);
+    return true;
+}
+
+static inline PathVote pathVote(const PathBcm &bcm, uint32_t x, uint32_t y, bool done, uint32_t ledger)
+{
+    if (!done) {
+        return bcm.mask ? PathVote{x, y, 'N'} : PathVote{kPathMax, kPathMax, 'T'};
+    }
+    const uint32_t lx = (ledger >> 14) & kPathMax, ly = ledger & kPathMax;
+    const PathVote vote = {lx > x ? lx : x, ly > y ? ly : y, 'M'};
+    if (vote.x == lx && vote.y == ly) {
+        return {vote.x, vote.y, 'L'};
+    }
+    if (vote.x == x && vote.y == y) {
+        return {vote.x, vote.y, 'N'};
+    }
+    return vote;
+}
+
+static inline uint32_t pathWord(bool commit, uint32_t x, uint32_t y)
+{
+    return (commit ? 1u << 30 : 0) | (x || y ? 1u << 29 : 0) | (x & kPathMax) << 14 | (y & kPathMax);
+}
+
+static inline void pathOrder(const uint32_t *vcd, unsigned *order, bool *commit)
+{
+    for (unsigned index = 0; index < kPathBcms; index++) {
+        unsigned at = index;
+        while (at && vcd[order[at - 1]] > vcd[index]) {
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = index;
+    }
+    for (unsigned index = 0; index < kPathBcms; index++) {
+        commit[index] = index + 1 == kPathBcms || vcd[order[index]] != vcd[order[index + 1]];
+    }
+}
+
+static inline uint64_t phaseWord(unsigned phase, uint32_t ms)
+{
+    return (uint64_t)(phase & 0xff) << 56 | ms;
+}
+
+static inline unsigned phaseOf(uint64_t word)
+{
+    return (unsigned)(word >> 56);
+}
+
+static inline uint32_t phaseMs(uint64_t word)
+{
+    return (uint32_t)word;
+}
+
+static inline bool bankSpi(unsigned bank, uint32_t &spi)
+{
+    if (bank < kSmmuFirstBank || bank - kSmmuFirstBank >= kSmmuBanks) {
+        return false;
+    }
+    spi = kBankSpis[bank - kSmmuFirstBank];
+    return true;
+}
+
+static inline uint32_t spiEnabler(uint32_t spi)
+{
+    return 0x100 + 4 * ((spi + 32) / 32);
+}
+
+static inline uint32_t spiBit(uint32_t spi)
+{
+    return 1u << ((spi + 32) % 32);
 }
 
 }
