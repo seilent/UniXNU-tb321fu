@@ -43,6 +43,16 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
 EVENTS_INIT = '__GLOBAL__sub_I_NativeKeyStoreEvents.cpp'
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 SHENG_CASES = ('SmmuTakeover', 'TransferPoll')
+COUNT_PARTS = ('BitCommit does not call persist::commitCounted between its lock and unlock of bitLock',
+               'directReadWrite names native_data_persist_present', 'directReadWrite names native_data_persist_writes',
+               'the non-direct path does not publish present by a release store after its add',
+               'PersistCount.h does not add the writes relaxed before its release store of present',
+               'BootLog.c does not load present with acquire, then the writes, before the D row, and print both')
+COUNT_LOCK, COUNT_UNLOCK = '      IOLockLock(disk->bitLock);\n', '      IOLockUnlock(disk->bitLock);\n'
+COUNT_CALL = ('      const bool ok = persist::commitCounted(disk->overlay, store, index, count, '
+              '&native_data_persist_writes,\n' + ' ' * 45 + '&native_data_persist_present);\n')
+COUNT_LOADS = ('    const uint64_t pres = __atomic_load_n(&native_data_persist_present, __ATOMIC_ACQUIRE);\n',
+               '    const uint64_t wr = __atomic_load_n(&native_data_persist_writes, __ATOMIC_RELAXED);\n')
 HOST = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-g']
 WINDOWS = (('OS', 'UNIXNU_ROOT_OS'), ('SystemOS', 'UNIXNU_ROOT_SYSTEMOS'), ('App', 'UNIXNU_ROOT_APP'))
 MACRO = 'OSDefineMetaClassAndAbstractStructors(IOBlockStorageDevice,IOService)'
@@ -107,6 +117,31 @@ def store_stop_failures(text):
     if 'if (storeError) {' not in direct or 'persist::storeStop(storeMode, 5)' not in error:
         failures.append('directReadWrite does not stop on a store error')
     return failures
+
+
+def store_count_failures(text, count, log):
+    commit = text[text.find('  struct BitCommit {'):]
+    commit = commit[:commit.find('\n  };\n')]
+    direct = text[text.find('IOReturn NativeRamBlock::directReadWrite('):]
+    direct = direct[:direct.find('\n}\n')]
+    plain = text[text.find('  if(!direct && write && actual==bytes'):]
+    plain = plain[:plain.find('  if(write)__atomic_fetch_add(&native_ram_block_writes')]
+    add = plain.find('__atomic_fetch_add(&native_data_persist_writes,n,__ATOMIC_RELAXED);')
+    store = plain.find('__atomic_store_n(&native_data_persist_present,overlay.present,__ATOMIC_RELEASE);')
+    added = count.find('__atomic_fetch_add(writes, count, __ATOMIC_RELAXED);')
+    stored = count.find('__atomic_store_n(present, ov.present, __ATOMIC_RELEASE);')
+    compose = log[log.find('static size_t compose('):]
+    compose = compose[:compose.find('\n}\n')]
+    acquire = compose.find('__atomic_load_n(&native_data_persist_present, __ATOMIC_ACQUIRE)')
+    relaxed = compose.find('__atomic_load_n(&native_data_persist_writes, __ATOMIC_RELAXED)')
+    row = compose.find('snprintf(row, sizeof row, "D st=')
+    arguments = compose[row:compose.find(');', row)] if row >= 0 else ''
+    held = (COUNT_LOCK + COUNT_CALL + COUNT_UNLOCK in commit, 'native_data_persist_present' not in direct,
+            'native_data_persist_writes' not in direct,
+            0 <= add < store and 'native_data_persist_present=' not in plain, 0 <= added < stored,
+            0 <= acquire < relaxed < row and '(unsigned long long)pres' in arguments and
+            '(unsigned long long)wr' in arguments)
+    return [part for part, good in zip(COUNT_PARTS, held) if not good]
 
 
 def stage(refer, commit, out, patches, base=()):
@@ -259,6 +294,7 @@ def host_cases(staged, unlocked, device, out, ram, kit):
               (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
+              (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
                [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')]),
               (device / 'scripts/ufs-cases/SmmuTranslate.cpp', ['-I', str(staged), '-I', str(kit)], []),
@@ -416,6 +452,26 @@ def main():
         raise SystemExit(f'NativeRamBlock.cpp store stops: {failures or "the pin or a stop outside directReadWrite passes"}')
     passed('ramblock: patches/ramblock stops the boot at the end of attachStore and in directReadWrite on a store '
            'error; the pin and a stop moved out of directReadWrite refused')
+    counted = (ram.parent / 'PersistCount.h').read_text()
+    pin_count = unpatched.with_name('PersistCount.h')
+    bootlog = (device / 'package/BootLog.c').read_text()
+    outside = text.replace(COUNT_LOCK + COUNT_CALL + COUNT_UNLOCK, COUNT_LOCK + COUNT_UNLOCK + COUNT_CALL, 1)
+    crossed = text.replace(COUNT_CALL, COUNT_CALL.replace('&native_data_persist_writes', '&@').replace(
+        '&native_data_persist_present', '&native_data_persist_writes').replace('&@', '&native_data_persist_present'), 1)
+    relaxed = counted.replace('__ATOMIC_RELEASE', '__ATOMIC_RELAXED')
+    plain = (device / 'scripts/ufs-cases/bootlog-plain-loads.txt').read_text()
+    swapped = bootlog.replace(COUNT_LOADS[0] + COUNT_LOADS[1], COUNT_LOADS[1] + COUNT_LOADS[0], 1)
+    globals_row = bootlog.replace('(unsigned long long)pres,', '(unsigned long long)native_data_persist_present,', 1)
+    reds = ((unpatched.read_text(), pin_count.read_text() if pin_count.is_file() else '', bootlog, COUNT_PARTS[:5]),
+            (outside, counted, bootlog, COUNT_PARTS[:1]), (crossed, counted, bootlog, COUNT_PARTS[:1]),
+            (text, relaxed, bootlog, COUNT_PARTS[4:5]), (text, counted, plain, COUNT_PARTS[5:]),
+            (text, counted, swapped, COUNT_PARTS[5:]), (text, counted, globals_row, COUNT_PARTS[5:]))
+    failures = store_count_failures(text, counted, bootlog)
+    if failures or any(store_count_failures(*red) != list(parts) for *red, parts in reds):
+        raise SystemExit(f'NativeRamBlock.cpp store counts: {failures or "a red passes or fails another part"}')
+    passed('ramblock: patches/ramblock counts each store commit\'s pages and publishes present under bitLock, a '
+           'release store after the add, and BootLog loads present with acquire before the writes; the pin, a commit '
+           'counted outside bitLock, a relaxed publication and BootLog\'s plain or swapped loads refused')
     for line in host_cases(staged, unlocked, device, out / 'host', ram.parent,
                            unixnu / 'kits/ArmSmmu4K'):
         passed(line)

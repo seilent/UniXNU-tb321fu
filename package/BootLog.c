@@ -79,11 +79,13 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
            (unsigned long long)native_ufs_block_reads, (unsigned long long)native_ufs_block_failures);
   at = put(out, at, cap, row, sizeof row);
   if (native_data_persist_state) {
+    const uint64_t pres = __atomic_load_n(&native_data_persist_present, __ATOMIC_ACQUIRE);
+    const uint64_t wr = __atomic_load_n(&native_data_persist_writes, __ATOMIC_RELAXED);
     snprintf(row, sizeof row, "D st=%u hdr=%u gpt=%x/%x lba=%llx pres=%llu ld=%llu wr=%llu cm=%llu er=%llu pages=%llu",
              native_data_persist_state, native_data_persist_header, native_data_persist_gpt,
              native_data_persist_gpt_after,
-             (unsigned long long)native_data_persist_first_lba, (unsigned long long)native_data_persist_present,
-             (unsigned long long)native_data_persist_loaded, (unsigned long long)native_data_persist_writes,
+             (unsigned long long)native_data_persist_first_lba, (unsigned long long)pres,
+             (unsigned long long)native_data_persist_loaded, (unsigned long long)wr,
              (unsigned long long)native_data_persist_syncs, (unsigned long long)native_data_persist_errors,
              (unsigned long long)native_data_persist_pages);
     at = put(out, at, cap, "[data]", 8);

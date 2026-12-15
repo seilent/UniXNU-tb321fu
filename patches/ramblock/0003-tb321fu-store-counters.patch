@@ -1,0 +1,66 @@
+diff --git a/NativeRamBlock.cpp b/NativeRamBlock.cpp
+index 0c97e56..937a95e 100644
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -21,6 +21,7 @@
+ #include "PersistOverlay.h"
+ #include "DirectDisk.h"
+ #include "PersistStop.h"
++#include "PersistCount.h"
+ 
+ extern "C" {
+ extern unsigned long gPhysBase, gPhysSize;
+@@ -196,7 +197,8 @@ class NativeRamBlock : public IOBlockStorageDevice {
+     NativeRamBlock *disk; StoreOps &store;
+     bool operator()(uint64_t index, uint32_t count) {
+       IOLockLock(disk->bitLock);
+-      const bool ok = disk->overlay.commitRun(store, index, count);
++      const bool ok = persist::commitCounted(disk->overlay, store, index, count, &native_data_persist_writes,
++                                             &native_data_persist_present);
+       IOLockUnlock(disk->bitLock);
+       return ok;
+     }
+@@ -503,8 +505,8 @@ IOReturn NativeRamBlock::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 blo
+         while(n<kStagePages && i+n<=lastPage && sparse.pages[i+n]){memcpy(stage+(uint64_t)n*persist::kBlock,sparse.pages[i+n],persist::kBlock);++n;}
+         if(!n || !overlay.writeRun(store,i,n,stage)){persistFailed();break;}
+         __atomic_fetch_add(&native_data_persist_writes,n,__ATOMIC_RELAXED);
+-        __atomic_fetch_add(&native_data_persist_syncs,1,__ATOMIC_RELAXED);   // one run = one durable commit
+-        native_data_persist_present=overlay.present;
++        __atomic_fetch_add(&native_data_persist_syncs,1,__ATOMIC_RELAXED);
++        __atomic_store_n(&native_data_persist_present,overlay.present,__ATOMIC_RELEASE);
+         i+=n;
+       }
+     }
+@@ -569,10 +571,7 @@ IOReturn NativeRamBlock::directReadWrite(IOMemoryDescriptor *buffer, uint64_t of
+             write ? "write" : "read", static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(offset));
+   }
+   if (write && *actual) {
+-    __atomic_fetch_add(&native_data_persist_writes, (*actual + 4095) / 4096, __ATOMIC_RELAXED);
+     __atomic_fetch_add(&native_data_persist_syncs, 1, __ATOMIC_RELAXED);
+-    native_data_persist_present = overlay.present;
+-    // Write back: durable on the next synchronize, or on the idle timer.
+     if (writeBack) { IOLockLock(bitLock); unflushed = true; armFlush(); IOLockUnlock(bitLock); }
+   }
+   if (write) { IORWLockUnlock(flushRw); giveRange(first, last); }
+diff --git a/PersistCount.h b/PersistCount.h
+new file mode 100644
+index 0000000..c37dafd
+--- /dev/null
++++ b/PersistCount.h
+@@ -0,0 +1,16 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++#include <stdint.h>
++#include "PersistOverlay.h"
++
++namespace persist {
++template <class Ops>
++inline bool commitCounted(Overlay &ov, Ops &ops, uint64_t index, uint32_t count, volatile uint64_t *writes,
++                          volatile uint64_t *present)
++{
++  const bool ok = ov.commitRun(ops, index, count);
++  __atomic_fetch_add(writes, count, __ATOMIC_RELAXED);
++  __atomic_store_n(present, ov.present, __ATOMIC_RELEASE);
++  return ok;
++}
++}
