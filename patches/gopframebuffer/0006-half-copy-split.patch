@@ -1,0 +1,73 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index dca669b..e077c35 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -79,7 +79,7 @@ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t
+ extern "C" {volatile uint32_t native_legacy_formats[10];}
+ extern "C" {volatile uint64_t native_legacy_half_rows[9];}
+ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t native_legacy_half_rate;}
+-extern "C" {volatile uint64_t native_legacy_half_checks[10];volatile uint64_t native_legacy_half_first[5];}
++extern "C" {volatile uint64_t native_legacy_half_checks[13];volatile uint64_t native_legacy_half_first[5];}
+ extern "C" void native_legacy_held_observed(unsigned event,int status);
+ extern "C" volatile uint64_t native_gop_transfers __attribute__((weak_import));
+ static inline void countFormat(unsigned index) {native_legacy_formats[index]=native_legacy_formats[index]+1;}
+@@ -197,7 +197,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+         uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
+         uint32_t fence;bool known;
+     };
+-    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval;bool heldEnding,heldEnded,heldBacking,heldBehind;
++    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval;bool heldEnding,heldEnded,heldBacking,heldBehind,heldKnown;
+     const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
+     bool primary=false;
+     bool logicalPM=false;
+@@ -662,7 +662,7 @@ public:
+             halfValid=true;halfSince=full?0:halfSince+1;halfWidth=width;halfHeight=height;halfStride=sourceStride;halfRowBytes=rowBytes;
+             halfMapping=bootMapping;halfTransfers=transfers;
+             bool moved=false;
+-            uint32_t skipped=0;
++            uint32_t skipped=0,first=0,last=0;
+             for(uint32_t y=0;y<height;++y) {
+                 const bool converted=halfChanged[y>>3]&(1U<<(y&7));
+                 if(!converted && (!heldBehind || (skipped++&7)))continue;
+@@ -672,10 +672,19 @@ public:
+                 native_legacy_half_checks[at]=native_legacy_half_checks[at]+1;
+                 if(native_legacy_half_row_hash(row,width)!=halfHashes[y]) {
+                     native_legacy_half_checks[at+1]=native_legacy_half_checks[at+1]+1;
+-                    moved|=converted;
++                    if(converted) {
++                        if(!moved)first=y;
++                        last=y;
++                        moved=true;
++                    }
+                 }
+             }
+-            if(moved)native_legacy_half_checks[6]=native_legacy_half_checks[6]+1;
++            if(moved) {
++                const uint64_t kind=heldBehind?1:heldKnown?2:3;
++                native_legacy_half_checks[8+kind]=native_legacy_half_checks[8+kind]+1;
++                native_legacy_half_checks[12]=(nowUs()/1000)<<28|kind<<26|uint64_t(first&0x1fff)<<13|(last&0x1fff);
++                native_legacy_half_checks[6]=native_legacy_half_checks[6]+1;
++            }
+         }
+         native_legacy_half_rows[0]=native_legacy_half_rows[0]+counts[0];
+         native_legacy_half_rows[1]=native_legacy_half_rows[1]+counts[1];
+@@ -765,7 +774,7 @@ public:
+     void copyHeld(const HeldFrame &frame,bool slotted,uint64_t start) {
+         uint32_t submitted=0,retired=0,detail[3]={0,0,0};
+         const bool known=&native_adreno_fences_detail && native_adreno_fences_detail(&submitted,&retired,detail);
+-        heldBehind=false;
++        heldBehind=false;heldKnown=known && frame.known;
+         if(!known || !frame.known) {
+             native_legacy_half_checks[2]=native_legacy_half_checks[2]+1;
+         } else {
+@@ -784,7 +793,7 @@ public:
+         native_legacy_held_observed(slotted?1:2,0);
+         IOReturn result=copyHalf(frame.memory,frame.allocation,frame.sourceStride,frame.rowBytes,frame.width,frame.height,
+                                  frame.length);
+-        heldBehind=false;
++        heldBehind=false;heldKnown=false;
+         uint64_t end=mach_absolute_time();
+         IOWorkLoop *loop=getWorkLoop();
+         if(loop) {

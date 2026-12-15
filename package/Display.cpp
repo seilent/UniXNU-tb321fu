@@ -38,7 +38,7 @@ extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" volatile uint64_t native_legacy_half_rows[9];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
-extern "C" volatile uint64_t native_legacy_half_checks[10];
+extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
@@ -353,9 +353,12 @@ static void loadReport(void)
            (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
            (uint32_t)held[11]);
     if (native_legacy_swap_accepted_count) {
-        uint64_t checks[10];
-        for (unsigned i = 0; i < 10; i++) {
-            checks[i] = native_legacy_half_checks[i];
+        uint64_t checks[13];
+        checks[6] = native_legacy_half_checks[6];
+        for (unsigned i = 0; i < 13; i++) {
+            if (i != 6) {
+                checks[i] = native_legacy_half_checks[i];
+            }
         }
         printf("tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n",
                (unsigned long long)checks[0], (unsigned long long)checks[1], (unsigned long long)checks[2],
@@ -363,6 +366,12 @@ static void loadReport(void)
         printf("tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n",
                (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
                (unsigned long long)checks[8], (unsigned long long)checks[7]);
+        static const char *const kinds[4] = {"none", "behind", "not", "unknown"};
+        const uint64_t band = checks[12];
+        printf("tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu "
+               "ms, %.7s\n", (unsigned long long)checks[9], (unsigned long long)checks[10],
+               (unsigned long long)checks[11], (uint32_t)((band >> 13) & 0x1fff), (uint32_t)(band & 0x1fff),
+               (unsigned long long)(band >> 28), kinds[(band >> 26) & 3]);
     }
     native_tb321fu_tasks_report();
 }
