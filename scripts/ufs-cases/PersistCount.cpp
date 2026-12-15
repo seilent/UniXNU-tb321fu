@@ -5,8 +5,11 @@
 #include <cstring>
 #include <initializer_list>
 #include <vector>
-#include "DirectDisk.h"
 #include "PersistCount.h"
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#include "DirectDisk.h"
+#pragma clang diagnostic pop
 
 static volatile uint64_t wr, pres;
 
