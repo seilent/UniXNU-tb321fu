@@ -9,6 +9,9 @@ namespace touch {
 static const unsigned kContacts = 10, kContactBytes = 6, kSumBytes = 65, kFrameBytes = 79, kStatusId = 30;
 static const uint16_t kMaxX = 15999, kMaxY = 25599;
 static const unsigned kReportBytes = 62, kReportId = 1, kFeatureId = 2;
+static const uint32_t kUsagePage = 0x0d, kUsage = 4, kVendorId = 0;
+static const int32_t kProbeScore = 1000000;
+static const char kTransport[] = "SPI", kManufacturer[] = "Novatek";
 
 static const uint32_t kRcg = 0x183c8, kCmdDfsr = kRcg + 0x14, kPerfDfsr = kRcg + 0x1c, kPerfM = kRcg + 0x5c;
 static const uint32_t kPerfN = kRcg + 0x9c, kDfsEnable = 1u << 0;
@@ -56,6 +59,7 @@ static const unsigned kVersionBytes = 38, kBlock = 4096, kTable = 0x30, kEntry =
 static const uint32_t kChunk = 64512;
 
 enum Kind { kFrameContacts, kFrameFault, kFrameIdle, kFrameSum, kFrameStatus };
+enum EventsState { kEventsRead, kEventsNoDriver, kEventsNoClient, kEventsNoState, kEventsNoSerialize, kEventsNoParse };
 
 struct Contact {
     uint8_t id;
@@ -76,6 +80,26 @@ struct Slots {
 struct Change {
     unsigned filled, downs, ups;
     uint16_t downIds, upIds;
+};
+
+struct Reports {
+    unsigned first, count;
+    uint8_t bytes[2][kReportBytes];
+};
+
+struct Sent {
+    unsigned inRange, changed, lifts;
+};
+
+struct Held {
+    bool held, number;
+    uint32_t value;
+    const char *text;
+};
+
+struct Fit {
+    Held page, usage, primaryPage, primary, transport, vendor, product, mask, manufacturer;
+    bool pairsFit, array, arrayHas, arrayMasked, lacked;
 };
 
 struct Dfs {
@@ -231,13 +255,15 @@ static inline void slotFill(uint8_t *report, unsigned slot, uint8_t flags, uint8
     at[5] = (uint8_t)(y >> 8);
 }
 
-static inline Change reportPack(Slots &state, const Frame &frame, uint8_t *report)
+static inline Change reportPack(Slots &state, const Frame &frame, Reports &out)
 {
     Change change = {};
+    uint8_t *lift = out.bytes[0], *report = out.bytes[1];
     for (unsigned at = 0; at < kReportBytes; at++) {
+        lift[at] = 0;
         report[at] = 0;
     }
-    report[0] = kReportId;
+    lift[0] = report[0] = kReportId;
     uint16_t now = 0;
     for (unsigned index = 0; index < frame.count; index++) {
         const Contact &contact = frame.contacts[index];
@@ -252,6 +278,7 @@ static inline Change reportPack(Slots &state, const Frame &frame, uint8_t *repor
         }
         state.x[contact.id] = contact.x;
         state.y[contact.id] = contact.y;
+        slotFill(lift, change.filled, 7, contact.id, contact.x, contact.y);
         slotFill(report, change.filled++, 7, contact.id, contact.x, contact.y);
     }
     for (unsigned id = 1; id <= kContacts; id++) {
@@ -259,12 +286,78 @@ static inline Change reportPack(Slots &state, const Frame &frame, uint8_t *repor
         if ((state.down & bit) && !(now & bit)) {
             change.ups++;
             change.upIds |= bit;
+            slotFill(lift, change.filled, 6, (uint8_t)id, state.x[id], state.y[id]);
             slotFill(report, change.filled++, 4, (uint8_t)id, state.x[id], state.y[id]);
         }
     }
     state.down = now;
-    report[kReportBytes - 1] = (uint8_t)change.filled;
+    lift[kReportBytes - 1] = report[kReportBytes - 1] = (uint8_t)change.filled;
+    out.first = change.ups ? 0 : 1;
+    out.count = change.filled ? 2 - out.first : 0;
     return change;
+}
+
+static inline Sent reportCount(const uint8_t *report, const uint8_t *last)
+{
+    Sent sent = {};
+    for (unsigned slot = 0; slot < kContacts; slot++) {
+        const uint8_t *at = report + 1 + slot * kContactBytes, *was = last + 1 + slot * kContactBytes;
+        if (!(at[0] & 2)) {
+            continue;
+        }
+        sent.inRange++;
+        sent.lifts += at[0] == 6;
+        for (unsigned byte = 0; byte < kContactBytes; byte++) {
+            if (at[byte] != was[byte]) {
+                sent.changed++;
+                break;
+            }
+        }
+    }
+    return sent;
+}
+
+static inline bool heldAs(const Held &key, uint32_t wanted)
+{
+    return !key.held || (key.number && key.value == wanted);
+}
+
+static inline bool textIs(const char *text, const char *wanted)
+{
+    while (*text && *text == *wanted) {
+        text++;
+        wanted++;
+    }
+    return *text == *wanted;
+}
+
+static inline bool textHeldAs(const Held &key, const char *wanted)
+{
+    return !key.held || (key.text && textIs(key.text, wanted));
+}
+
+static inline bool usageFits(const Held &page, const Held &usage)
+{
+    return !page.number || (page.value == kUsagePage && (!usage.number || usage.value == kUsage));
+}
+
+static inline bool productFits(const Fit &fit, uint32_t product)
+{
+    const bool star = fit.product.text && textIs(fit.product.text, "*");
+    const bool id = fit.product.number && fit.product.value == product;
+    const bool masked = fit.product.number && fit.mask.number, arrayMasked = fit.array && fit.mask.number;
+    const bool maskHit = masked && (fit.product.value & fit.mask.value) == (product & fit.mask.value);
+    if (star || id || (fit.array && fit.arrayHas) || maskHit || (arrayMasked && fit.arrayMasked)) {
+        return true;
+    }
+    return !fit.product.held && !fit.array && !masked && !arrayMasked;
+}
+
+static inline bool personalityFits(const Fit &fit, uint32_t product)
+{
+    return heldAs(fit.primaryPage, kUsagePage) && heldAs(fit.primary, kUsage) && fit.pairsFit &&
+           usageFits(fit.page, fit.usage) && textHeldAs(fit.transport, kTransport) && heldAs(fit.vendor, kVendorId) &&
+           productFits(fit, product) && textHeldAs(fit.manufacturer, kManufacturer) && !fit.lacked;
 }
 
 template <class Read> static inline Dfs dfsRead(Read read)

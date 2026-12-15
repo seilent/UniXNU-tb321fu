@@ -1,6 +1,7 @@
 // Copyright (c) 2026, UniXNU contributors. All rights reserved.
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <IOKit/IOBufferMemoryDescriptor.h>
+#include <IOKit/IOCatalogue.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <kern/clock.h>
@@ -8,7 +9,10 @@
 #include <libkern/OSKextLib.h>
 #include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSOrderedSet.h>
+#include <libkern/c++/OSSerialize.h>
 #include <libkern/c++/OSString.h>
+#include <libkern/c++/OSUnserialize.h>
 #include <pexpert/pexpert.h>
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-anon-enum-enum-conversion"
@@ -78,6 +82,7 @@ struct Gpi {
 struct Counts {
     uint32_t frames, latches, rises, unlatched, good, fresh, gap, last;
     uint32_t reports, contacts, releases, faults, sums, status, idle, errors;
+    uint32_t inRange, changed, lifts;
 };
 
 struct Upload {
@@ -103,11 +108,11 @@ public:
     }
     OSString *newTransportString() const override
     {
-        return OSString::withCString("SPI");
+        return OSString::withCString(touch::kTransport);
     }
     OSString *newManufacturerString() const override
     {
-        return OSString::withCString("Novatek");
+        return OSString::withCString(touch::kManufacturer);
     }
     OSString *newProductString() const override
     {
@@ -115,15 +120,15 @@ public:
     }
     OSNumber *newPrimaryUsagePageNumber() const override
     {
-        return OSNumber::withNumber(0x0d, 32);
+        return OSNumber::withNumber(touch::kUsagePage, 32);
     }
     OSNumber *newPrimaryUsageNumber() const override
     {
-        return OSNumber::withNumber(4, 32);
+        return OSNumber::withNumber(touch::kUsage, 32);
     }
     OSNumber *newVendorIDNumber() const override
     {
-        return OSNumber::withNumber(0ull, 32);
+        return OSNumber::withNumber(touch::kVendorId, 32);
     }
     OSNumber *newProductIDNumber() const override
     {
@@ -150,6 +155,7 @@ static Counts counts;
 static char uuid[40];
 static uint64_t phase = kPhaseNone;
 static int beatCpu = kBeatPending;
+static uint32_t otherDriver, kernelBound;
 
 static uint32_t uptimeMs(void);
 
@@ -679,6 +685,47 @@ static bool digitizerPair(IORegistryEntry *driver)
     return paired;
 }
 
+static bool kernelKind(IORegistryEntry *entry)
+{
+    OSObject *server = entry->copyProperty("IOUserServerName");
+    const bool kernel = !server && !strcmp(entry->getMetaClass()->getClassName(), "IOHIDEventDriver");
+    OSSafeReleaseNULL(server);
+    return kernel;
+}
+
+static unsigned kindsBelow(IORegistryEntry *provider)
+{
+    unsigned kinds = 0;
+    OSIterator *children = provider ? provider->getChildIterator(gIOServicePlane) : nullptr;
+    while (OSObject *child = children ? children->getNextObject() : nullptr) {
+        IORegistryEntry *entry = OSDynamicCast(IORegistryEntry, child);
+        kinds += entry && entry->metaCast("IOHIDEventDriver");
+    }
+    OSSafeReleaseNULL(children);
+    return kinds;
+}
+
+static void boundLine(IORegistryEntry *driver)
+{
+    OSObject *score = driver->copyProperty(kIOProbeScoreKey), *bundle = driver->copyProperty(kCFBundleIdentifierKey);
+    OSObject *server = driver->copyProperty("IOUserServerName"), *digitizer = driver->copyProperty("Digitizer");
+    OSObject *mask = driver->copyProperty("SupportedHIDEventMask");
+    OSNumber *scoreNumber = OSDynamicCast(OSNumber, score), *maskNumber = OSDynamicCast(OSNumber, mask);
+    OSString *bundleName = OSDynamicCast(OSString, bundle);
+    OSDictionary *properties = OSDynamicCast(OSDictionary, digitizer);
+    const unsigned dispatch = properties ? properties->getObject("collectionDispatch") == kOSBooleanTrue : 2;
+    printf("tb321fu touch: bound %.32s, kinds %u, score %d, bundle %.40s, dext %u, dispatch %u mask %016llx\n",
+           driver->getMetaClass()->getClassName(), kindsBelow(driver->getParentEntry(gIOServicePlane)),
+           scoreNumber ? static_cast<int>(scoreNumber->unsigned32BitValue()) : 0,
+           bundleName ? bundleName->getCStringNoCopy() : "none", static_cast<unsigned>(server != nullptr), dispatch,
+           maskNumber ? maskNumber->unsigned64BitValue() : 0ull);
+    OSSafeReleaseNULL(mask);
+    OSSafeReleaseNULL(digitizer);
+    OSSafeReleaseNULL(server);
+    OSSafeReleaseNULL(bundle);
+    OSSafeReleaseNULL(score);
+}
+
 static void publishOn(IORegistryEntry *entry)
 {
     entry->setProperty("Built-In", true);
@@ -713,12 +760,14 @@ static void publishMain(void *context, wait_result_t)
     IOService *device = static_cast<IOService *>(context);
     IORegistryEntry *published = nullptr;
     unsigned publishes = 0;
+    bool bound = false, other = false;
     uint32_t stopAt = 180000;
     const uint64_t start = mach_absolute_time();
     for (uint32_t ms = 0; ms < stopAt; ms = sinceUs(start) / 1000) {
         IORegistryEntry *driver = eventDriver(device, 4);
         if (driver) {
-            if (driver != published || !digitizerPair(driver)) {
+            const bool kernel = kernelKind(driver);
+            if (kernel && !other && (driver != published || !digitizerPair(driver))) {
                 publishOn(driver);
                 if (IORegistryEntry *provider = driver->getParentEntry(gIOServicePlane)) {
                     publishOn(provider);
@@ -733,14 +782,33 @@ static void publishMain(void *context, wait_result_t)
                     published = driver;
                 }
             }
-            IOService *service = OSDynamicCast(IOService, published);
-            if (stopAt == 180000 && service && (service->getState() & kIOServiceRegisteredState) &&
-                ms + 10000 < stopAt) {
+            IOService *service = OSDynamicCast(IOService, driver);
+            const bool registered = service && (service->getState() & kIOServiceRegisteredState);
+            if (registered && !bound) {
+                bound = true;
+                boundLine(driver);
+            }
+            if (registered && kernel) {
+                __atomic_store_n(&kernelBound, 1u, __ATOMIC_RELEASE);
+            } else if (registered && !other) {
+                other = true;
+                __atomic_store_n(&otherDriver, 1u, __ATOMIC_RELEASE);
+            }
+            if (stopAt == 180000 && registered && ms + 10000 < stopAt) {
                 stopAt = ms + 10000;
             }
             driver->release();
         }
         IOSleep(2);
+    }
+    if (!bound) {
+        if (IORegistryEntry *driver = eventDriver(device, 4)) {
+            boundLine(driver);
+            if (!kernelKind(driver)) {
+                __atomic_store_n(&otherDriver, 1u, __ATOMIC_RELEASE);
+            }
+            driver->release();
+        }
     }
     const char *names[kBelow] = {"none", "none", "none", "none"};
     unsigned count = 0;
@@ -749,6 +817,135 @@ static void publishMain(void *context, wait_result_t)
     OSSafeReleaseNULL(published);
     device->release();
     thread_terminate(current_thread());
+}
+
+static bool textSet(OSDictionary *dict, const char *key, const char *value)
+{
+    OSString *text = OSString::withCString(value);
+    const bool set = text && dict->setObject(key, text);
+    OSSafeReleaseNULL(text);
+    return set;
+}
+
+static bool numberSet(OSDictionary *dict, const char *key, uint32_t value)
+{
+    OSNumber *number = OSNumber::withNumber(value, 32);
+    const bool set = number && dict->setObject(key, number);
+    OSSafeReleaseNULL(number);
+    return set;
+}
+
+static OSDictionary *personalityNew(uint32_t product)
+{
+    OSDictionary *dict = OSDictionary::withCapacity(12);
+    const bool built = dict && textSet(dict, kIOClassKey, "IOHIDEventDriver") &&
+                       textSet(dict, kIOProviderClassKey, "IOHIDInterface") &&
+                       textSet(dict, kCFBundleIdentifierKey, "com.apple.iokit.IOHIDFamily") &&
+                       numberSet(dict, "VendorID", touch::kVendorId) && numberSet(dict, "ProductID", product) &&
+                       textSet(dict, "Transport", touch::kTransport) &&
+                       numberSet(dict, "DeviceUsagePage", touch::kUsagePage) &&
+                       numberSet(dict, "DeviceUsage", touch::kUsage) && textSet(dict, "displayUUID", uuid) &&
+                       dict->setObject("Built-In", kOSBooleanTrue) &&
+                       dict->setObject("DisplayIntegrated", kOSBooleanTrue) &&
+                       numberSet(dict, kIOProbeScoreKey, static_cast<uint32_t>(touch::kProbeScore));
+    if (!built) {
+        OSSafeReleaseNULL(dict);
+    }
+    return dict;
+}
+
+static touch::Held heldOf(OSDictionary *dict, const char *key)
+{
+    OSObject *value = dict->getObject(key);
+    OSNumber *number = OSDynamicCast(OSNumber, value);
+    OSString *text = OSDynamicCast(OSString, value);
+    return {value != nullptr, number != nullptr, number ? number->unsigned32BitValue() : 0,
+            text ? text->getCStringNoCopy() : nullptr};
+}
+
+static bool fits(OSDictionary *entry, uint32_t product)
+{
+    static const char *const lacked[] = {"LocationID", "ModelNumber", "VersionNumber", "SerialNumber",
+                                         "PhysicalDeviceUniqueID", "BootProtocol", "HIDDefaultBehavior",
+                                         "HIDCompatibilityInterface"};
+    touch::Fit fit = {heldOf(entry, "DeviceUsagePage"), heldOf(entry, "DeviceUsage"), heldOf(entry, "PrimaryUsagePage"),
+                      heldOf(entry, "PrimaryUsage"), heldOf(entry, "Transport"), heldOf(entry, "VendorID"),
+                      heldOf(entry, "ProductID"), heldOf(entry, "ProductIDMask"), heldOf(entry, "Manufacturer"),
+                      true, false, false, false, false};
+    OSArray *pairs = OSDynamicCast(OSArray, entry->getObject("DeviceUsagePairs"));
+    for (unsigned at = 0; pairs && at < pairs->getCount(); at++) {
+        if (OSDictionary *pair = OSDynamicCast(OSDictionary, pairs->getObject(at))) {
+            fit.pairsFit = touch::usageFits(heldOf(pair, "DeviceUsagePage"), heldOf(pair, "DeviceUsage"));
+            if (fit.pairsFit) {
+                break;
+            }
+        }
+    }
+    OSArray *products = OSDynamicCast(OSArray, entry->getObject("ProductIDArray"));
+    fit.array = products != nullptr;
+    for (unsigned at = 0; products && at < products->getCount(); at++) {
+        if (OSNumber *number = OSDynamicCast(OSNumber, products->getObject(at))) {
+            const uint32_t value = number->unsigned32BitValue();
+            fit.arrayHas = fit.arrayHas || value == product;
+            fit.arrayMasked = fit.arrayMasked ||
+                              (fit.mask.number && (value & fit.mask.value) == (product & fit.mask.value));
+        }
+    }
+    for (const char *key : lacked) {
+        fit.lacked = fit.lacked || entry->getObject(key);
+    }
+    return touch::personalityFits(fit, product);
+}
+
+static int32_t scoreOf(OSDictionary *entry)
+{
+    OSNumber *score = OSDynamicCast(OSNumber, entry->getObject(kIOProbeScoreKey));
+    return score ? static_cast<int32_t>(score->unsigned32BitValue()) : 0;
+}
+
+static bool personalityAdd(uint32_t product)
+{
+    OSDictionary *personality = personalityNew(product);
+    const OSObject *objects[1] = {personality};
+    OSArray *array = personality ? OSArray::withObjects(objects, 1, 1) : nullptr;
+    const bool added = array && gIOCatalogue->addDrivers(array, false);
+    OSSafeReleaseNULL(array);
+    OSDictionary *table = OSDictionary::withCapacity(1);
+    OSOrderedSet *set = nullptr;
+    SInt32 generation = 0;
+    if (table && textSet(table, kIOProviderClassKey, "IOHIDInterface")) {
+        set = gIOCatalogue->findDrivers(table, &generation);
+    }
+    OSSafeReleaseNULL(table);
+    const unsigned interfaces = set ? set->getCount() : 0;
+    unsigned found = 0, dexts = 0, fit = 0;
+    int32_t top = 0;
+    OSDictionary *best = nullptr;
+    for (unsigned at = 0; at < interfaces; at++) {
+        OSDictionary *entry = OSDynamicCast(OSDictionary, set->getObject(at));
+        found += entry && entry == personality;
+        if (!entry || !entry->getObject("IOUserServerName")) {
+            continue;
+        }
+        dexts++;
+        if (!fits(entry, product)) {
+            continue;
+        }
+        const int32_t score = scoreOf(entry);
+        if (!fit++ || score > top) {
+            top = score;
+            best = entry;
+        }
+    }
+    OSString *category = best ? OSDynamicCast(OSString, best->getObject(kIOMatchCategoryKey)) : nullptr;
+    OSString *userClass = best ? OSDynamicCast(OSString, best->getObject(kIOUserClassKey)) : nullptr;
+    printf("tb321fu touch: personality, added %u found %u, score %d product %04x, interface %u dext %u fit %u, top %d "
+           "%.24s %.32s\n", static_cast<unsigned>(added), found, touch::kProbeScore, product, interfaces, dexts, fit,
+           top, !category || category->isEqualTo(kIODefaultMatchCategoryKey) ? "default" : category->getCStringNoCopy(),
+           userClass ? userClass->getCStringNoCopy() : "none");
+    OSSafeReleaseNULL(set);
+    OSSafeReleaseNULL(personality);
+    return added && found == 1;
 }
 
 static Tb321fuTouch *hidStart(uint32_t product, IOBufferMemoryDescriptor *&report)
@@ -774,6 +971,12 @@ static Tb321fuTouch *hidStart(uint32_t product, IOBufferMemoryDescriptor *&repor
         device->setProperty("DisplayIntegrated", true);
         device->setProperty("displayUUID", uuid);
         device->setProperty("kUSBContainerID", uuid);
+        if (!personalityAdd(product)) {
+            OSSafeReleaseNULL(resource);
+            OSSafeReleaseNULL(object);
+            OSSafeReleaseNULL(report);
+            refuse("hid personality");
+        }
         attached = device->attach(resource);
     }
     if (attached) {
@@ -817,7 +1020,7 @@ static void contactLine(unsigned &lines, unsigned id, const char *what, uint16_t
 }
 
 static void frameUse(const uint8_t *frame, touch::Slots &slots, Tb321fuTouch *device,
-                     IOBufferMemoryDescriptor *report, unsigned &lines)
+                     IOBufferMemoryDescriptor *report, uint8_t *sent, unsigned &lines)
 {
     const touch::Frame parsed = touch::frameParse(frame);
     switch (parsed.kind) {
@@ -836,8 +1039,8 @@ static void frameUse(const uint8_t *frame, touch::Slots &slots, Tb321fuTouch *de
     default:
         break;
     }
-    uint8_t bytes[touch::kReportBytes];
-    const touch::Change change = touch::reportPack(slots, parsed, bytes);
+    touch::Reports reports;
+    const touch::Change change = touch::reportPack(slots, parsed, reports);
     counts.contacts += change.downs;
     counts.releases += change.ups;
     for (unsigned id = 1; id <= touch::kContacts; id++) {
@@ -848,19 +1051,67 @@ static void frameUse(const uint8_t *frame, touch::Slots &slots, Tb321fuTouch *de
             contactLine(lines, id, "up", slots.x[id], slots.y[id]);
         }
     }
-    if (!change.filled || !device) {
+    if (!device || !__atomic_load_n(&kernelBound, __ATOMIC_ACQUIRE)) {
         return;
     }
-    memcpy(report->getBytesNoCopy(), bytes, sizeof(bytes));
-    if (device->handleReport(report, kIOHIDReportTypeInput, 0) == kIOReturnSuccess) {
+    for (unsigned at = reports.first; at < reports.first + reports.count; at++) {
+        memcpy(report->getBytesNoCopy(), reports.bytes[at], touch::kReportBytes);
+        if (device->handleReport(report, kIOHIDReportTypeInput, 0) != kIOReturnSuccess) {
+            continue;
+        }
+        const touch::Sent counted = touch::reportCount(reports.bytes[at], sent);
         counts.reports++;
+        counts.inRange += counted.inRange;
+        counts.changed += counted.changed;
+        counts.lifts += counted.lifts;
+        memcpy(sent, reports.bytes[at], touch::kReportBytes);
     }
+}
+
+static void eventsLine(IOService *device)
+{
+    IORegistryEntry *driver = eventDriver(device, 4), *client = nullptr;
+    const bool found = driver != nullptr;
+    const char *on = found ? driver->getMetaClass()->getClassName() : "none";
+    unsigned clients = 0;
+    OSIterator *children = found ? driver->getChildIterator(gIOServicePlane) : nullptr;
+    while (OSObject *child = children ? children->getNextObject() : nullptr) {
+        IORegistryEntry *entry = OSDynamicCast(IORegistryEntry, child);
+        if (entry && entry->metaCast("IOHIDEventServiceUserClient") && !clients++) {
+            entry->retain();
+            client = entry;
+        }
+    }
+    OSSafeReleaseNULL(children);
+    OSObject *debug = client ? client->copyProperty("DebugState") : nullptr;
+    OSSerialize *text = debug ? OSSerialize::withCapacity(4096) : nullptr;
+    const bool serialized = text && debug->serialize(text);
+    OSObject *parsed = serialized ? OSUnserializeXML(text->text()) : nullptr;
+    OSDictionary *values = OSDynamicCast(OSDictionary, parsed);
+    OSNumber *count = values ? OSDynamicCast(OSNumber, values->getObject("EnqueueEventCount")) : nullptr;
+    OSNumber *type = values ? OSDynamicCast(OSNumber, values->getObject("LastEventType")) : nullptr;
+    OSNumber *dropped = values ? OSDynamicCast(OSNumber, values->getObject("DroppedEventCount")) : nullptr;
+    const unsigned state = !found        ? touch::kEventsNoDriver
+                           : !client     ? touch::kEventsNoClient
+                           : !debug      ? touch::kEventsNoState
+                           : !serialized ? touch::kEventsNoSerialize
+                           : !values     ? touch::kEventsNoParse
+                                         : touch::kEventsRead;
+    printf("tb321fu touch: events on %.32s, clients %u state %u, count %llu type %u dropped %u, in range %u changed %u "
+           "lifts %u\n", on, clients, state, count ? count->unsigned64BitValue() : 0ull,
+           type ? type->unsigned32BitValue() : 0u, dropped ? dropped->unsigned32BitValue() : 0u, counts.inRange,
+           counts.changed, counts.lifts);
+    OSSafeReleaseNULL(driver);
+    OSSafeReleaseNULL(parsed);
+    OSSafeReleaseNULL(text);
+    OSSafeReleaseNULL(debug);
+    OSSafeReleaseNULL(client);
 }
 
 static void touchLoop(uint32_t started, uint32_t product)
 {
     touch::Slots slots = {};
-    uint8_t frame[touch::kFrameBytes], last[touch::kFrameBytes] = {};
+    uint8_t frame[touch::kFrameBytes], last[touch::kFrameBytes] = {}, sent[touch::kReportBytes] = {};
     Tb321fuTouch *device = nullptr;
     IOBufferMemoryDescriptor *report = nullptr;
     unsigned lines = 0;
@@ -869,6 +1120,9 @@ static void touchLoop(uint32_t started, uint32_t product)
     bool latchedSince = false;
     for (;;) {
         IOSleep(kPollMs);
+        if (__atomic_load_n(&otherDriver, __ATOMIC_ACQUIRE)) {
+            refuse("hid driver");
+        }
         now = uptimeMs();
         const uint32_t status = mmioRead(tlmm[kIrq], kIntrStatus), level = mmioRead(tlmm[kIrq], kIo);
         if ((level & kIoIn) && !(io & kIoIn)) {
@@ -909,7 +1163,7 @@ static void touchLoop(uint32_t started, uint32_t product)
                 lastLatch = now;
                 counts.last = now;
                 latchedSince = false;
-                frameUse(frame, slots, device, report, lines);
+                frameUse(frame, slots, device, report, sent, lines);
             }
             if (!rc) {
                 memcpy(last, frame, sizeof(frame));
@@ -936,6 +1190,9 @@ static void touchLoop(uint32_t started, uint32_t product)
             printf("tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors "
                    "%u\n", counts.reports, counts.contacts, counts.releases, counts.faults, counts.sums, counts.status,
                    counts.idle, counts.errors);
+            if (device) {
+                eventsLine(device);
+            }
             counts.gap = 0;
         }
     }
