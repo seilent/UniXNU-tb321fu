@@ -82,7 +82,7 @@ static const uint64_t kCoherenceIova = 0x18000000;
 static const uint32_t kRIb1Base = 0x928, kRIb1Rem = 0x92a, kRIb2Base = 0x92b, kRIb2Rem = 0x92d, kRBvRptr = 0xa66;
 static const uint32_t kRRoqIb1 = 0x93a, kRRoqIb2 = 0x93b, kRRoqAvail1 = 0x949, kRRoqAvail2 = 0x94a, kRPerfCp0 = 0x300;
 static const uint32_t kRAlwaysOn = 0x980, kPowerXoclk0 = 0x14110, kStallRptr = 10, kRingWords = GpuRingBytes / 4;
-static const uint32_t kRbbmSamples = 32, kRbbmBlocks = 0x003ffff8, kRbbmCp = 0x00c00007;
+static const uint32_t kRbbmSamples = 32, kRbbmBlocks = 0x003ffff8, kRbbmCp = 0x00c00007, kRbbmCxAhb = 0x1;
 
 static NativeAdrenoSubmit submitter;
 static NativeAdrenoTimer cpTimer;
@@ -552,7 +552,7 @@ static uint64_t gmuCounter(uint32_t offset)
 
 static void rbbmReport(void)
 {
-    unsigned samples = 0, pending = 0, unknown = 0, blocks = 0, cp = 0, idle = 0, other = 0;
+    unsigned samples = 0, pending = 0, unknown = 0, blocks = 0, cp = 0, idle = 0, other = 0, clear = 0;
     uint32_t any = 0, last = 0;
     for (; samples < kRbbmSamples && !(mmioRead(gmu.core, kSptprac) & kGxOff); samples++) {
         uint32_t submitted = 0, retired = 0;
@@ -560,13 +560,14 @@ static void rbbmReport(void)
         const uint32_t status = gpuRead(kRStatus);
         any |= status;
         last = status;
+        clear += !(status & kRbbmCxAhb);
         if (!known) {
             unknown++;
         } else if (static_cast<int32_t>(retired - submitted) < 0) {
             pending++;
             if (status & kRbbmBlocks) {
                 blocks++;
-            } else if (!status) {
+            } else if (!(status & ~kRbbmCxAhb)) {
                 idle++;
             } else if (!(status & ~kRbbmCp)) {
                 cp++;
@@ -580,8 +581,8 @@ static void rbbmReport(void)
         printf("tb321fu gpu: metal rbbm, gx off\n");
         return;
     }
-    printf("tb321fu gpu: metal rbbm, samples %u pending %u unknown %u, blocks %u cp %u idle %u other %u, any %08x "
-           "last %08x\n", samples, pending, unknown, blocks, cp, idle, other, any, last);
+    printf("tb321fu gpu: metal rbbm, samples %u pending %u unknown %u, blocks %u cp %u idle %u other %u, bit0 clear "
+           "%u, any %08x last %08x\n", samples, pending, unknown, blocks, cp, idle, other, clear, any, last);
 }
 
 static void ringReport(void)
