@@ -20,11 +20,11 @@ PREPARED_PROBE = ['--no-reset']
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
                    '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
-                   '7q-first', '7q', '7r-first', '7r')
+                   '7q-first', '7q', '7r-first', '7r', '7s-first', '7s')
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
           '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r',
-          'routine')
+          '7s-first', '7s', 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -38,11 +38,11 @@ RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
                 '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
-                '7q-first', '7q', '7r-first', '7r')
+                '7q-first', '7q', '7r-first', '7r', '7s-first', '7s')
 HELD_STAGES = ('7n-first', '7n')
-SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r')
-LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r')
-TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r')
+SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7s-first', '7s')
+LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7s-first', '7s')
+TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r', '7s-first', '7s')
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
@@ -86,7 +86,9 @@ FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first
                    '7q-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
                    '7q': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
                    '7r-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
-                   '7r': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
+                   '7r': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
+                   '7s-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
+                   '7s': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
               for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -127,7 +129,7 @@ def expected(stage):
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
     if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first',
-                 '7m-first', '7n-first', '7o-first', '7p-first', '7q-first', '7r-first'):
+                 '7m-first', '7n-first', '7o-first', '7p-first', '7q-first', '7r-first', '7s-first'):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
