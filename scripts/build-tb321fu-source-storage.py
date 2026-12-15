@@ -23,12 +23,20 @@ ALLOWED = {
     '0003-tb321fu-probe-readout.patch': {'NativeUfs.cpp': {'lines': ((824, 859), (2167, 2216))}},
     '0004-tb321fu-host-lock-busy.patch': {'RootCommands.h': {'lines': ((240, 257), (266, 274), (282, 341))}},
     '0005-tb321fu-touch-stream.patch': {'NativeUfs.cpp': {'lines': ((988, 988), (1040, 1040), (1346, 1346))}},
+    '0006-tb321fu-touch-translate.patch': {'NativeUfs.cpp': {'lines': ((1077, 1084),), 'after': (40,)},
+                                           'SmmuTakeover.h': {'after': (127,)},
+                                           'on': '0005-tb321fu-touch-stream.patch',
+                                           'alone': {'NativeUfs.cpp': {'lines': ((990, 1006), (1066, 1097),
+                                                                                 (1139, 1146), (1408, 1408)),
+                                                                       'after': (40,)},
+                                                     'SmmuTakeover.h': {'after': (127,)}}},
 }
 LOCK = '0004-tb321fu-host-lock-busy.patch'
 FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.patch', 'RootQueue.h:18:'),
             ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'),
             ('allowlist-host-window.patch', 'RootCommands.h:278:'))
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
+KIT_CALLS = ('_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext', '_ArmSmmu4KValidateContextReadback')
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
            '_native_ram_block_volume_seed', '_sheng_boot_watchdog_policy', '_boot_log_start',
            '_native_key_store_start', '_native_aks_device_id', '_native_keyevents_allocate', '_native_initproc_trace')
@@ -101,7 +109,7 @@ def store_stop_failures(text):
     return failures
 
 
-def stage(refer, commit, out, patches):
+def stage(refer, commit, out, patches, base=()):
     subprocess.run(['git', '-C', str(refer), 'cat-file', '-e', f'{commit}^{{commit}}'], check=True)
     if out.exists():
         shutil.rmtree(out)
@@ -112,6 +120,10 @@ def stage(refer, commit, out, patches):
     subprocess.run(['git', 'init', '-q', str(out)], check=True)
     subprocess.run(git + ['add', '-A'], check=True)
     subprocess.run(git + ['commit', '-q', '-m', commit], check=True)
+    for patch in base:
+        subprocess.run(git + ['apply', str(patch)], check=True)
+        subprocess.run(git + ['add', '-A'], check=True)
+        subprocess.run(git + ['commit', '-q', '-m', patch.name], check=True)
     for patch in patches:
         subprocess.run(git + ['apply', str(patch)], check=True)
     subprocess.run(git + ['add', '-A'], check=True)
@@ -128,6 +140,8 @@ def every_patch():
     union = {}
     for allowed in ALLOWED.values():
         for name, spans in allowed.items():
+            if name in ('on', 'alone'):
+                continue
             for kind, values in spans.items():
                 union.setdefault(name, {}).setdefault(kind, ())
                 union[name][kind] += values
@@ -190,6 +204,15 @@ def accessor_failures(objdump, obj):
     return failures
 
 
+def call_failures(objdump, obj):
+    rows = [line.split() for line in subprocess.run([objdump, '-t', str(obj)], check=True, text=True,
+                                                    stdout=subprocess.PIPE).stdout.splitlines()]
+    undefined = {row[-1] for row in rows if len(row) >= 3 and '*UND*' in row}
+    defined = {row[-1] for row in rows if len(row) >= 3 and '*UND*' not in row}
+    return ([f'{name}: not referenced by {obj.name}' for name in KIT_CALLS if name not in undefined] +
+            [f'{name}: defined in {obj.name}, not taken from the kit' for name in KIT_CALLS if name in defined])
+
+
 def symbol_failures(nm, archive):
     rows = [line.split() for line in subprocess.run([nm, '-P', str(archive)], check=True, text=True,
                                                      stdout=subprocess.PIPE).stdout.splitlines()]
@@ -224,7 +247,7 @@ def host(command, log, env):
     return result.stdout
 
 
-def host_cases(staged, unlocked, device, out, ram):
+def host_cases(staged, unlocked, device, out, ram, kit):
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PATH='/usr/bin:' + os.environ.get('PATH', ''))
     openssl = subprocess.run(['brew', '--prefix', 'openssl@3'], check=True, text=True,
@@ -238,6 +261,7 @@ def host_cases(staged, unlocked, device, out, ram):
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
                [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')]),
+              (device / 'scripts/ufs-cases/SmmuTranslate.cpp', ['-I', str(staged), '-I', str(kit)], []),
               (device / 'scripts/ufs-cases/HostLock.cpp', ['-I', str(staged)], [])]
     for source, includes, arguments in cases:
         binary = out / source.stem
@@ -352,7 +376,9 @@ def main():
     out.mkdir(parents=True)
     patches = series(device / 'patches/ufs', ALLOWED)
     for patch in patches:
-        failures = allowlist_failures(stage(refer, pin, out / 'alone', [patch]), ALLOWED[patch.name])
+        allowed = ALLOWED[patch.name]
+        base = [patch.with_name(allowed['on'])] if 'on' in allowed else []
+        failures = allowlist_failures(stage(refer, pin, out / 'alone', [patch], base), allowed.get('alone', allowed))
         if failures:
             raise SystemExit(f'{patch.name} leaves its own ranges:\n' + '\n'.join(failures))
     stage(refer, pin, out / 'alone', [])
@@ -390,7 +416,8 @@ def main():
         raise SystemExit(f'NativeRamBlock.cpp store stops: {failures or "the pin or a stop outside directReadWrite passes"}')
     passed('ramblock: patches/ramblock stops the boot at the end of attachStore and in directReadWrite on a store '
            'error; the pin and a stop moved out of directReadWrite refused')
-    for line in host_cases(staged, unlocked, device, out / 'host', ram.parent):
+    for line in host_cases(staged, unlocked, device, out / 'host', ram.parent,
+                           unixnu / 'kits/ArmSmmu4K'):
         passed(line)
     shutil.rmtree(unlocked)
     header_report = headers.prepare((tree / 'refer/IOStorageFamily').resolve(), storage_commit, out / 'headers')
@@ -426,7 +453,8 @@ def main():
     c = json.loads((obj / 'osfmk/DEVELOPMENT/startup.o.json').read_text().strip().rstrip(','))
     bsd = json.loads((obj / 'bsd/DEVELOPMENT/kern_exec.o.json').read_text().strip().rstrip(','))
     includes = ['-I', str(out / 'headers/include'), '-I', str(unixnu / 'kits/VerifiedRoot/include'),
-                '-I', str(unixnu / 'drivers/VirtioMmioBlock'), '-I', str(tree / '.cache/xnu-work/osfmk')]
+                '-I', str(unixnu / 'drivers/VirtioMmioBlock'), '-I', str(tree / '.cache/xnu-work/osfmk'),
+                '-I', str(unixnu / 'kits/ArmSmmu4K')]
     flags = ['-DNATIVE_UFS_SOURCE_API=1', '-DNATIVE_VERIFIED_BLOCK=1', '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1',
              '-DNATIVE_VERIFIED_POLICY_HANDOFF=1', '-include', str(macos)]
     sources = [base, staged / 'NativeUfs.cpp', ram, unpatched, device / 'package/SourceStorage.cpp',
@@ -469,6 +497,16 @@ def main():
                     raise SystemExit(f'the accessor check takes the {fixture} fixture')
             passed('accessors: one ldr and one str at a register offset, '
                           'the post-index and wzr fixtures refused')
+            failures = call_failures(objdump, output)
+            if failures:
+                raise SystemExit('NativeUfs.cpp kit calls:\n' + '\n'.join(failures))
+            fixed = out / 'kit-calls-missing.o'
+            subprocess.run(['xcrun', 'clang', '-target', target.TRIPLE, '-c',
+                            str(device / 'scripts/ufs-cases/kit-calls-missing.s'), '-o', str(fixed)], check=True)
+            if call_failures(objdump, fixed) != [f'{KIT_CALLS[2]}: not referenced by {fixed.name}']:
+                raise SystemExit('the kit call check takes the kit-calls-missing fixture')
+            passed('kit calls: NativeUfs.o references ' + ', '.join(KIT_CALLS) + ' and defines none of them, '
+                   'the kit-calls-missing fixture refused')
         if source.name in ('IOBlockStorageDevice.cpp', 'NativeUfs.cpp', 'NativeRamBlock.cpp'):
             late = output.with_suffix('.late.o')
             subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func',

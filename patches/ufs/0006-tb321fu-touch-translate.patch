@@ -1,0 +1,353 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index d5d1cc1..eee5d9b 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -38,6 +38,7 @@ extern const uint8_t verified_root_key[];
+ #include "RootDiagnostics.h"
+ #include "TransferPoll.h"
+ #include "SmmuTakeover.h"
++#include "ArmSmmu4KContext.h"
+ 
+ static UfsRootDiagnostics gRootDiagnostic;
+ static bool gRootDiagnosticEnabled;
+@@ -1016,22 +1017,28 @@ static void hostWrite (unsigned offset, uint32_t value)
+ }
+ 
+ extern "C" volatile uint32_t native_ufs_touch_stream;
++extern "C" volatile uint32_t native_ufs_touch_stream_a3;
++extern "C" volatile uint32_t native_ufs_touch_iova;
+ extern "C" uint8_t *native_ufs_touch_va;
+ extern "C" volatile uint64_t native_ufs_touch_pa;
+ extern "C" volatile uint32_t native_ufs_touch_bytes;
+ extern "C" const char *native_ufs_touch_error;
+ 
+-extern "C" IOReturn native_ufs_touch_faults (uint32_t words[5])
++extern "C" IOReturn native_ufs_touch_faults (uint32_t words[9])
+ {
+-  if (!(native_ufs_touch_stream & 0x80000000U) || !gHost.smmu) return kIOReturnNotReady;
++  if (!(native_ufs_touch_stream & 0x80000000U) || !(native_ufs_touch_stream_a3 & 0x80000000U) || !gHost.smmu)
++    return kIOReturnNotReady;
+   if (!hostLock ()) return kIOReturnBusy;
+-  const uint32_t bank = (native_ufs_touch_stream >> 16) & 0x7fff;
+-  const uintptr_t cb = gHost.smmu + ((1U << (((read32 (gHost.smmu, 0x24) >> 28) & 7) + 1)) + bank) * 4096;
++  const uint32_t pages = 1U << (((read32 (gHost.smmu, 0x24) >> 28) & 7) + 1);
+   words[0] = read32 (gHost.smmu, 0x48);
+-  words[1] = read32 (cb, 0x58);
+-  words[2] = read32 (cb, 0x60);
+-  words[3] = read32 (cb, 0x64);
+-  words[4] = read32 (cb, 0x68);
++  for (unsigned index = 0; index < 2; ++index) {
++    const uint32_t bank = ((index ? native_ufs_touch_stream_a3 : native_ufs_touch_stream) >> 16) & 0x7fff;
++    const uintptr_t cb = gHost.smmu + (pages + bank) * 4096;
++    words[1 + 4 * index] = read32 (cb, 0x58);
++    words[2 + 4 * index] = read32 (cb, 0x60);
++    words[3 + 4 * index] = read32 (cb, 0x64);
++    words[4 + 4 * index] = read32 (cb, 0x68);
++  }
+   IOLockUnlock (gHost.lock);
+   return kIOReturnSuccess;
+ }
+@@ -1095,38 +1102,101 @@ static bool hostBringUp (const char **why)
+   gHost.smmu = gHost.smmuMap->getVirtualAddress ();
+   uint32_t touch = 0;
+   if (PE_parse_boot_argn ("tb321fu-touch", &touch, sizeof (touch)) && touch == 1) {
+-    constexpr uint32_t kTouchBytes = 128U << 10;
+     IOBufferMemoryDescriptor *touchBuffer = IOBufferMemoryDescriptor::inTaskWithOptions (
+       kernel_task, static_cast<IOOptionBits> (kIODirectionInOut) | static_cast<IOOptionBits> (kIOMemoryPhysicallyContiguous) |
+       static_cast<IOOptionBits> (kIOMemoryMapperNone),
+-      kTouchBytes, 4096);
++      kTouchBufferBytes, 4096);
++    IOBufferMemoryDescriptor *touchTables = IOBufferMemoryDescriptor::inTaskWithOptions (
++      kernel_task, static_cast<IOOptionBits> (kIODirectionInOut) | static_cast<IOOptionBits> (kIOMemoryPhysicallyContiguous) |
++      static_cast<IOOptionBits> (kIOMemoryMapperNone),
++      kTouchTableBytes, 4096);
+     uint8_t *touchVa = touchBuffer ? static_cast<uint8_t *> (touchBuffer->getBytesNoCopy ()) : nullptr;
+-    IOByteCount touchContiguous = 0;
++    uint64_t *tables = touchTables ? static_cast<uint64_t *> (touchTables->getBytesNoCopy ()) : nullptr;
++    IOByteCount touchContiguous = 0, tablesContiguous = 0;
+     const uint64_t touchPa = touchBuffer ? touchBuffer->getPhysicalSegment (0, &touchContiguous, kIOMemoryMapperNone) : 0;
+-    if (!touchVa || !touchPa || (touchPa & 4095) || touchContiguous < kTouchBytes) {
++    const uint64_t tablesPa = touchTables ? touchTables->getPhysicalSegment (0, &tablesContiguous, kIOMemoryMapperNone) : 0;
++    if (!touchVa || !touchPa || (touchPa & 4095) || touchContiguous < kTouchBufferBytes) {
+       OSSafeReleaseNULL (touchBuffer);
++      OSSafeReleaseNULL (touchTables);
+       native_ufs_touch_error = "touch buffer";
+     } else {
+-      bzero (touchVa, kTouchBytes);
+-      cacheCivac (touchVa, kTouchBytes);
++      bzero (touchVa, kTouchBufferBytes);
++      cacheCivac (touchVa, kTouchBufferBytes);
++      const bool area = tables && tablesPa && !(tablesPa & 4095) && tablesContiguous >= kTouchTableBytes;
++      if (area) bzero (tables, kTouchTableBytes);
+       const uintptr_t smmu = gHost.smmu;
+-      UfsSmmuPlan plan = planUfsSmmu (0xb6, touchPa, kTouchBytes, [smmu](unsigned offset) { return read32 (smmu, offset); });
+-      IOLog ("NativeUfs: touch stream 0xb6 group %u bank %u, buffer %llx %u bytes, %.32s\n", plan.slot, plan.bank,
+-             static_cast<unsigned long long> (touchPa), kTouchBytes, plan.error ? plan.error : "planned");
+-      const char *failure = plan.error ? plan.error : configureUfsSmmu (plan, 0xb6,
+-        [smmu](unsigned offset) { return read32 (smmu, offset); },
+-        [smmu](unsigned offset, uint32_t value) {
+-          write32 (smmu, offset, value);
+-          __asm__ volatile ("dsb sy" ::: "memory");
+-        });
++      const auto smmuRead = [smmu](unsigned offset) { return read32 (smmu, offset); };
++      const auto smmuWrite = [smmu](unsigned offset, uint32_t value) {
++        write32 (smmu, offset, value);
++        __asm__ volatile ("dsb sy" ::: "memory");
++      };
++      const auto smmuSync = [] { __asm__ volatile ("dsb sy" ::: "memory"); };
++      const auto tableLoad = [tables, tablesPa](uint64_t at) { return tables[(at - tablesPa) / 8]; };
++      uint32_t reports[2] = { 0, 0 };
++      bool written = false;
++      const char *failure = nullptr;
++      for (unsigned index = 0; !failure && index < 2; ++index) {
++        const TouchStream stream = touchStream (index);
++        const UfsSmmuPlan plan = planTouchStream (stream.stream, kTouchIova, kTouchBufferBytes, smmuRead);
++        failure = area ? plan.error : "touch tables";
++        IOLog ("NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n", stream.stream,
++               plan.slot, plan.bank, static_cast<unsigned> (kTouchIova), static_cast<unsigned long long> (tablesPa),
++               failure ? failure : "planned");
++        ArmSmmu4KConfig config = {};
++        config.input_bits = 36;
++        config.output_bits = 36;
++        config.table_physical = tablesPa + index * 4 * 4096ULL;
++        config.leaf_budget = kTouchBufferBytes / 4096;
++        ArmSmmu4KRange ranges[2] = {};
++        for (unsigned r = 0; r < stream.count; ++r) {
++          ranges[r].iova = kTouchIova + stream.ranges[r].offset;
++          ranges[r].physical = touchPa + stream.ranges[r].offset;
++          ranges[r].bytes = stream.ranges[r].bytes;
++          ranges[r].permissions = ArmSmmu4KRead | ArmSmmu4KExecute | (stream.ranges[r].write ? ArmSmmu4KWrite : 0);
++          ranges[r].writeback = 1;
++          ranges[r].shareability = 3;
++        }
++        ArmSmmu4KResult result = {};
++        ArmSmmu4KContextConfig context = {};
++        context.lower = &config;
++        context.lower_tables = &result;
++        context.id0 = smmuRead (0x20);
++        context.id2 = smmuRead (0x28);
++        context.asid = plan.bank;
++        context.coherent_walk = 1;
++        ArmSmmu4KContextImage words = {}, seen = {};
++        TouchBank bank = {};
++        TouchWalk walk = {};
++        if (!failure && ArmSmmu4KBuild (&config, ranges, stream.count, tables + index * 4 * 512, 4, &result) !=
++            ArmSmmu4KSuccess)
++          failure = "touch table build";
++        if (!failure) cacheCivac (tables + index * 4 * 512, 4 * 4096);
++        if (!failure && ArmSmmu4KEncodeContext (&context, &words) != ArmSmmu4KSuccess) failure = "touch context encode";
++        if (!failure) failure = touchAsidCheck (plan, smmuRead);
++        if (!failure) {
++          written = true;
++          failure = translateTouchBank (plan, stream.stream, words, seen, bank, smmuRead, smmuWrite, smmuSync);
++        }
++        if (!failure && ArmSmmu4KValidateContextReadback (&context, &seen) != ArmSmmu4KSuccess)
++          failure = "SMMU context readback";
++        if (!failure)
++          failure = walkTouchTables (seen.ttbr0, result.root_physical, tablesPa, touchPa, stream, tableLoad, walk);
++        IOLog ("NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, "
++               "walk %u %u %u, smr %u, %.32s\n", plan.bank, bank.actlr[0], bank.actlr[1], bank.fsr[0], bank.fsr[1],
++               bank.idr7, bank.sacr, seen.tcr2, seen.sctlr, walk.tested, walk.faulted, walk.wrong, bank.smr,
++               failure ? failure : "ok");
++        reports[index] = 0x80000000U | plan.slot | (plan.bank << 16);
++      }
+       if (!failure) {
+-        const uint32_t touchReport = plan.slot | (plan.bank << 16);
+         native_ufs_touch_va = touchVa;
+         native_ufs_touch_pa = touchPa;
+-        native_ufs_touch_bytes = kTouchBytes;
+-        native_ufs_touch_stream = 0x80000000U | touchReport;
+-      } else {
++        native_ufs_touch_bytes = kTouchBufferBytes;
++        native_ufs_touch_iova = kTouchIova;
++        native_ufs_touch_stream_a3 = reports[1];
++        native_ufs_touch_stream = reports[0];
++      } else if (!written) {
+         OSSafeReleaseNULL (touchBuffer);
++        OSSafeReleaseNULL (touchTables);
+       }
+       native_ufs_touch_error = failure;
+     }
+@@ -1168,14 +1238,10 @@ static bool hostBringUp (const char **why)
+       uintptr_t smmuBase = extraMap->getVirtualAddress ();
+       unsigned pages = 1U << (((read32 (smmuBase, 0x24) >> 28) & 7) + 1);
+       uintptr_t cb = smmuBase + (pages + (extraReport[0] >> 16)) * 4096;
+-      write32 (cb, 0x0, 0);                               // stage 1 off while the table is set
+-      write32 (cb, 0x20, static_cast<uint32_t> (tablesPa)); write32 (cb, 0x24, static_cast<uint32_t> (tablesPa >> 32));
+-      write32 (cb, 0x10, 5);                              // TCR2: 48-bit output
+-      write32 (cb, 0x30, 32U | (1U << 23));               // T0SZ 32, non-cacheable walks, 4 KiB granule, no TTBR1
+-      write32 (cb, 0x38, attr == 1 ? 0x44 : 0xff);        // MAIR attribute 0: write-back (or non-cacheable)
+-      write32 (cb, 0x618, 0); write32 (cb, 0x7f0, 0);     // TLB invalidate all, sync
+-      __asm__ volatile ("dsb sy" ::: "memory");
+-      write32 (cb, 0x0, 1U | (1U << 5) | (1U << 6));      // SCTLR: M, CFRE, CFIE
++      translateSmmuBank ((pages + (extraReport[0] >> 16)) * 4096, extraReport[0] >> 16, extraBankWords (tablesPa, attr),
++        false, [smmuBase](unsigned offset) { return read32 (smmuBase, offset); },
++        [smmuBase](unsigned offset, uint32_t value) { write32 (smmuBase, offset, value); },
++        [] { __asm__ volatile ("dsb sy" ::: "memory"); });
+       __asm__ volatile ("dsb sy; isb" ::: "memory");
+       gExtraSmmu = smmuBase; gExtraCb = cb; gExtraBank = extraReport[0] >> 16;
+       // Ask the context bank to translate every page of the window (stage 1, privileged read): count the pages that fault or land elsewhere than the table says.
+@@ -1438,6 +1504,8 @@ extern "C" int native_ufs_store_sync (void)
+ // The stream-match slot | context bank << 16 of the extra pass-through stream, bit 31 set once it exists (0: not requested).
+ extern "C" volatile uint32_t native_ufs_extra_stream = 0;
+ extern "C" volatile uint32_t native_ufs_touch_stream = 0;
++extern "C" volatile uint32_t native_ufs_touch_stream_a3 = 0;
++extern "C" volatile uint32_t native_ufs_touch_iova = 0;
+ extern "C" uint8_t *native_ufs_touch_va = nullptr;
+ extern "C" volatile uint64_t native_ufs_touch_pa = 0;
+ extern "C" volatile uint32_t native_ufs_touch_bytes = 0;
+diff --git a/SmmuTakeover.h b/SmmuTakeover.h
+index c30f5a9..3840254 100644
+--- a/SmmuTakeover.h
++++ b/SmmuTakeover.h
+@@ -125,3 +125,150 @@ static const char *configureUfsSmmu(const UfsSmmuPlan &p, uint16_t stream, Read
+     return "SMMU stream mapping readback";
+   return nullptr;
+ }
++
++enum : uint32_t {kTouchIova = 0xfffe0000U, kTouchBufferBytes = 0x20000U, kTouchTableBytes = 0x8000U};
++struct TouchRange {
++  uint32_t offset, bytes;
++  bool write;
++};
++struct TouchStream {
++  uint16_t stream;
++  unsigned count;
++  TouchRange ranges[2];
++};
++struct SmmuBankWords {
++  uint32_t cbar, tcr2, tcr, mair0, mair1, sctlr;
++  uint64_t ttbr0, ttbr1;
++};
++struct TouchBank {
++  uint32_t actlr[2], fsr[2], idr7, sacr, smr;
++};
++struct TouchWalk {
++  uint32_t tested, faulted, wrong;
++};
++static inline TouchStream touchStream(unsigned index)
++{
++  if (!index) return {0xb6, 2, {{0x0, 0x1000, true}, {0x1000, 0x1000, true}}};
++  return {0xa3, 2, {{0x2000, 0x1000, true}, {0x10000, 0x10000, false}}};
++}
++static inline SmmuBankWords extraBankWords(uint64_t tables, uint32_t attr)
++{
++  return {0, 5, 32U | (1U << 23), attr == 1 ? 0x44U : 0xffU, 0, 1U | (1U << 5) | (1U << 6), tables, 0};
++}
++
++template <class Read>
++static UfsSmmuPlan planTouchStream(uint16_t stream, uint64_t iova, uint64_t bytes, Read read)
++{
++  enum {kBankAttempts = 8};
++  UfsSmmuPlan p;
++  for (unsigned attempt = 0; attempt < kBankAttempts; ++attempt) {
++    p = planUfsSmmuBank(stream, iova, bytes, read, attempt);
++    if (!p.error || (__builtin_strcmp(p.error, "reserved context bank already used") &&
++                     __builtin_strcmp(p.error, "reserved context bank not bypass")))
++      return p;
++  }
++  return p;
++}
++
++template <class Read>
++static const char *touchAsidCheck(const UfsSmmuPlan &p, Read read)
++{
++  enum {kBankAttempts = 8};
++  const unsigned banks = read(0x24) & 255;
++  for (unsigned attempt = 0; attempt < kBankAttempts && attempt + 1 < banks; ++attempt) {
++    const unsigned cb = (p.pages + banks - 1 - attempt) * 4096;
++    if ((read(cb) & 1) && (read(cb + 0x24) >> 16) == p.bank) return "touch asid in use";
++  }
++  return nullptr;
++}
++
++template <class Words, class Read, class Write, class Sync>
++static const char *translateSmmuBank(unsigned cb, unsigned bank, const Words &w, bool full, Read read, Write write,
++                                     Sync sync)
++{
++  if (full) write(0x1000 + 4 * bank, w.cbar);
++  write(cb, 0);
++  write(cb + 0x20, static_cast<uint32_t>(w.ttbr0)); write(cb + 0x24, static_cast<uint32_t>(w.ttbr0 >> 32));
++  if (full) {
++    write(cb + 0x28, static_cast<uint32_t>(w.ttbr1)); write(cb + 0x2c, static_cast<uint32_t>(w.ttbr1 >> 32));
++  }
++  write(cb + 0x10, w.tcr2);
++  write(cb + 0x30, w.tcr);
++  write(cb + 0x38, w.mair0);
++  if (full) write(cb + 0x3c, w.mair1);
++  write(cb + 0x618, 0); write(cb + 0x7f0, 0);
++  sync();
++  unsigned spin = 0;
++  while (full && spin < 100000 && (read(cb + 0x7f4) & 1)) ++spin;
++  if (spin == 100000) return "SMMU TLB sync";
++  write(cb, w.sctlr);
++  return nullptr;
++}
++
++template <class Words, class Read, class Write, class Sync>
++static const char *translateTouchBank(const UfsSmmuPlan &p, uint16_t stream, const Words &w, Words &seen, TouchBank &r,
++                                      Read read, Write write, Sync sync)
++{
++  const unsigned cb = (p.pages + p.bank) * 4096;
++  const char *failure = configureUfsSmmu(p, stream, read, write);
++  if (!failure) {
++    r.idr7 = read(0x3c); r.sacr = read(0x10); r.actlr[0] = read(cb + 0x4);
++    write(cb + 0x4, r.actlr[0] & ~2U);
++    r.actlr[1] = read(cb + 0x4);
++    if (r.actlr[1] & 2) failure = "SMMU ACTLR readback";
++  }
++  if (!failure) {
++    r.fsr[0] = read(cb + 0x58);
++    write(cb + 0x58, r.fsr[0]);
++    r.fsr[1] = read(cb + 0x58);
++    failure = translateSmmuBank(cb, p.bank, w, true, read, write, sync);
++  }
++  if (failure) {
++    write(0x800 + 4 * p.slot, stream);
++    r.smr = read(0x800 + 4 * p.slot) >> 31;
++    return failure;
++  }
++  seen = w;
++  seen.cbar = read(0x1000 + 4 * p.bank);
++  seen.cba2r = read(0x1800 + 4 * p.bank);
++  seen.sctlr = read(cb);
++  seen.tcr2 = read(cb + 0x10);
++  const uint32_t ttbr0 = read(cb + 0x20);
++  seen.ttbr0 = ttbr0 | uint64_t(read(cb + 0x24)) << 32;
++  const uint32_t ttbr1 = read(cb + 0x28);
++  seen.ttbr1 = ttbr1 | uint64_t(read(cb + 0x2c)) << 32;
++  seen.tcr = read(cb + 0x30);
++  seen.mair0 = read(cb + 0x38);
++  seen.mair1 = read(cb + 0x3c);
++  const uint32_t s2cr = read(0xc00 + 4 * p.slot), smr = read(0x800 + 4 * p.slot);
++  r.smr = smr >> 31;
++  return s2cr == p.bank && smr == (0x80000000U | stream) ? nullptr : "SMMU context readback";
++}
++
++template <class Load>
++static const char *walkTouchTables(uint64_t ttbr0, uint64_t root, uint64_t area, uint64_t dma, const TouchStream &s,
++                                   Load load, TouchWalk &walk)
++{
++  walk = {};
++  if ((ttbr0 & 0x0000ffffffffffffULL) != root || root < area || root >= area + kTouchTableBytes)
++    return "touch table walk";
++  for (unsigned r = 0; r < s.count; ++r) {
++    for (uint32_t at = 0; at < s.ranges[r].bytes; at += 4096) {
++      const uint64_t iova = kTouchIova + s.ranges[r].offset + at;
++      uint64_t table = root, entry = 0;
++      for (unsigned level = 1; level <= 3; ++level) {
++        entry = load(table + 8 * ((iova >> (39 - 9 * level)) & (level == 1 ? 63 : 511)));
++        if (level == 3 || (entry & 3) != 3) break;
++        table = entry & 0x0000fffffffff000ULL;
++        if (table < area || table >= area + kTouchTableBytes) return "touch table walk";
++      }
++      ++walk.tested;
++      if ((entry & 3) != 3) {
++        ++walk.faulted;
++        continue;
++      }
++      if (entry != ((dma + s.ranges[r].offset + at) | (s.ranges[r].write ? 0xf47ULL : 0xfc7ULL))) ++walk.wrong;
++    }
++  }
++  return walk.faulted || walk.wrong ? "touch table walk" : nullptr;
++}
