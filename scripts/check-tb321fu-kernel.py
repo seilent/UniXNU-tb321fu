@@ -18,10 +18,21 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_software_aes_load', '_native_software_aes_start', '_native_ethernet_load', '_native_ethernet_start',
            '_native_crash_exit_trace', '_native_tb321fu_gpu_start', '_native_adreno_publish', '_native_gpu_dcvs',
            '_native_gop_handoff_call', '_native_touch_load', '_native_touch_start', '_native_gpu_ladder',
-           '_native_ufs_touch_stream', '_native_ufs_touch_faults')
+           '_native_ufs_touch_stream', '_native_ufs_touch_faults', '_native_ufs_touch_stream_a3',
+           '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
+           '_native_ufs_touch_error', '_tb321fu_usb_console_shipped', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
+           '_ArmSmmu4KValidateContextReadback')
+TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
+             'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
+             'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
+             'SMMU VA64 bypass readback', 'SMMU stream context readback', 'SMMU stream mapping readback',
+             'touch tables', 'touch table build', 'touch context encode', 'touch asid in use', 'SMMU ACTLR readback',
+             'SMMU TLB sync', 'SMMU context readback', 'touch table walk')
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
-           b'apfs-boot-shim\0', b'NativeUfs: touch stream 0xb6 group %u bank %u, buffer %llx %u bytes, %.32s\n')
+           b'apfs-boot-shim\0', b'NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n',
+           b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
+           b'%u %u %u, smr %u, %.32s\n', *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
@@ -78,10 +89,10 @@ PINS, TOUCH_PIN = firmware_pin()
 GPU_SOURCE = Path(__file__).resolve().parents[1] / 'package/gpu/Gpu.cpp'
 TOUCH_SOURCE = Path(__file__).resolve().parents[1] / 'package/touch/Touch.cpp'
 TOUCH_STEPS = ('hid family', 'gpu ladder', 'gpi stream', 'window map', 'dfs off', 'reset held', 'se4 irq enabled',
-               'gpi irq enabled', 'qup1 absent', 'qup1 vote', 'se4 clocks off', 'pins set', 'se4 protocol',
-               'fifo enabled', 'gpii busy', 'gpi ev alloc', 'gpi ch alloc', 'gpi ch start', 'gpi mode', 'spi clock',
-               'identify', 'firmware absent', 'firmware not pinned', 'upload', 'running', 'armed', 'no swap',
-               'hid resource', 'hid device', 'no thread')
+               'gpi irq enabled', 'smmu irq enabled', 'qup1 absent', 'qup1 vote', 'paths', 'se4 clocks off', 'pins set',
+               'se4 protocol', 'fifo enabled', 'gpii busy', 'gpi ev alloc', 'gpi ch alloc', 'gpi ch start', 'gpi mode',
+               'spi clock', 'beat cpu', 'console drain', 'identify', 'firmware absent', 'firmware not pinned', 'upload',
+               'running', 'armed', 'no swap', 'hid resource', 'hid device', 'no thread')
 GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level %u %s, %s\n',
        b'tb321fu gpu: level %u step %u %s, %s\n',
        b'tb321fu gpu: metal open %u %s, type %x, macf %d, resolver %x, attach %u\n',
@@ -121,14 +132,18 @@ GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level 
 TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
          b'tb321fu touch: start, IOHIDFamily load %#x %.8s, metaclass %d, panel %u by %u mm\n',
          b'tb321fu touch: gpu ladder level %u done %u, waited %u ms\n',
-         b'tb321fu touch: gpi stream %08x, buffer %llx bytes %u, %.32s\n',
+         b'tb321fu touch: gpi stream %08x %08x, buffer %llx bytes %u, iova %08x, %.32s\n',
+         b'tb321fu touch: faults, rc %08x, gfsr %08x, b6 fsr %08x, a3 fsr %08x\n',
          b'tb321fu touch: clocks, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, dfs %08x\n',
          b'tb321fu touch: dfs words %08x %08x %08x %08x %08x %08x %08x %08x, mn %02x\n',
          b'tb321fu touch: dfs khz %u %u %u %u %u %u %u %u, table %u\n',
          b'tb321fu touch: pins, 48 %08x 49 %08x 50 %08x 51 %08x, 161 %08x %08x, 162 %08x %08x %08x '
          b'%08x\n',
-         b'tb321fu touch: irqs, se4 %u gpi %u pdc %u\n',
+         b'tb321fu touch: irqs, se4 %u gpi %u pdc %u global %u, banks %u %u\n',
          b'tb321fu touch: qup1 vote, bcm %05x unit %u, word %08x, status %08x, %.32s\n',
+         b'tb321fu touch: paths linux, sn2 %u %u %u %u, sn0 %u %u %u %u, sh0 %u %u %u %u, mc0 %u %u %u %u\n',
+         b'tb321fu touch: paths, sh1 %08x %08x %c, cn0 %08x %08x %c, sn2 %08x %08x %c, sn0 %08x %08x %c, sh0 %08x '
+         b'%08x %c, mc0 %08x %08x %c, acv %08x %08x %c, %.32s\n',
          b'tb321fu touch: votes, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, %u us, %.32s\n',
          b'tb321fu touch: pins set, 48 %08x 49 %08x 50 %08x 51 %08x, 162 %08x\n',
          b'tb321fu touch: se4, fw %08x if %08x param %08x, qup %08x, protocol %u mode %.8s gpii %u, depth %u '
@@ -137,6 +152,11 @@ TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
          b'%u, %u us, %.32s\n',
          b'tb321fu touch: gpi mode, dma %08x events %08x irq %08x trans %08x, %.32s\n',
          b'tb321fu touch: spi, level %u at %u khz, divider %u, %u hz\n',
+         b'tb321fu touch: beat start, beat cpu %d bound %d, touch cpu %d bound %d\n',
+         b'tb321fu touch: beat %u at %u ms, phase %u for %u ms\n',
+         b'tb321fu touch: doorbell a1a000 %08x, tre %08x, at %u ms\n',
+         b'tb321fu touch: event 0 %08x %08x %08x %08x, at %u ms, %u us after the store, drained %d ms\n',
+         b'tb321fu touch: type %08x rp %08x\n',
          b'tb321fu touch: identify %02x %02x %02x %02x %02x %02x, state %02x, version %02x %02x pid %04x, rc %d %d '
          b'%d\n',
          b'tb321fu touch: branch %.16s, %.32s\n',
@@ -148,8 +168,8 @@ TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
          b'tb321fu touch: hid %.32s, uuid %.8s length %u, resource %u attach %u start %u registered %u\n',
          b'tb321fu touch: published %u at %u ms on %.32s\n',
          b'tb321fu touch: below the device, %.32s %.32s %.32s %.32s\n',
-         b'tb321fu touch: gpi fault at %.16s, gfsr %08x fsr %08x far %016llx fsynr0 %08x, glob %08x gpii %08x error '
-         b'%08x\n',
+         b'tb321fu touch: gpi fault at %.16s, rc %08x, gfsr %08x, b6 fsr %08x far %016llx fsynr0 %08x, a3 fsr %08x '
+         b'far %016llx fsynr0 %08x, glob %08x gpii %08x error %08x\n',
          b'tb321fu touch: frames %u latches %u rises %u unlatched %u good %u fresh %u, gap %u ms, last %u '
          b'ms\n',
          b'tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors %u\n',
