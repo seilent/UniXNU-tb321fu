@@ -1,9 +1,9 @@
 diff --git a/osfmk/arm64/tb321fu_usb_console.c b/osfmk/arm64/tb321fu_usb_console.c
 new file mode 100644
-index 0000000..16e5ae1
+index 0000000..a2ad474
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_usb_console.c
-@@ -0,0 +1,1608 @@
+@@ -0,0 +1,1634 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright The Asahi Linux Contributors
 +#include <arm/cpu_data_internal.h>
@@ -1302,6 +1302,32 @@ index 0000000..16e5ae1
 +	}
 +	usb_give();
 +	__atomic_store_n(&usb_draining, 0U, __ATOMIC_RELEASE);
++}
++
++int
++tb321fu_usb_console_shipped(unsigned ms)
++{
++	uint32_t head;
++	uint64_t dropped;
++	unsigned waited;
++
++	if (!usb.running || !usb.configured) {
++		return -2;
++	}
++	head = __atomic_load_n(&usb_ring_head, __ATOMIC_ACQUIRE);
++	dropped = __atomic_load_n(&usb_ring_dropped, __ATOMIC_RELAXED);
++	for (waited = 0;; waited++) {
++		if (__atomic_load_n(&usb_ring_dropped, __ATOMIC_RELAXED) != dropped) {
++			return -3;
++		}
++		if (!usb.active[EP_IN] && (int32_t)(__atomic_load_n(&usb_ring_tail, __ATOMIC_ACQUIRE) - head) >= 0) {
++			return (int)waited;
++		}
++		if (waited >= ms) {
++			return -1;
++		}
++		delay_for_interval(1, NSEC_PER_MSEC);
++	}
 +}
 +
 +static bool
