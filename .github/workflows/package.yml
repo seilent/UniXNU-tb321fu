@@ -605,12 +605,17 @@ jobs:
           job=$GITHUB_WORKSPACE/device/package/LaunchAgents/org.unixnu.tb321fu.scale
           plutil -lint "$job.plist"
           osascript -l JavaScript "$job.js" check
+          osascript -l JavaScript "$job.js" list
           osascript -l JavaScript "$job.js" copy
           osascript -l JavaScript "$job.js" save tried
           copied=$HOME/Library/Logs/tb321fu-displays.log session=$(sysctl -n kern.bootsessionuuid)
           echo "boot session $session, copy $(sed -n 1p "$copied"), result $(cat "$HOME/Library/Logs/tb321fu-scale.log")"
           [ "$(sed -n 1p "$copied")" = "$session" ]
           [ "$(cat "$HOME/Library/Logs/tb321fu-scale.log")" = "$session tried" ]
+          listed=$HOME/Library/Logs/tb321fu-modes.log
+          [ "$(sed -n 1p "$listed")" = "$session" ]
+          sed 1d "$listed" | grep -E -v '^[1-9][0-9]*x[1-9][0-9]* at [1-9][0-9]*x[1-9][0-9]*$' && exit 1
+          echo "modes listed: $(sed 1d "$listed" | wc -l | tr -d ' ')"
           echo "display settings copied: $(awk '/^== / { n++ } END { print n + 0 }' "$copied") files"
       - name: Seed cases
         if: ${{ success() || steps.scale.outcome == 'failure' }}

@@ -1,0 +1,110 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index f1ef21e..ee5dc3a 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -78,6 +78,7 @@ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t
+ // cannot fetch: every such frame costs one more full-screen pass.
+ extern "C" {volatile uint32_t native_legacy_formats[10];}
+ extern "C" {volatile uint64_t native_legacy_half_rows[11];}
++extern "C" {volatile uint32_t native_legacy_refused[16];}
+ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t native_legacy_half_rate;}
+ extern "C" {volatile uint64_t native_legacy_half_checks[13];volatile uint64_t native_legacy_half_first[5];}
+ extern "C" void native_legacy_held_observed(unsigned event,int status);
+@@ -1198,6 +1199,21 @@ public:
+ #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
+     bool consoleReleased=false;
+ #endif
++    int refusalArmed=0;
++    uint32_t refusalsKept=0;
++    void keepRefused(const OriginalLegacySwapRequest *request,OSObject *surface,unsigned reason) {
++        uint32_t kept[15]={reason};
++        if(request) {
++            auto bytes=reinterpret_cast<const unsigned char *>(request);
++            memcpy(kept+1,bytes+kRequestRect0,16);memcpy(kept+5,bytes+kRequestRect1,16);memcpy(kept+9,bytes+kRequestDims,8);
++        }
++        if(surface && surface->metaCast("IOSurface")) {
++            kept[11]=(uint32_t)native_legacy_surface_width(surface);kept[12]=(uint32_t)native_legacy_surface_height(surface);
++            kept[13]=native_legacy_surface_format(surface);kept[14]=native_legacy_surface_planes(surface);
++        }
++        for(unsigned i=0;i<15;++i)native_legacy_refused[i+1]=kept[i];
++        native_legacy_refused[0]=refusalsKept;
++    }
+     bool validateSwap(const OriginalLegacySwapRequest *request) override {
+         // Qualified original request fields are packed; use memcpy for each
+         // access. Accept only one full-frame, untransformed, nonplanar BGRA
+@@ -1260,6 +1276,7 @@ public:
+ #endif
+             addValidated(request);stat(0);note(1,-1,request);const unsigned depth=validatedCount();if(depth>native_legacy_swapstat[15])native_legacy_swapstat[15]=depth;}
+         else removeValidated(request);
++        if(native_legacy_refusal_kept(accepted,&refusalArmed,&refusalsKept))keepRefused(request,surface,reason);
+         native_legacy_swap_validation_observed(accepted,reason,request,surface);return accepted;
+     }
+     // The original slot-188 caller passes a uint32_t output and consumes an
+@@ -1341,7 +1358,8 @@ public:
+         OSDictionary *v=point(x,y);bool ok=v && d->setObject(key,v);OSSafeReleaseNULL(v);return ok;
+     }
+     // The display as macOS reads it: one timing element and one color element, the display attributes, the transport and the
+-    // source and scaling limits, as the virtual-machine display (AppleParavirtDisplay) publishes them for its single mode.
++    // source limits, as the virtual-machine display (AppleParavirtDisplay) publishes them for its single mode. The scaling limits
++    // are 1 and the source rectangle is the display's width: this backend copies whole frames and scales nothing.
+     // What is measured: the active size is the GOP mode this backend scans out, the refresh rate is the rate of its own refresh
+     // tick (vsync=, 60 by default). What is derived: the blanking, from the CVT reduced-blanking rule for that size (a GOP display
+     // has no timing generator), and the pixel clock from it. The color element is 8-bit RGB SDR with sRGB chromaticities. The
+@@ -1388,9 +1406,9 @@ public:
+             }
+             if(!putString(transport,"Upstream","Other") || !putString(transport,"Downstream","Other"))break;
+             if(!putNumber(source,"MaxSrcBufferWidth",16384) || !putNumber(source,"MaxSrcBufferHeight",16384) ||
+-               !putNumber(source,"MaxSrcRectWidth",8192) || !putNumber(source,"MaxSrcRectTotal",0) ||
++               !putNumber(source,"MaxSrcRectWidth",width) || !putNumber(source,"MaxSrcRectTotal",0) ||
+                !putNumber(source,"IOMFBMaxCompressedSizeInBytes",0))break;
+-            if(!putNumber(scaling,"RGBLayer_MinScaleFraction",4) || !putNumber(scaling,"RGBLayer_MaxScale",4))break;
++            if(!putNumber(scaling,"RGBLayer_MinScaleFraction",1) || !putNumber(scaling,"RGBLayer_MaxScale",1))break;
+             done=setProperty("DisplayAttributes",attributes) && setProperty("Transport",transport) && setProperty("ColorElements",colors) &&
+                  setProperty("TimingElements",timings) && setProperty("IOMFBMaxSrcPixels",source) && setProperty("IOMFBScalingLimits",scaling);
+         } while(false);
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index 77f9d0e..550d18b 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -16,6 +16,17 @@ static inline int native_legacy_single_layer_state(uint32_t updated,
+     return background == 0;
+ }
+ 
++static inline int native_legacy_refusal_kept(int accepted, int *armed, uint32_t *kept) {
++    if (accepted) {
++        *armed = 1;
++        return 0;
++    }
++    if (!*armed || *kept >= 8) return 0;
++    *armed = 0;
++    ++*kept;
++    return 1;
++}
++
+ // A swap that disables every updated layer over the black background asks the
+ // display to show nothing. It carries no surface; presenting it is a solid fill,
+ // not composition. Bit 31 is the background pseudo-layer, as above.
+diff --git a/Test/request-state.c b/Test/request-state.c
+index e1e46a2..a572897 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -168,6 +168,17 @@ int main(void) {
+     assert(!native_legacy_wide_layout(0xd5100004,6400,1600));
+     assert(!native_legacy_wide_layout(0xd5100000,6404,1600));
+     assert(!native_legacy_wide_layout(0xd5100000,6400,1599));
++    {
++        int armed=0;uint32_t kept=0;
++        assert(!native_legacy_refusal_kept(0,&armed,&kept)&&kept==0);
++        for(unsigned round=0;round<12;++round) {
++            assert(!native_legacy_refusal_kept(1,&armed,&kept)&&armed);
++            assert(!native_legacy_refusal_kept(1,&armed,&kept));
++            assert(native_legacy_refusal_kept(0,&armed,&kept)==(round<8));
++            assert(kept==(round<8?round+1:8));
++            assert(!native_legacy_refusal_kept(0,&armed,&kept));
++        }
++    }
+     assert(native_legacy_half_slot(1000,900,0)==1000);
+     assert(native_legacy_half_slot(1000,0,250)==1000);
+     assert(native_legacy_half_slot(1149,900,250)==1150);

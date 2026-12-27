@@ -37,6 +37,7 @@ extern "C" void native_tb321fu_gpu_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" volatile uint64_t native_legacy_half_rows[11];
+extern "C" volatile uint32_t native_legacy_refused[16];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_half_first[5];
@@ -504,6 +505,18 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
     } else {
         __atomic_fetch_add(&native_legacy_swap_rejected_count, 1, __ATOMIC_RELAXED);
         native_legacy_swap_rejected_reason = reason;
+        static uint32_t refusedShown;
+        if (native_legacy_refused[0] != refusedShown) {
+            uint32_t kept[16];
+            for (unsigned i = 0; i < 16; i++) {
+                kept[i] = native_legacy_refused[i];
+            }
+            refusedShown = kept[0];
+            printf("tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, "
+                   "surface %u by %u format %08x planes %u\n", native_legacy_swap_rejected_count, kept[1], kept[2],
+                   kept[3], kept[4], kept[5], kept[6], kept[7], kept[8], kept[9], kept[10], kept[11], kept[12], kept[13],
+                   kept[14], kept[15]);
+        }
     }
 }
 

@@ -79,6 +79,20 @@ scale_result() {
     printf 'tb321fu scale: %.200s\n' "${text# }"
 }
 
+listed_modes() {
+    if ! user_file tb321fu-modes.log 8192; then
+        printf 'tb321fu modes: no list\n'
+        return
+    fi
+    printf '%s\n' "$text" | LC_ALL=C /usr/bin/awk '
+        NF { if (++count <= 64) line[count] = $0 }
+        END {
+            printf "tb321fu modes: %d listed\n", count
+            for (at = 1; at <= count && at <= 64; at++) printf "tb321fu modes: %.60s\n", line[at]
+            if (count > 64) printf "tb321fu modes: cut at 64 of %d\n", count
+        }'
+}
+
 system_displays() {
     /usr/bin/find /Library/Preferences -type f -name 'com.apple.windowserver*' ! -path '*[![:print:]]*' |
     while IFS= read -r file; do
@@ -132,6 +146,7 @@ waited=60
     /bin/sleep 60
     login_log
     scale_result
+    listed_modes
     saved_displays
     printf '%s\n' "$session" >"$reported"
 } 2>&1 | LC_ALL=C /usr/bin/sed -l 's/[^ -~]//g' >/dev/console 2>&1 &

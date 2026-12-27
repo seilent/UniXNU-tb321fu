@@ -185,19 +185,33 @@ function job() {
     return parts.join(', ')
 }
 
-function save(line) {
+function write(name, text) {
     const session = shell.doShellScript('/usr/sbin/sysctl -n kern.bootsessionuuid')
     const folder = $('~/Library/Logs').stringByExpandingTildeInPath
     const files = $.NSFileManager.defaultManager
     files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(folder, true, $(), $())
-    const path = folder.stringByAppendingPathComponent('tb321fu-scale.log')
-    $(`${session} ${line}\n`).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, $())
+    const path = folder.stringByAppendingPathComponent(name)
+    const written = $(`${session}${text}\n`).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, $())
+    if (!written) {
+        throw new Error(`${name} not written`)
+    }
+}
+
+function save(line) {
+    write('tb321fu-scale.log', ` ${line}`)
+}
+
+function list() {
+    const listed = modes().map(sizes)
+    step = 'write'
+    write('tb321fu-modes.log', ['', ...listed].join('\n'))
+    return `${listed.length} listed`
 }
 
 function run(argv) {
     if (argv.length) {
         try {
-            return { mode: current, set: setWanted, copy, check, save: () => save(argv[1]) }[argv[0]]()
+            return { mode: current, set: setWanted, list, copy, check, save: () => save(argv[1]) }[argv[0]]()
         } catch (error) {
             throw new Error(`${step}: ${error.message}`)
         }
@@ -212,6 +226,10 @@ function run(argv) {
         copy()
     } catch (error) {
         line += `, displays not copied: ${error.message}`
+    }
+    const listed = tried('list')
+    if (listed.error) {
+        line += `, modes not listed: ${listed.error}`
     }
     save(line.replace(/\s+/g, ' '))
     return line
