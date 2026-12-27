@@ -677,6 +677,9 @@ tasks_clocks(void *arg, wait_result_t result)
 	uint64_t quiet = 0;
 	nanoseconds_to_absolutetime(TASKS_CLOCK_QUIET_NS, &quiet);
 	for (int cpu = 0; cpu < TASKS_CPUS; cpu++) {
+		if (__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
+			break;
+		}
 		if (cpu == TASKS_COPIER_CPU &&
 		    mach_absolute_time() - __atomic_load_n(&tasks_accept_at, __ATOMIC_RELAXED) < quiet) {
 			continue;
