@@ -197,6 +197,11 @@ RequireGuard (
     Leave (ARM_SMC_ID_PSCI_SYSTEM_RESET, "no watchdog");
   }
 
+  if (Sec->Shim.SdiResult != 0) {
+    DEBUG ((DEBUG_ERROR, "DeadMan: SDI smc 0x%x\n", Sec->Shim.SdiResult));
+    Leave (ARM_SMC_ID_PSCI_SYSTEM_OFF, "a bite could end in a crash dump");
+  }
+
   if (RETURN_ERROR (Sec->Sdam.Status)) {
     Leave (ARM_SMC_ID_PSCI_SYSTEM_RESET, "the reboot reason is not cleared");
   }

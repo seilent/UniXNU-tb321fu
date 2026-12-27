@@ -15,6 +15,7 @@ static constexpr uint64_t kPages = 32800;
 struct Medium {
   std::vector<uint8_t> blocks;
   unsigned issued = 0, failAt = ~0U, torn = 0;
+  std::vector<unsigned> synced;
   Medium () : blocks (persist::windowBlocks (kPages) * kBlock) {}
   bool read (uint64_t block, uint32_t count, void *to)
   {
@@ -28,7 +29,11 @@ struct Medium {
     memcpy (&blocks[block * kBlock], from, bytes);
     return !cut;
   }
-  bool sync () { return true; }
+  bool sync ()
+  {
+    synced.push_back (issued);
+    return true;
+  }
 };
 
 struct Store {
@@ -106,14 +111,17 @@ static void cut_reset ()
     for (unsigned failAt = 0;; failAt++) {
       Medium medium = kept ();
       medium.issued = 0;
+      medium.synced.clear ();
       medium.failAt = failAt;
       medium.torn = torn;
       const Open first = Store ().open (medium, 1, true);
       const bool all = medium.issued <= failAt;
+      const std::vector<unsigned> order = medium.synced;
       assert (first == (all ? Open::Fresh : Open::Failed));
       Store store;
       const Open next = store.open (medium, 1, false);
       if (all) {
+        assert ((order == std::vector<unsigned> {1, 2, 3}));
         assert (next == Open::Resumed && store.overlay.present == 0 && store.overlay.generation == 2);
         break;
       }

@@ -270,9 +270,11 @@ def sleep_failures(blob, stage):
 
 
 def menu_failures(config, stage):
-    title = 'MicroOS' if stage in HOLD_STAGES else 'Restart'
+    title, seconds = ('MicroOS', 5) if stage in HOLD_STAGES else ('Restart', 3)
+    waits = config.get('boot', {}).get('timeout')
     resets = [entry.get('title') for entry in config.get('entry', []) if entry.get('action') == 'reset']
-    return [] if resets == [title] else [f'the menu names its reset {resets}, where stage {stage} takes {title}']
+    failures = [] if resets == [title] else [f'the menu names its reset {resets}, where stage {stage} takes {title}']
+    return failures + ([] if waits == seconds else [f'the menu waits {waits} s, where stage {stage} takes {seconds}'])
 
 
 def window_failures(blob, stage):

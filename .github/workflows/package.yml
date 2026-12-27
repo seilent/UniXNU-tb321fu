@@ -402,14 +402,15 @@ jobs:
           def sleeps(*value):
               return node(b'device-tree', children=[node(b'defaults', [(b'sleep-disabled', struct.pack('<I', v))
                                                                        for v in value])])
-          def menu(*titles):
-              return {'entry': [{'title': 'macOS', 'action': 'xnu'},
+          def menu(*titles, waits=5):
+              return {'boot': {'timeout': waits}, 'entry': [{'title': 'macOS', 'action': 'xnu'},
                                 *({'title': title, 'action': 'reset'} for title in titles)]}
           for stage in ('7x', *check.HOLD_STAGES):
               hold = stage in check.HOLD_STAGES
-              titles = ('MicroOS', 'Restart') if hold else ('Restart', 'MicroOS')
-              found = [check.sleep_failures(sleeps(1), stage), check.menu_failures(menu(titles[0]), stage)]
-              wrong = [check.menu_failures(menu(*given), stage) for given in ((titles[1],), (), titles)]
+              titles, waits = (('MicroOS', 'Restart'), (5, 3)) if hold else (('Restart', 'MicroOS'), (3, 5))
+              found = [check.sleep_failures(sleeps(1), stage), check.menu_failures(menu(titles[0], waits=waits[0]), stage)]
+              wrong = [check.menu_failures(menu(*given, waits=waits[0]), stage) for given in ((titles[1],), (), titles)]
+              wrong += [check.menu_failures(menu(titles[0], waits=other), stage) for other in (waits[1], None, -1)]
               asleep = [check.sleep_failures(sleeps(*given), stage) for given in ((), (0,))]
               if any(found) or not all(wrong) or [bool(line) for line in asleep] != [hold, hold]:
                   raise SystemExit(f'the menu and sleep checks at stage {stage}: {found}, {wrong}, {asleep}')
@@ -726,6 +727,14 @@ jobs:
           sed 1d "$listed" | grep -E -v '^[1-9][0-9]*x[1-9][0-9]* at [1-9][0-9]*x[1-9][0-9]*$' && exit 1
           echo "modes listed: $(sed 1d "$listed" | wc -l | tr -d ' ')"
           echo "display settings copied: $(awk '/^== / { n++ } END { print n + 0 }' "$copied") files"
+          scaled=$HOME/Library/Preferences/org.unixnu.tb321fu.scaled
+          echo held >"$scaled"
+          osascript -l JavaScript "$job.js"
+          rm -f "$scaled"
+          case $(cat "$HOME/Library/Logs/tb321fu-scale.log") in
+          "$session saved before, mode "[1-9]*) ;;
+          *) exit 1 ;;
+          esac
       - name: Tour job
         id: tour
         if: ${{ success() || steps.scale.outcome == 'failure' }}
@@ -752,6 +761,7 @@ jobs:
           for job in beat kept; do plutil -lint "device/package/LaunchDaemons/org.unixnu.tb321fu.$job.plist"; done
           printf '%s\n' 11 11 '' 12 13 13 13 >"$work/pids"
           cat >"$work/pgrep" <<'SH'
+          [ "$*" = '-o -x WindowServer' ] || exit 2
           sed -n 1p "$WORK/pids"
           sed -i '' 1d "$WORK/pids"
           SH
@@ -762,11 +772,16 @@ jobs:
           sed -e "s#/usr/bin/pgrep#sh $work/pgrep#; s#/usr/sbin/sysctl#sh $work/sysctl#; s#/bin/sleep#sh $work/sleep#" \
             -e 's#>/dev/null 2>&1##' device/package/beat/beat.sh >"$work/beat.sh"
           WORK=$work BOOTARGS='-v uefi-watchdog=1' sh "$work/beat.sh" || true
-          sed 's/.*=//' "$work/said" | tr '\n' ' ' | tee "$work/beats"
-          [ "$(cat "$work/beats")" = '2 1 2 2 2 1 1 ' ]
+          tr '\n' ' ' <"$work/said" | tee "$work/beats"
+          [ "$(cat "$work/beats")" = "$(printf 'kern.tb321fu_beat=%s ' 2 1 2 2 2 1 1)" ]
           printf '1\n1\n' >"$work/pids"
           WORK=$work BOOTARGS='-v' sh "$work/beat.sh"
           [ "$(wc -l <"$work/said")" -eq 7 ]
+          sed -e "s#/usr/sbin/sysctl#sh $work/sysctl#; s#/dev/console#/dev/stdout#" device/package/kept/kept.sh \
+            >"$work/kept.sh"
+          WORK=$work BOOTARGS='-v uefi-watchdog=1 tb321fu-hold=1' sh "$work/kept.sh" >"$work/kept" 2>&1
+          [ ! -s "$work/kept" ]
+          [ ! -e /Users/Shared/tb321fu-kept ]
       - name: Sample lines
         id: sample
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||

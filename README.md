@@ -79,10 +79,10 @@ repository.
 - `DEAD_MAN_LAND_SYSTEM = "TRUE"` in `board.toml` clears the reboot reason in place of setting it, so a bite, a reset
   and a panic start the system of the active slot. Such an image starts nothing without its guard: DXE clears the
   download mode once more and powers the tablet off when it stays set or cannot be read, since a reset could then end in
-  a crash dump, and it resets when the watchdog or the reboot reason failed in SEC. DXE logs `tb321fu-landing=system` or
-  `tb321fu-landing=bootloader`, `check-tb321fu-fv.py` finds that word in the built driver and compares it with
-  `board.toml`, and `build-tb321fu-bootimg.py` puts only a payload with `tb321fu-hold=1` or a `MicroOS` menu row on the
-  first kind, and no such payload on the other. Off by default.
+  a crash dump. It does the same when the shim's SDI call failed, and it resets when the watchdog or the reboot reason
+  failed in SEC. DXE logs `tb321fu-landing=system` or `tb321fu-landing=bootloader`, `check-tb321fu-fv.py` finds that
+  word in the built driver and compares it with `board.toml`, and `build-tb321fu-bootimg.py` puts only a payload with
+  `tb321fu-hold=1` or a `MicroOS` menu row on the first kind, and no such payload on the other. Off by default.
 - DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with
   the LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to
   the size its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot
@@ -262,8 +262,8 @@ the log on Data, stops the other cores and makes the call. In a panic it does no
 bite. The sign of life is a write of 1 to the sysctl `kern.tb321fu_beat`, by root. The kernel first writes the time into
 `/private/var/db/tb321fu-time` on Data and waits for the medium, then counts it. A write of 2 keeps the time alone.
 macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it,
-right after the Data mount, to 120 s after the time in that file when that is later. A missing or odd file changes
-nothing.
+right after the Data mount, to 240 s after the time in the first line of that file when that is later. A missing or odd
+file changes nothing.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -1002,13 +1002,14 @@ GPU addon must carry the job beside the boot shim (Payload).
 
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
 stage of a rule, the rule holds for them too, `routine` without the console, the log stream and the trace arguments. All
-five carry `tb321fu-hold=1` (Kernel), their device tree has `/defaults` `sleep-disabled` 1, so XNU refuses every sleep,
-which this port could not wake from, their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is
+five carry `tb321fu-hold=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is
 built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from
-the Data store it leaves, which takes an image with the same Data seed. Their GPU addon also holds the heartbeat job and
-the two login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and
-`tour/shutdown.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
-builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage,
+has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check
+asks for it at these five. Their GPU addon also holds the heartbeat job and the two login jobs, and at 7y-first to
+7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place of
+`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
+from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1167,11 +1168,13 @@ s.
 Two more jobs are for a kept Data store. `package/beat/beat.sh` runs with `uefi-watchdog=1` and writes
 `kern.tb321fu_beat` once a minute (Kernel): 1 when WindowServer has the process id of a minute ago, and 2 when it is
 gone or new. A missing or restarting WindowServer therefore ends the pings after 10 minutes, and one that hangs does
-not. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line with the boot's number and session id
-to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files and the local snapshots as `tb321fu kept:` lines.
-With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400
-s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3 or 4 it restarts or shuts down at 780 s when
-the menu of the test script did not. The package run runs the heartbeat job with a made up WindowServer.
+not. Someone who turns this job off in System Settings under Login Items ends every later start without a deadline after
+15 minutes, since macOS keeps that choice on Data. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It
+adds a line with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap
+files, the local snapshots and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. With
+`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
+on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3 or 4 it restarts or shuts down at 780 s when the
+menu of the test script did not. The package run runs the heartbeat job with a made up WindowServer.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1213,19 +1216,20 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
   kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under
-  its license, and `patches/unixnu/payload-system-title.patch`, `seed-floor-1gib.patch` and `seed-desktop.patch`,
-  changes to UniXNU's `make-macos-data-seed.py` and `seed-data-grow.py`. Also the patches in `patches/ufs` and the
-  fixture patches in `scripts/ufs-cases`, changes to `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h`
-  and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name BSD-2-Clause-Patent, the patches in
-  `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of UniXNU@0c1bac3d with the new `PersistStop.h`
-  and `PersistCount.h`, the patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`,
-  `NativeLegacyDisplay.cpp` and `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in
-  `patches/armcpu`, changes to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose
-  `LICENSE` is BSD-2-Clause-Patent, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
-  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
-  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
-  after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
-  after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
+  its license, and `patches/unixnu/payload-system-title.patch`, a change to UniXNU's `scripts/unixnu/payload.py`, and
+  `patches/unixnu/seed-floor-1gib.patch` and `seed-desktop.patch`, changes to its `make-macos-data-seed.py` and
+  `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
+  `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3,
+  whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `NativeRamBlock.cpp` and
+  `PersistOverlay.h` in `drivers/RamBlock` of UniXNU@0c1bac3d with the new `PersistStop.h` and `PersistCount.h`, the
+  patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`, `NativeLegacyDisplay.cpp` and
+  `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in `patches/armcpu`, changes to `ArmCpu.cpp` of
+  UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose `LICENSE` is BSD-2-Clause-Patent,
+  `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and `SourceStorageGate.h`, from
+  `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, `package/KeyStore.cpp`, written
+  after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written after
+  `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation, after
+  the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
   `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES and Ethernet
   parts, after those parts of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`,
   from UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of

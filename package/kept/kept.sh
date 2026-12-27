@@ -41,6 +41,11 @@ fi
 say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "$file" | /usr/bin/tail -n 1)"
 /bin/ls -l /private/var/vm | while IFS= read -r line; do say "vm $line"; done
 /usr/bin/tmutil listlocalsnapshots / 2>&1 | while IFS= read -r line; do say "snapshots $line"; done &
+/usr/bin/sfltool dumpbtm 2>&1 | LC_ALL=C /usr/bin/awk '
+    /^ *#[0-9]+:/ { if (item ~ /tb321fu/) printf "%s", item; item = "" }
+    { item = item $0 "\n" }
+    END { if (item ~ /tb321fu/) printf "%s", item }' | /usr/bin/head -n 160 |
+    while IFS= read -r line; do say "items $line"; done &
 case $arguments in
 *" uefi-watchdog-hang="*)
     wait_until 1200

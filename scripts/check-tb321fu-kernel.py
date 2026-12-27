@@ -247,7 +247,9 @@ FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface'
 CLASSES = ('IOHIDDevice', 'IOHIDEventService', 'IOHIDEventDriver', 'AppleMultitouchDevice')
 FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
-CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_native_key_store_start'),
+CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'),
+         ('_sheng_boot_watchdog_policy', '_native_tb321fu_clock_set'), ('_tb321fu_beat', '_native_tb321fu_clock_write'),
+         ('_bsd_init', '_native_key_store_start'),
          ('_proc_prepareexit', '_native_initproc_trace'), ('_proc_prepareexit', '_native_crash_exit_trace'),
          (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),
          ('_bsd_autoconf', '_native_legacy_display_late_probe'),

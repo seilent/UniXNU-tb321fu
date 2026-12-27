@@ -51,10 +51,10 @@ index 2c01849..b7848e6 100644
  extern uint64_t TLockTimeOut;
 diff --git a/osfmk/arm64/tb321fu_hold.h b/osfmk/arm64/tb321fu_hold.h
 new file mode 100644
-index 0000000..8424909
+index 0000000..b68f0cd
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_hold.h
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,188 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include <stdbool.h>
@@ -77,7 +77,7 @@ index 0000000..8424909
 +#define TB321FU_PSCI_OFF	0x84000008U
 +#define TB321FU_PSCI_RESET	0x84000009U
 +#define TB321FU_PSCI_FEATURES	0x8400000AU
-+#define TB321FU_CLOCK_AHEAD	120ULL
++#define TB321FU_CLOCK_AHEAD	240ULL
 +#define TB321FU_CLOCK_LAST	4102444800ULL
 +
 +#ifdef KERNEL
@@ -232,25 +232,23 @@ index 0000000..8424909
 +tb321fu_clock_next(uint64_t now, const char *text, uint32_t bytes)
 +{
 +	uint64_t kept = 0;
++	uint32_t at = 0;
 +
-+	if (bytes < 2 || bytes > 12 || text[bytes - 1] != '\n') {
-+		return 0;
-+	}
-+	for (uint32_t at = 0; at + 1 < bytes; at++) {
-+		if (text[at] < '0' || text[at] > '9') {
-+			return 0;
-+		}
++	for (; at < bytes && text[at] >= '0' && text[at] <= '9'; at++) {
 +		kept = kept * 10 + (uint64_t)(text[at] - '0');
++	}
++	if (at == 0 || at == bytes || text[at] != '\n') {
++		return 0;
 +	}
 +	kept += TB321FU_CLOCK_AHEAD;
 +	return kept > now && kept < TB321FU_CLOCK_LAST ? kept : 0;
 +}
 diff --git a/osfmk/arm64/tb321fu_power.c b/osfmk/arm64/tb321fu_power.c
 new file mode 100644
-index 0000000..9324f14
+index 0000000..f99641e
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_power.c
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,92 @@
 +// SPDX-License-Identifier: MIT
 +#include <arm/cpu_data_internal.h>
 +#include <arm64/tb321fu_hold.h>
@@ -318,6 +316,9 @@ index 0000000..9324f14
 +{
 +	(void)ml_set_interrupts_enabled(FALSE);
 +	(void)tb321fu_smc(TB321FU_PSCI_RESET, 0, NULL);
++	for (;;) {
++		__asm__ volatile ("wfi");
++	}
 +}
 +
 +__startup_func
