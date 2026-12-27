@@ -11,7 +11,7 @@ const PLAN = [
 ]
 const RESIZES = {
     size: ['1600x2560 at 1600x2560', 715000, 15000],
-    border: ['1598x998 at 1598x998', 750000, 5000],
+    border: ['1598x998 at 1598x998', 755000, 5000],
 }
 const USUAL = '800x1280 at 1600x2560'
 const BEFORE = 3000

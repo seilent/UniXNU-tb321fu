@@ -272,7 +272,7 @@ void tb321fu::heatWatch(HeatWatch &watch, bool start, int hottest[3])
     }
     for (uint32_t domain = 0; domain < kClockDomains; domain++) {
         const uint32_t mhz = runningMhz(domain);
-        if (busy[domain] >= 50 && (!watch.lowest[domain] || mhz < watch.lowest[domain])) {
+        if (busy[domain] >= 90 && (!watch.lowest[domain] || mhz < watch.lowest[domain])) {
             watch.lowest[domain] = mhz;
         }
     }

@@ -371,6 +371,19 @@ jobs:
               if check.window_failures(window(takes), stage) or not all(check.window_failures(window(size), stage)
                                                                         for size in refuses):
                   raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')
+          eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
+          for stage, cores, other, plain in (('7w-first', '124', '380', True), ('7w', '380', '124', True),
+                                             ('7w-8bit', '380', '124', False)):
+              needed = {name: wants[0] for name, pairs in check.REQUIRED.items() for wants, stages in pairs
+                        if stage in stages and name not in eight}
+              given = {**check.expected(stage), **needed, 'tb321fu-cores': cores, **({} if plain else eight)}
+              wrong = [{**given, 'tb321fu-cores': other}, {**given, 'tb321fu-xr10': '1'}]
+              wrong += [{**given, name: value} if plain else {key: given[key] for key in given if key != name}
+                        for name, value in eight.items()]
+              failures = [check.argument_failures([f'{name}={value}' for name, value in line.items()], stage)
+                          for line in (given, *wrong)]
+              if failures[0] or not all(failures[1:]):
+                  raise SystemExit(f'the payload check takes other arguments at stage {stage}: {failures}')
           script, job = (check.DEVICE / check.TOUR['tour/tour.txt']).read_text(), (check.DEVICE / check.TOUR_JOB).read_text()
           moved = check.script_marks(script.replace('490000 mark', '491000 mark'), job)
           if check.tour_failures() or moved[0] == moved[1]:

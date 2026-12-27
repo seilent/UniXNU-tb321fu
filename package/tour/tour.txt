@@ -14,5 +14,5 @@
 685000 mark small-2 10000
 705000 picture moved
 725000 picture size
-740000 picture end
-770000 picture border
+750000 picture end
+780000 picture border

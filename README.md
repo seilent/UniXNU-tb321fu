@@ -495,10 +495,11 @@ then the gaps between accepted frames with the cores of WindowServer's swap thre
 the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10
 ms, then the temperatures. During a mark the kernel reads the temperatures and the clocks once a second: the last line
 also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest
-clock of each domain in the seconds it was at least half busy. At 100 degrees a `tb321fu tour: cut` line names the mark,
-the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Before each touch the kernel
-reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints
-`tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+clock of each domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu
+tour: cut` line names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter
+time. Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor,
+it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the
+same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
