@@ -22,7 +22,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
            '_native_ufs_touch_error', '_tb321fu_usb_console_shipped', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
-           '_native_tb321fu_picture', '_boot_log_picture')
+           '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -40,6 +40,15 @@ KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n',
 PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pack %u ms, crc %08x, torn %u, block %u, '
            b'%.32s\n', b'tb321fu picture: %u %.31s not taken, no panel mapping of even size\n',
            b'tb321fu picture: %u %.31s not taken, no memory\n', b'no room in the log window\0')
+TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
+        b'tb321fu tour: not started (%.32s)\n', b'tb321fu tour: not started (line %u, %.40s)\n',
+        b'tb321fu tour: skipped %.24s, cpu %d gpu %d\n', b'tb321fu tour: skipped %.24s, no heat\n',
+        b'tb321fu tour: %.24s at %u ms\n', b'tb321fu tour: done at %u ms\n',
+        b'tb321fu mark: %.24s, frames %u rows %llu copier %u convert %u flush %u waited %u ms, longest %u, '
+        b'swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n',
+        b'tb321fu mark: %.24s, gaps under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u, '
+        b'swap cores %u %u %u %u %u %u %u %u, priority %d\n',
+        b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
@@ -221,6 +230,7 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'), ('_bsd_init', '_
          ('_native_legacy_display_late_probe', '_native_software_aes_start'),
          ('_native_legacy_display_late_probe', '_native_ethernet_start'),
          ('_native_legacy_display_late_probe', '_native_tb321fu_gpu_start'),
+         ('_native_legacy_display_late_probe', '_native_tb321fu_tour_start'),
          ('_native_legacy_display_probe', '_native_touch_load'),
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_Touch.cpp'),
          ('_native_legacy_display_late_probe', '_native_touch_start'))
@@ -558,7 +568,8 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH
+              for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + USB + AES + NET + GPU +
+                           TOUCH)
               if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
@@ -702,7 +713,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH:
+    for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + USB + AES + NET + GPU + TOUCH:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -761,6 +772,8 @@ def main():
     print('initproc and crash traces: ' + ', '.join(repr(text) for text in TRACE) +
           ' in the kernel; each with a changed byte refused')
     print('text fixup: ' + ', '.join(repr(text) for text in FIXUP) + ' in the kernel; each with a changed byte refused')
+    print('pictures and tour: ' + ', '.join(repr(text) for text in PICTURE + TOUR) +
+          ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('usb console: ' + ', '.join(repr(text) for text in USB) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')

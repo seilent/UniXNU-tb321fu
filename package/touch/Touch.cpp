@@ -24,6 +24,7 @@ static_assert(sizeof(IOHIDDevice) == TB321FU_HID_DEVICE_SIZE, "IOHIDDevice as th
 
 extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
+extern "C" int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
 extern "C" volatile uint32_t native_ufs_touch_stream __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_stream_a3 __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_iova __attribute__((weak_import));
@@ -54,7 +55,8 @@ static const uint32_t kSpiFunction = 1u << 2, kSpiDrive = 2u << 6, kIoIn = 1u <<
 static const uint32_t kCfgPolarity = 1u << 1, kCfgRising = 1u << 2, kCfgRaw = 1u << 4, kCfgFields = 0x1f;
 static const uint32_t kIsEnabler9 = 0x124, kIsEnabler12 = 0x130, kIsEnabler18 = 0x148;
 static const uint32_t kGpiIrq = 1u << 25, kSe4Irq = 1u << 5, kPdcIrq = 1u << 22;
-static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000, kGradeMs = 1000;
+static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000, kGradeMs = 1000,
+                      kTourMs = 8;
 static const unsigned kGpiiId = 2, kContactLines = 64, kPublishLines = 8, kBelow = 4, kFaultWords = 9;
 static const int kTouchCpu = 5, kBeatCpu = 6, kBeatPending = -2;
 static const uint32_t kBeatMs = 20, kBeats = 100, kBindMs = 1000, kDrainMs = 1000;
@@ -824,26 +826,9 @@ static void tapLine(const touch::Tap &tap)
     }
 }
 
-static void frameUse(const uint8_t *frame, touch::Slots &slots, touch::Taps &taps, Tb321fuTouch *device,
-                     IOBufferMemoryDescriptor *report, unsigned &lines)
+static void contactsUse(const touch::Frame &parsed, touch::Slots &slots, touch::Taps &taps, Tb321fuTouch *device,
+                        IOBufferMemoryDescriptor *report, unsigned &lines)
 {
-    const touch::Frame parsed = touch::frameParse(frame);
-    switch (parsed.kind) {
-    case touch::kFrameFault:
-        counts.faults++;
-        return;
-    case touch::kFrameIdle:
-        counts.idle++;
-        return;
-    case touch::kFrameSum:
-        counts.sums++;
-        return;
-    case touch::kFrameStatus:
-        counts.status++;
-        return;
-    default:
-        break;
-    }
     uint8_t bytes[touch::kReportBytes];
     const touch::Change change = touch::reportPack(slots, parsed, bytes);
     counts.contacts += change.downs;
@@ -872,10 +857,37 @@ static void frameUse(const uint8_t *frame, touch::Slots &slots, touch::Taps &tap
     }
 }
 
+static bool frameTake(const uint8_t *frame, touch::Frame &held)
+{
+    const touch::Frame parsed = touch::frameParse(frame);
+    switch (parsed.kind) {
+    case touch::kFrameFault:
+        counts.faults++;
+        return false;
+    case touch::kFrameIdle:
+        counts.idle++;
+        return false;
+    case touch::kFrameSum:
+        counts.sums++;
+        return false;
+    case touch::kFrameStatus:
+        counts.status++;
+        return false;
+    default:
+        break;
+    }
+    held = parsed;
+    return true;
+}
+
 static void touchLoop(uint32_t started, uint32_t product)
 {
     touch::Slots slots = {};
     touch::Taps taps = {};
+    touch::Frame held = {}, whole = {};
+    uint16_t tourX = 0, tourY = 0;
+    uint32_t tourAt = 0;
+    bool toured = false;
     uint8_t frame[touch::kFrameBytes], last[touch::kFrameBytes] = {};
     Tb321fuTouch *device = nullptr;
     IOBufferMemoryDescriptor *report = nullptr;
@@ -891,7 +903,7 @@ static void touchLoop(uint32_t started, uint32_t product)
             counts.rises++;
         }
         io = level;
-        bool grade = false;
+        bool grade = false, fresh = false;
         if (status & 1) {
             mmioWrite(tlmm[kIrq], kIntrStatus, 0);
             counts.latches++;
@@ -925,12 +937,22 @@ static void touchLoop(uint32_t started, uint32_t product)
                 lastLatch = now;
                 counts.last = now;
                 latchedSince = false;
-                frameUse(frame, slots, taps, device, report, lines);
+                fresh = frameTake(frame, held);
             }
             if (!rc) {
                 memcpy(last, frame, sizeof(frame));
                 readOnce = true;
             }
+        }
+        const bool touring = native_tb321fu_tour_touch(now, &tourX, &tourY);
+        if (fresh || touring != toured || (touring && now - tourAt >= kTourMs)) {
+            whole = held;
+            if (touring && whole.count < touch::kContacts) {
+                whole.contacts[whole.count++] = {(uint8_t)touch::kContacts, tourX, tourY};
+            }
+            contactsUse(whole, slots, taps, device, report, lines);
+            toured = touring;
+            tourAt = now;
         }
         if (!device && native_legacy_swap_accepted_count) {
             device = hidStart(product, report);

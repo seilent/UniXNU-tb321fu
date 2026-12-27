@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <IOKit/IOLib.h>
+#include <kern/clock.h>
+#include <kern/thread.h>
+#include <libkern/libkern.h>
+#include <pexpert/pexpert.h>
+#include "gpu/Gpu.h"
+#include "TourScript.h"
+
+extern "C" volatile uint64_t native_legacy_half_rows[11], native_legacy_half_copies[13], native_legacy_copy_count;
+extern "C" volatile uint64_t native_legacy_frame_gaps[8], native_adreno_owner_time[4];
+extern "C" volatile uint32_t native_legacy_swap_rejected_count;
+extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
+extern "C" void native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[8], int *priority);
+extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *sensors);
+extern "C" void native_tb321fu_picture(const char *name);
+extern "C" void native_tb321fu_tour_start(void);
+extern "C" int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" {
+volatile uint32_t native_tb321fu_mark_open;
+}
+
+static const char kScriptName[] = "tour/tour.txt";
+static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
+static const int kHot = 900, kNoHeat = -9999;
+
+struct Counts {
+    uint64_t frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8];
+    uint32_t rejected, cores[8];
+    int priority;
+};
+
+static tour::Script script;
+static const tour::Step *touching;
+
+static uint32_t milliseconds(uint64_t abstime)
+{
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(abstime, &ns);
+    return static_cast<uint32_t>(ns / 1000000);
+}
+
+static uint32_t uptimeMs(void)
+{
+    return milliseconds(mach_absolute_time());
+}
+
+static void countsRead(Counts &counts, bool restart, uint32_t &peak)
+{
+    uint64_t ticks = 0, longest = 0;
+    native_tb321fu_copy_time(&ticks, &longest, restart);
+    peak = milliseconds(longest);
+    counts.frames = native_legacy_copy_count;
+    counts.rows = native_legacy_half_rows[0];
+    counts.copier = native_legacy_half_rows[5] + ticks + native_legacy_half_rows[8];
+    counts.convert = native_legacy_half_rows[9];
+    counts.flush = native_legacy_half_rows[7];
+    counts.waited = native_legacy_half_copies[5];
+    counts.gpu = native_adreno_owner_time[1];
+    counts.rejected = native_legacy_swap_rejected_count;
+    for (unsigned index = 0; index < 8; index++) {
+        counts.gaps[index] = native_legacy_frame_gaps[index];
+    }
+    native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
+}
+
+static void markLines(const char *name, const Counts &from, const Counts &to, uint32_t peak)
+{
+    printf("tb321fu mark: %.24s, frames %u rows %llu copier %u convert %u flush %u waited %u ms, longest %u, "
+           "swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n", name,
+           static_cast<uint32_t>(to.frames - from.frames),
+           static_cast<unsigned long long>(to.rows - from.rows), milliseconds(to.copier - from.copier),
+           milliseconds(to.convert - from.convert), milliseconds(to.flush - from.flush),
+           milliseconds(to.waited - from.waited), peak, milliseconds(to.thread - from.thread),
+           milliseconds(to.server - from.server), static_cast<unsigned long long>((to.gpu - from.gpu) / 1000),
+           to.rejected - from.rejected);
+    uint32_t gaps[8], cores[8];
+    for (unsigned index = 0; index < 8; index++) {
+        gaps[index] = static_cast<uint32_t>(to.gaps[index] - from.gaps[index]);
+        cores[index] = to.cores[index] - from.cores[index];
+    }
+    printf("tb321fu mark: %.24s, gaps under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u, "
+           "swap cores %u %u %u %u %u %u %u %u, priority %d\n", name, gaps[0], gaps[1], gaps[2], gaps[3], gaps[4],
+           gaps[5], gaps[6], gaps[7], cores[0], cores[1], cores[2], cores[3], cores[4], cores[5], cores[6], cores[7],
+           to.priority);
+    int hottest[3];
+    uint32_t valid = 0, sensors = 0;
+    native_tb321fu_heat_read(hottest, &valid, &sensors);
+    printf("tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u\n", name, hottest[0], hottest[1], hottest[2],
+           valid, sensors);
+}
+
+static bool coolEnough(const char *step)
+{
+    int hottest[3];
+    uint32_t valid = 0, sensors = 0;
+    native_tb321fu_heat_read(hottest, &valid, &sensors);
+    if (hottest[0] == kNoHeat || hottest[1] == kNoHeat) {
+        printf("tb321fu tour: skipped %.24s, no heat\n", step);
+        return false;
+    }
+    if (hottest[0] >= kHot || hottest[1] >= kHot) {
+        printf("tb321fu tour: skipped %.24s, cpu %d gpu %d\n", step, hottest[0], hottest[1]);
+        return false;
+    }
+    return true;
+}
+
+static void sleepUntil(uint32_t at)
+{
+    for (uint32_t now = uptimeMs(); now < at; now = uptimeMs()) {
+        IOSleep(at - now > 1000 ? 1000 : at - now);
+    }
+}
+
+static void touchStep(const tour::Step &step)
+{
+    char name[tour::kNameBytes];
+    snprintf(name, sizeof(name), "%s-%u", step.kind == tour::kTap ? "tap" : "drag", step.at);
+    if (coolEnough(name)) {
+        __atomic_store_n(&touching, &step, __ATOMIC_RELEASE);
+        printf("tb321fu tour: %.24s at %u ms\n", name, uptimeMs());
+    }
+}
+
+static bool scriptRead(void)
+{
+    uint8_t *text = nullptr;
+    uint32_t bytes = 0;
+    const char *fault = nullptr;
+    while ((fault = tb321fu::addonText(kScriptName, sizeof(kScriptName), kScriptMode, kScriptBytes, text, bytes)) &&
+           strcmp(fault, "no addon") == 0 && uptimeMs() < kAddonMs) {
+        IOSleep(1000);
+    }
+    if (fault) {
+        printf("tb321fu tour: not started (%.32s)\n", fault);
+        return false;
+    }
+    fault = tour::scriptParse(reinterpret_cast<const char *>(text), bytes, script);
+    IOFreeData(text, kScriptBytes);
+    if (fault) {
+        printf("tb321fu tour: not started (line %u, %.40s)\n", script.line, fault);
+        return false;
+    }
+    printf("tb321fu tour: %u steps of %u bytes, the first at %u ms\n", script.count, bytes, script.steps[0].at);
+    return true;
+}
+
+static void tourMain(void *, wait_result_t)
+{
+    if (!scriptRead()) {
+        thread_terminate(current_thread());
+        return;
+    }
+    static Counts from, to;
+    const tour::Step *mark = nullptr;
+    uint32_t markEnd = 0, peak = 0;
+    unsigned next = 0;
+    while (next < script.count || mark) {
+        const bool closing = mark && (next == script.count || markEnd <= script.steps[next].at);
+        sleepUntil(closing ? markEnd : script.steps[next].at);
+        if (closing) {
+            countsRead(to, false, peak);
+            __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
+            markLines(mark->name, from, to, peak);
+            mark = nullptr;
+            continue;
+        }
+        const tour::Step &step = script.steps[next++];
+        if (step.kind == tour::kPicture) {
+            native_tb321fu_picture(step.name);
+        } else if (step.kind == tour::kMark) {
+            mark = &step;
+            markEnd = step.at + step.length;
+            __atomic_store_n(&native_tb321fu_mark_open, 1, __ATOMIC_RELEASE);
+            countsRead(from, true, peak);
+        } else {
+            touchStep(step);
+        }
+    }
+    printf("tb321fu tour: done at %u ms\n", uptimeMs());
+    thread_terminate(current_thread());
+}
+
+int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
+{
+    const tour::Step *step = __atomic_load_n(&touching, __ATOMIC_ACQUIRE);
+    return step && tour::touchPlace(*step, now, *x, *y);
+}
+
+void native_tb321fu_tour_start(void)
+{
+    unsigned enabled = 0;
+    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled != 1) {
+        return;
+    }
+    thread_t thread = nullptr;
+    const kern_return_t status = kernel_thread_start(tourMain, nullptr, &thread);
+    if (status != KERN_SUCCESS) {
+        printf("tb321fu tour: not started (no thread, %d)\n", status);
+        return;
+    }
+    thread_deallocate(thread);
+}

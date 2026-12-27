@@ -1291,6 +1291,48 @@ const char *tb321fu::firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t
     return pin.absent;
 }
 
+const char *tb321fu::addonText(const char *name, size_t nameBytes, uint32_t mode, uint32_t limit, uint8_t *&out,
+                               uint32_t &bytes)
+{
+    const uint8_t *addon = nullptr;
+    uint64_t addonBytes = 0;
+    uint32_t entries = 0;
+    if (!addonFind(addon, addonBytes, entries)) {
+        return "no addon";
+    }
+    uint64_t at = 24;
+    for (uint32_t index = 0; index < entries; index++) {
+        if (at > addonBytes || addonBytes - at < 24) {
+            return "addon cut short";
+        }
+        const uint32_t length = le32(addon + at), found = le32(addon + at + 4);
+        const uint64_t size = le64(addon + at + 8), packed = le64(addon + at + 16), text = at + 24;
+        const uint64_t data = text + ((length + 7ull) & ~7ull);
+        if (length < 2 || data > addonBytes || packed > addonBytes - data) {
+            return "addon cut short";
+        }
+        at = data + ((packed + 7) & ~7ull);
+        if (length != nameBytes || memcmp(addon + text, name, nameBytes) != 0) {
+            continue;
+        }
+        if (found != mode || !size || size > limit) {
+            return "file of another mode or size";
+        }
+        out = static_cast<uint8_t *>(IOMallocData(limit));
+        if (!out) {
+            return "no memory";
+        }
+        if (!inflateEntry(addon + data, packed, out, static_cast<uint32_t>(size))) {
+            IOFreeData(out, limit);
+            out = nullptr;
+            return "file does not unpack";
+        }
+        bytes = static_cast<uint32_t>(size);
+        return nullptr;
+    }
+    return "no such file in the addon";
+}
+
 bool tb321fu::addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries)
 {
     const bool found = native_ram_block_gpu_addon(&addon, &bytes) && addon && bytes >= 24 &&

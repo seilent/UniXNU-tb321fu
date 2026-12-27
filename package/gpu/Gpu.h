@@ -143,6 +143,8 @@ bool branchWait(const Window &window, uint32_t offset, Halt halt, uint32_t &valu
 uint32_t gicEnabled(uint32_t offset, uint32_t bits);
 bool addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries);
 const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin, uint8_t *&out);
+const char *addonText(const char *name, size_t nameBytes, uint32_t mode, uint32_t limit, uint8_t *&out,
+                      uint32_t &bytes);
 const char *bcmFloor(const char *name, Floor &floor);
 const char *bcmPaths(touch::Paths &paths);
 

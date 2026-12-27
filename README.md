@@ -119,12 +119,14 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   their checks and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are
   defined and the kernel holds the `tb321fu heat:` formats, so the temperature line and its sysctl are compiled in.
   `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and
-  stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window
-  of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB console's status line for stages
-  with a storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
-  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
-  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
+  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
+  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
+  first page tables fit a window of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB
+  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
+  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
+  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
   registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
   are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
@@ -461,8 +463,21 @@ the original class code is reached at its fixed collection address.
 With each display report the kernel prints `tb321fu heat: cpu <n> gpu <n> ddr <n>, valid <n> of 24`, the hottest of the
 15 CPU, 8 GPU and one DDR sensors in tenths of a degree Celsius. A sensor that reads not valid is read twice more and
 then left out, and a group with no valid sensor reads -9999. `patches/xnu-12377/tb321fu-heat-sysctl.patch` adds the
-sysctl `kern.tb321fu_heat`, a read only int that reads the sensors at each call and gives the hotter of CPU and GPU.
-Nothing in the port slows down or stops at a temperature.
+sysctl `kern.tb321fu_heat`, a read only int that reads the sensors at each call and gives the hotter of CPU and GPU, or
+-9999 when either has no valid sensor. Apart from the test script below, nothing in the port slows down or stops at a
+temperature.
+
+With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
+`tour/tour.txt` from the payload's GPU addon, a line for each step with its time in milliseconds since boot: `picture
+<name>` takes a picture of the panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds
+one finger, and `drag <x> <y> <x> <y> <pass ms> <total ms>` moves one finger to a place and back without lifting. A
+script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less
+than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the controller's own
+contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints three `tb321fu
+mark:` lines at its end: the frames, rows and times of the copier, WindowServer and the GPU, then the gaps between
+accepted frames with the cores of WindowServer's swap thread, then the temperatures. Before each touch the kernel reads
+the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu
+tour: skipped`.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`

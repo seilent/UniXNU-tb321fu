@@ -40,6 +40,7 @@ SCALABLE_COUNTER_DECLARE(vm_statistics_pageins)
 SCALABLE_COUNTER_DECLARE(vm_statistics_decompressions)
 
 volatile int native_tb321fu_swap_pid;
+extern volatile uint32_t native_tb321fu_mark_open;
 
 struct proc;
 extern void proc_iterate(unsigned int flags, int (*callout)(struct proc *, void *), void *arg,
@@ -198,6 +199,29 @@ native_tb321fu_tasks_swap_cores(void)
 	const int priority = __atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE) ? tasks_swap_thread->sched_pri : -1;
 	printf("tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n", cores[0], cores[1], cores[2], cores[3],
 	    cores[4], cores[5], cores[6], cores[7], priority);
+}
+
+void
+native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[TASKS_CPUS], int *priority)
+{
+	*thread = 0;
+	*server = 0;
+	*priority = -1;
+	for (unsigned i = 0; i < TASKS_CPUS; i++) {
+		cores[i] = tasks_accept_cpu[i];
+	}
+	if (!__atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	thread_t kept = tasks_swap_thread;
+	struct recount_times_mach times = recount_thread_times(kept);
+	*thread = times.rtm_user + times.rtm_system;
+	*priority = kept->sched_pri;
+	task_t task = kept->state & TH_TERMINATE ? TASK_NULL : get_threadtask(kept);
+	if (task != TASK_NULL) {
+		times = recount_task_times(task);
+		*server = times.rtm_user + times.rtm_system;
+	}
 }
 
 static void
@@ -673,7 +697,8 @@ tasks_clocks_start(void)
 	const uint64_t now = mach_absolute_time();
 	uint64_t gap = 0;
 	nanoseconds_to_absolutetime(TASKS_SHOT_GAP_NS, &gap);
-	if ((tasks_clocks_at && now - tasks_clocks_at < gap) || __atomic_load_n(&tasks_clocks_busy, __ATOMIC_ACQUIRE)) {
+	if (__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE) || (tasks_clocks_at && now - tasks_clocks_at < gap) ||
+	    __atomic_load_n(&tasks_clocks_busy, __ATOMIC_ACQUIRE)) {
 		return;
 	}
 	tasks_clocks_at = now;

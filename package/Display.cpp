@@ -34,6 +34,8 @@ extern "C" void native_ethernet_start(void);
 extern "C" bool native_touch_load(kern_return_t *result);
 extern "C" void native_touch_start(uint32_t widthMm, uint32_t heightMm);
 extern "C" void native_tb321fu_gpu_start(void);
+extern "C" void native_tb321fu_tour_start(void);
+extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" volatile uint64_t native_legacy_half_rows[11];
@@ -81,7 +83,7 @@ static const unsigned kCores = 8, kIpiSpiBase = 1008, kGicReportMs = 60000, kRou
 static IOService *pendingDisplay;
 static IORegistryEntry *unitScaleChosen;
 static bool unitScaleAdded, unitRotationAdded;
-static uint64_t copyTicks, copyLongest, lastSwap;
+static uint64_t copyTicks, copyLongest, copyPeak, lastSwap;
 static uint32_t copyConversions, copyOthers;
 
 extern "C" {
@@ -549,10 +551,22 @@ void native_legacy_copy_timing_observed(uint64_t ticks, uint64_t bytes)
     if (ticks > copyLongest) {
         copyLongest = ticks;
     }
+    if (ticks > copyPeak) {
+        copyPeak = ticks;
+    }
     if (native_tb321fu_tasks_copy_thread()) {
         __atomic_fetch_add(&copyConversions, 1, __ATOMIC_RELAXED);
     } else {
         __atomic_fetch_add(&copyOthers, 1, __ATOMIC_RELAXED);
+    }
+}
+
+void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart)
+{
+    *ticks = copyTicks;
+    *peak = copyPeak;
+    if (restart) {
+        copyPeak = 0;
     }
 }
 
@@ -812,6 +826,7 @@ void native_legacy_display_late_probe(void)
 {
     native_tb321fu_gpu_start();
     native_touch_start(kPanelWidthMm, kPanelHeightMm);
+    native_tb321fu_tour_start();
     if (!native_legacy_meta_status) {
         native_software_aes_start();
         native_ethernet_start();

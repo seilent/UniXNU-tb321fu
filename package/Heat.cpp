@@ -5,6 +5,7 @@
 using namespace tb321fu;
 
 extern "C" void native_tb321fu_heat_report(void);
+extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count);
 extern "C" int native_tb321fu_heat(void);
 
 static const uint64_t kTsens = 0x0c228000;
@@ -86,5 +87,21 @@ int native_tb321fu_heat(void)
     }
     int hottest[kGroups];
     readHeat(hottest);
+    if (hottest[kCpu] == kNone || hottest[kGpu] == kNone) {
+        return kNone;
+    }
     return hottest[kCpu] > hottest[kGpu] ? hottest[kCpu] : hottest[kGpu];
+}
+
+void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count)
+{
+    *count = sensors();
+    if (__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
+        *valid = readHeat(hottest);
+        return;
+    }
+    *valid = 0;
+    for (uint32_t group = 0; group < kGroups; group++) {
+        hottest[group] = kNone;
+    }
 }
