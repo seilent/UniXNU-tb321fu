@@ -17,14 +17,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
+TOUR_STAGES = ('7u-first', '7u', '7v')
+TEXT_FIXUP = 'dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5'
+WINDOW, WIDE_WINDOW, WIDE_STAGES = 0x180000000, 0x200000000, ('7v',)
+ARGUMENT_BYTES = 1000
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
                    '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
-                   '7q-first', '7q', '7r-first', '7r', '7t-first', '7t')
+                   '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *TOUR_STAGES)
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
           '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r',
-          '7t-first', '7t', 'routine')
+          '7t-first', '7t', *TOUR_STAGES, 'routine')
 PROBES = {'5a-hc': '2', '5a-smmu': '7', '5a': '10', '5c': '11'}
 ONE_CORE = ('native-ufs-probe', 'native-ufs-root', 'native-source-storage', 'sheng-log', 'sheng-data-persist')
 AUTORESET_MAX = 2400
@@ -38,24 +42,30 @@ RAMDISK_RECORDS = {'packed': ['PackedRAMDisk'], 'dense': ['RAMDisk'], 'none': []
 RAM_PATH_MAX, RAM_SEED_MAX, RAM_STAGES = 0x80000000, 0x40000000, ('6a', '6b')
 TRACE_STAGES = ('7c-first', '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first',
                 '7k', '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
-                '7q-first', '7q', '7r-first', '7r', '7t-first', '7t')
+                '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *TOUR_STAGES)
 HELD_STAGES = ('7n-first', '7n')
-SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t')
-LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t')
-TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r', '7t-first', '7t')
+SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *TOUR_STAGES)
+LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *TOUR_STAGES)
+TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *TOUR_STAGES)
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'initproc-trace': (('1',), TRACE_STAGES),
             'crash-trace': (('1',), TRACE_STAGES),
             'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g')),
             'fb-half-rows': (('0',), ROW_STAGES),
-            'fb-half-rate': (('0',), HELD_STAGES)}
+            'fb-half-rate': (('0',), HELD_STAGES),
+            'fb-half-checks': (('1',), TOUR_STAGES)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
                            (('9',), ('7k-first', '7k')), (('10',), METAL_STAGES)),
             'gpu-addon': ((('1',), METAL_STAGES),),
-            'fb-half-rate': ((('10',), ('7o-first', '7o')), (('20',), LEVEL_STAGES)),
+            'fb-half-rate': ((('10',), ('7o-first', '7o')), (('20',), LEVEL_STAGES[:-len(TOUR_STAGES)]),
+                             (('60',), TOUR_STAGES)),
+            'fb-map': ((('1',), TOUR_STAGES),),
+            'tb321fu-cores': ((('124',), TOUR_STAGES),),
+            'tb321fu-tour': ((('1',), TOUR_STAGES),),
+            'text-fixup0': (((TEXT_FIXUP,), ('7u',)),),
             'tb321fu-gpu-level': ((('8',), LEVEL_STAGES),),
             'tb321fu-touch': ((('1',), TOUCH_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
@@ -88,7 +98,8 @@ FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first
                    '7r-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
                    '7r': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
                    '7t-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
-                   '7t': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
+                   '7t': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE),
+                   **{stage: (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE) for stage in TOUR_STAGES}}
 PIN_STAGES = {pin[0]: tuple(stage for stage, pins in FIRMWARE_STAGES.items() if pin in pins)
               for pin in (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE, TOUCH_FIRMWARE)}
 DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 'offline-legacy-gop': '1',
@@ -106,6 +117,8 @@ LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist',
                    'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
 AWAKE = {'Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.awake.plist'}
+TOUR = {'tour/tour.txt': 'package/tour/tour.txt'}
+TOUR_JOB = 'package/LaunchAgents/org.unixnu.tb321fu.tour.js'
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
 
@@ -129,7 +142,7 @@ def expected(stage):
     if at >= STAGES.index('6c-first'):
         wanted['sheng-data-persist'] = '2'
     if stage in ('6c-first', '7c-first', '7f-first', '7g-first', '7i-first', '7j-first', '7k-first', '7l-first',
-                 '7m-first', '7n-first', '7o-first', '7p-first', '7q-first', '7r-first', '7t-first'):
+                 '7m-first', '7n-first', '7o-first', '7p-first', '7q-first', '7r-first', '7t-first', *TOUR_STAGES):
         wanted['data-reset'] = '1'
     if at >= STAGES.index('7c-first'):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
@@ -162,6 +175,9 @@ def argument_failures(arguments, stage):
                  for name, wants in required.items() if values.get(name, [None])[0] not in wants]
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
                  for name in ONE_CORE if name in values and 'smp' in values and stage not in SMP_STAGES]
+    if len(' '.join(arguments).encode()) > ARGUMENT_BYTES:
+        failures.append(f'the arguments take {len(" ".join(arguments).encode())} bytes, more than {ARGUMENT_BYTES} of '
+                        'the 1024 the kernel keeps')
     if values.get('vc-text', ['1'])[0] != '1':
         failures.append(f'vc-text={values["vc-text"][0]} where only vc-text=1 is known')
     autoreset = values.get('autoreset', [None])[0]
@@ -224,6 +240,28 @@ def vnode_failures(blob):
         return []
     return [f'/defaults kern.maxvnodes is not {MAXVNODES}, so desiredvnodes takes the kernel\'s CONFIG_VNODES of '
             f'{CONFIG_VNODES}']
+
+
+def window_failures(blob, stage):
+    value = adt_child(adt_node(blob)[0], 'chosen')[0].get('darwinboot-memory-size')
+    window = struct.unpack('<Q', value)[0] if value is not None and len(value) == 8 else None
+    wanted = WIDE_WINDOW if stage in WIDE_STAGES else WINDOW
+    return [] if window == wanted else [f'the device tree gives DarwinBoot a window of '
+                                        f'{"no size" if window is None else hex(window)}, where stage {stage} takes '
+                                        f'{wanted:#x}']
+
+
+def script_marks(script, job):
+    marks = {words[2]: (int(words[0]), int(words[3])) for words in map(str.split, script.splitlines())
+             if len(words) == 4 and words[1] == 'mark' and words[2].split('-')[0] in ('full', 'small')}
+    plan = {name: (int(at), int(length)) for name, at, length in
+            re.findall(r"^    \['([a-z0-9-]+)', ([0-9]+), ([0-9]+)\],$", job, re.M)}
+    return marks, plan
+
+
+def tour_failures():
+    marks, plan = script_marks((DEVICE / TOUR['tour/tour.txt']).read_text(), (DEVICE / TOUR_JOB).read_text())
+    return [] if marks and marks == plan else [f'{TOUR_JOB} moves at {plan}, the marks of tour.txt are {marks}']
 
 
 def cpu_failures(blob, stage):
@@ -344,7 +382,7 @@ def bundle_failures(files, entries):
     return failures
 
 
-def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False):
+def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False, tour=False):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
@@ -357,9 +395,13 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
     bundled = sorted(name for name in files if name.startswith(BUNDLES))
     if bundled and not metal:
         return [f'the GPU addon holds {bundled}, which only stages {METAL_NAMED} take'], None
+    scripted = sorted(name for name in files if name.startswith('tour/'))
+    if scripted != (sorted(TOUR) if tour else []):
+        return [f'the GPU addon holds {scripted or "no test script"}, where stages {", ".join(TOUR_STAGES)} take '
+                f'{sorted(TOUR)} and no other stage any'], None
     entries = trust_entries(trust)
     failures = bundle_failures(files, entries) if metal else []
-    others = sorted(name for name in files if not name.startswith(BUNDLES))
+    others = sorted(name for name in files if not name.startswith(BUNDLES) and name not in TOUR)
     taken = [sorted([SHIM, *pinned, *held, *woken]) for held in ([*LOGS], *([] if logs else [[]]))
              for woken in ([*AWAKE], *([] if awake else [[]]))]
     if others not in taken:
@@ -377,7 +419,7 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
             failures.append(f'{name} holds {len(blob)} bytes, not the pinned {size}')
         elif hashlib.sha256(blob).hexdigest() != digest:
             failures.append(f'{name} has another sha256 than the pin {digest[:16]}')
-    for name, path in {**LOGS, **AWAKE}.items():
+    for name, path in {**LOGS, **AWAKE, **TOUR}.items():
         if name in files:
             mode, carried = files[name]
             if mode != LOGS_MODE:
@@ -493,7 +535,7 @@ def main():
                     if root:
                         failures += root_record_failures(memory, vmm) + vnode_failures(blob)
                     read = True
-                    failures += cpu_failures(blob, args.stage)
+                    failures += cpu_failures(blob, args.stage) + window_failures(blob, args.stage)
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0
@@ -528,8 +570,9 @@ def main():
             else:
                 found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES,
                                             firmware=FIRMWARE_STAGES.get(args.stage, ()),
-                                            metal=args.stage in METAL_STAGES, awake=args.stage in AWAKE_STAGES)
-                policies += found
+                                            metal=args.stage in METAL_STAGES, awake=args.stage in AWAKE_STAGES,
+                                            tour=args.stage in TOUR_STAGES)
+                policies += found + (tour_failures() if args.stage in TOUR_STAGES else [])
         inputs = {}
         for key, name in INPUTS.items():
             given = getattr(args, key)

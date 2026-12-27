@@ -356,9 +356,22 @@ jobs:
                                f'{check.MAXVNODES}')
           for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1),
                                         ('7p', check.CORES, 1), ('7q', check.CORES, 1), ('7r', check.CORES, 1),
-                                        ('7t', check.CORES, 1)):
+                                        ('7t', check.CORES, 1), ('7u', check.CORES, 1), ('7v', check.CORES, 1)):
               if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
                   raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
+          def window(size):
+              pairs = [] if size is None else [(b'darwinboot-memory-size', struct.pack('<Q', size))]
+              return node(b'device-tree', children=[node(b'chosen', pairs)])
+          narrow, wide = check.WINDOW, check.WIDE_WINDOW
+          for stage, takes, refuses in (('7t', narrow, (wide, None)), ('7u-first', narrow, (wide, None)),
+                                        ('7u', narrow, (wide, None)), ('7v', wide, (narrow, None))):
+              if check.window_failures(window(takes), stage) or not all(check.window_failures(window(size), stage)
+                                                                        for size in refuses):
+                  raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')
+          script, job = (check.DEVICE / check.TOUR['tour/tour.txt']).read_text(), (check.DEVICE / check.TOUR_JOB).read_text()
+          moved = check.script_marks(script.replace('460000 mark', '461000 mark'), job)
+          if check.tour_failures() or moved[0] == moved[1]:
+              raise SystemExit(f'the test script and its job move at other times: {check.tour_failures()}, {moved}')
           adt = module('adt', Path(sys.argv[2]).with_name('check-tb321fu-adt.py'))
           cores = [(0, b'running', 'E', 0x400), (0x100, b'waiting', 'E', 0x400)]
           cores += [(index << 8, b'waiting', 'P', 0x766 if index == 7 else 0x700) for index in range(2, 8)]
@@ -422,6 +435,14 @@ jobs:
               red = check.shim_failures((work / 'red.bin').read_bytes(), trust, True, awake=True)[0]
               if not any(text in line for line in red):
                   raise SystemExit(f'the payload check takes a GPU addon {why}')
+          pairs = ('Library/LaunchDaemons', device / 'package/LaunchDaemons', *logs, 'tour', device / 'package/tour')
+          runtime.script('addon-add-dir.py', shims, work / 'tour.bin', *pairs)
+          tour = (work / 'tour.bin').read_bytes()
+          for blob, scripted, takes in ((tour, True, True), (tour, False, False), (addon.read_bytes(), True, False)):
+              if (not check.shim_failures(blob, trust, True, awake=True, tour=scripted)[0]) != takes:
+                  raise SystemExit(f'the payload check {"refuses" if takes else "takes"} a GPU addon '
+                                   f'{"with" if blob == tour else "without"} the test script at a stage '
+                                   f'{"with" if scripted else "without"} it')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
           report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'apfs_boot_util_sha256': digest(shim),
                     'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
