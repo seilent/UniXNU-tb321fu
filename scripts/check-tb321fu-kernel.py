@@ -64,6 +64,9 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: armcpu %s\n',
            b'tb321fu display: shots %u, inner %u us outer %u us, longest outer %u us, skipped %u, unsignalled %u, '
            b'owned %u, gate running %u disabled %u\n',
+           b'tb321fu display: cores preferred %llx avoided %llx, last %d\n',
+           b'tb321fu display: cores not all running, %llx of %d\n',
+           b'tb321fu display: cores refused, argument %x of %llx, one set %llx\n', b'tb321fu-cores\0',
            b'tb321fu display: scheduler %.16s\n', b'tb321fu display: gic typer %08x, %u lines\n',
            b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
            b'tb321fu display: copier cpu %d, bound %d\n',

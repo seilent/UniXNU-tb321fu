@@ -538,9 +538,55 @@ tasks_owner_pid(uint64_t tid)
 	return owner.pid;
 }
 
+static void
+tasks_prefer(void)
+{
+	static int written;
+	unsigned wanted = 0;
+	if (!PE_parse_boot_argn("tb321fu-cores", &wanted, sizeof(wanted))) {
+		return;
+	}
+	const int count = ml_get_max_cpu_number() + 1;
+	const uint64_t all = count > 0 && count < 64 ? (1ULL << count) - 1 : 0;
+	processor_set_t pset = cpu_to_processor(0)->processor_set;
+	uint64_t running = 0, together = 0;
+	for (int cpu = 0; cpu < count; cpu++) {
+		cpu_data_t *cdp = cpu_datap(cpu);
+		processor_t processor = cpu_to_processor(cpu);
+		if (cdp && cdp->cpu_running) {
+			running |= 1ULL << cpu;
+		}
+		if (processor && processor->processor_set == pset) {
+			together |= 1ULL << cpu;
+		}
+	}
+	if (count != TASKS_CPUS || running != all) {
+		printf("tb321fu display: cores not all running, %llx of %d\n", running, TASKS_CPUS);
+		return;
+	}
+	if (!wanted || (wanted & ~all) || together != all) {
+		printf("tb321fu display: cores refused, argument %x of %llx, one set %llx\n", wanted, all, together);
+		return;
+	}
+	spl_t s = splsched();
+	pset_lock(pset);
+	if (!written) {
+		pset->perfcontrol_cpu_preferred_bitmask = wanted;
+		pset->perfcontrol_cpu_migration_bitmask = all & ~(uint64_t)wanted;
+	}
+	const uint64_t preferred = pset->perfcontrol_cpu_preferred_bitmask;
+	const uint64_t avoided = pset->perfcontrol_cpu_migration_bitmask;
+	const int last = pset->cpu_preferred_last_chosen;
+	pset_unlock(pset);
+	splx(s);
+	written = 1;
+	printf("tb321fu display: cores preferred %llx avoided %llx, last %d\n", preferred, avoided, last);
+}
+
 void
 native_tb321fu_tasks_report(void)
 {
+	tasks_prefer();
 	static struct tasks_walk walk;
 	uint32_t running = 0, disabled = 0;
 	tasks_gate(&running, &disabled);
