@@ -641,8 +641,7 @@ jobs:
           rights = subprocess.run(['codesign', '-d', '--entitlements', '-', '--xml', str(sampler)], check=True,
                                   stdout=subprocess.PIPE).stdout
           held = plistlib.loads(rights) if rights else {}
-          asked = ('com.apple.system-task-ports', 'com.apple.system-task-ports.read', 'com.apple.system-task-ports.control',
-                   'task_for_pid-allow')
+          asked = 'com.apple.system-task-ports.read', 'com.apple.system-task-ports.read.safe'
           print(f'usr/bin/sample: {len(held)} entitlements,',
                 ', '.join(f'{right} {"yes" if held.get(right) else "no"}' for right in asked))
           PY
