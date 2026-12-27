@@ -262,11 +262,12 @@ the log on Data, stops the other cores and makes the call. In a panic it does no
 bite. The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At
 once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then
 counts a sign of life when a process named WindowServer has the process id of a minute ago. A write that does not come
-back, a missing WindowServer and one that restarts again and again therefore end the pings, and a WindowServer that
-hangs but lives does not, nor does a system that can start no new process while WindowServer lives. `kern.tb321fu_beat`
-reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's build time in every boot,
-so with `tb321fu-hold=1` `package/KeptClock.c` sets it, right after the Data mount, to 240 s after the time in the first
-line of that file when that is later. A missing or odd file changes nothing.
+back, a missing WindowServer and one that restarts within about a minute each time therefore end the pings. A
+WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can start no new
+process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's
+clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it, right
+after the Data mount, to 240 s after the time in the first line of that file when that is later. A missing or odd file
+changes nothing.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
