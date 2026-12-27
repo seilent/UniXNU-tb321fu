@@ -599,6 +599,7 @@ jobs:
           print(f'{name}: {len(whole)} bytes, slices {" ".join(slices)}, arm64e slice {len(sliced)} bytes')
           PY
       - name: Scale job
+        id: scale
         run: |
           set -euo pipefail
           job=$GITHUB_WORKSPACE/device/package/LaunchAgents/org.unixnu.tb321fu.scale
@@ -612,6 +613,7 @@ jobs:
           [ "$(cat "$HOME/Library/Logs/tb321fu-scale.log")" = "$session tried" ]
           echo "display settings copied: $(awk '/^== / { n++ } END { print n + 0 }' "$copied") files"
       - name: Seed cases
+        if: ${{ success() || steps.scale.outcome == 'failure' }}
         working-directory: UniXNU
         run: sudo "$(command -v python3)" ../device/scripts/seed-cases/run.py --unixnu .
       - name: Account

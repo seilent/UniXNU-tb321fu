@@ -169,12 +169,13 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   login, in `data.dbr`. `data-ram.dbr` holds no account and no automatic login.
   `scripts/check-tb321fu-seed.py` mounts each seed read only. Without `--account` the check refuses an account, a home,
   automatic login, `kcpassword`, `.AppleSetupDone` and `com.apple.SetupAssistant.managed.plist`. With `--account` the
-  check requires exactly that account with its groups, home, password hash, automatic login, region and scale job.
-  `scripts/seed-cases/run.py` runs the check over seeds with one fault each, and `scripts/scan-tb321fu-seed.py` stops
-  the run before the builder's output or a report with the password or its hash is printed. The run refuses a seed of
-  any other size. `system-tools.json` records `/usr/bin/caffeinate` of the IPSW's OS image, which the awake job runs
-  (USB console): its mode, size, sha256 and slices, and the size, sha256 and CDHash of its arm64e slice. The run stops
-  when the file is no executable with an arm64e slice, or when that slice has no one SHA-256 CodeDirectory.
+  check requires exactly that account with its groups, home, password hash, automatic login, region and scale job. The
+  report then also gives the mode, owner and link target of each path checked. `scripts/seed-cases/run.py` runs the
+  check over seeds with one fault each, and `scripts/scan-tb321fu-seed.py` stops the run before the builder's output or
+  a report with the password or its hash is printed. The run refuses a seed of any other size. `system-tools.json`
+  records `/usr/bin/caffeinate` of the IPSW's OS image, which the awake job runs (USB console): its mode, size, sha256
+  and slices, and the size, sha256 and CDHash of its arm64e slice. The run stops when the file is no executable with an
+  arm64e slice, or when that slice has no one SHA-256 CodeDirectory.
 - `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of its
   Mach-O file with the segment, section, file offset and sha256 of each, and `launchd-extra.tar`,
   `/usr/libexec/applekeystored` with every file named after it in `/System/Library/Sandbox/Profiles` and

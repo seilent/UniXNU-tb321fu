@@ -135,6 +135,26 @@ def scale_file(volume, name):
             (volume / name).read_bytes() == source.read_bytes())
 
 
+def place(path):
+    if not os.path.lexists(path):
+        return 'absent'
+    found = path.lstat()
+    target = f' to {os.readlink(path)}' if path.is_symlink() else ''
+    return f'{stat.filemode(found.st_mode)} {found.st_uid}:{found.st_gid}{target}'
+
+
+def places(volume, account):
+    home = f'Users/{account}'
+    return {name: place(volume / name) for name in (
+        KCPASSWORD, SETUP_DONE, SETUP_SKIP, LOGINWINDOW, GLOBAL_PREFS, LOCALTIME, str(Path(SCALE_FILES[0]).parent),
+        *SCALE_FILES, home, f'{home}/.skipbuddy', f'{home}/Library', f'{home}/Library/Preferences',
+        f'{home}/{GLOBAL_PREFS}')}
+
+
+def region_read(path):
+    return {key: (plist_file(path) or {}).get(key) for key in REGION}
+
+
 def account_facts(volume, account, build):
     record = plist_file(volume / USERS / f'{account}.plist') or {}
     guid = record.get('generateduid', [None])[0]
@@ -171,6 +191,8 @@ def facts(volume, account=None, build=None):
     }
     if account:
         report['account'] = account_facts(volume, account, build)
+        report['places'] = places(volume, account)
+        report['region'] = [region_read(folder / GLOBAL_PREFS) for folder in (volume, volume / 'Users' / account)]
     return report
 
 
