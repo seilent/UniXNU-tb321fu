@@ -420,6 +420,113 @@ jobs:
               taken = tuple(way for way in ('bootloader', 'system') if image.landing_failure(ramdisk, way) is None)
               if taken != takes:
                   raise SystemExit(f'the boot image builder lands {ramdisk} in {taken}, not {takes}')
+          for ramdisk, way, takes in (
+                  (b'', 'system', True), (b'', 'bootloader', False), (b'autoreset=0 tb321fu-hold=1', 'system', True),
+                  (b'data-reset=1', 'system', False), (b'data-reset=2 autoreset=0', 'system', False),
+                  (b'uefi-watchdog-hang=2460', 'system', False), (b'tb321fu-heat-test=600', 'system', False),
+                  (b'autoreset=0 data-reset', 'system', False), (b'"data-reset"', 'system', False),
+                  (b'data-reset=-1', 'system', False), (b'data-reset=yes', 'system', False),
+                  (b'no-data-reset data-resets data-reset-test my_data-reset', 'system', True)):
+              if bool(image.recovery_failures(ramdisk, way)) == takes:
+                  raise SystemExit(f'the recovery image {"refuses" if takes else "takes"} {ramdisk} landing in the {way}')
+          def table(magic=image.TABLE_MAGIC, total=100, count=1, length=4096):
+              return struct.pack('>8I', magic, total, 32, 32, count, 32, 4096, 0).ljust(length, b'\0')
+          for overlay, pinned, takes in (
+                  (table(), True, True), (table(), False, False), (table(magic=0xd00dfeed), True, False),
+                  (table(count=2), True, False), (table(total=5000), True, False), (table(length=8192), True, False),
+                  (b'', True, False)):
+              pin = image.sha256(overlay) if pinned else '0' * 64
+              if bool(image.overlay_failures(overlay, pin)) == takes:
+                  raise SystemExit(f'the recovery image {"refuses" if takes else "takes"} the overlay {overlay[:32].hex()}')
+          whole = lambda data: data.ljust(-(-len(data) // 4096) * 4096, b'\0')
+          def packed(overlay, offset=None):
+              kernel, ramdisk, tree = b'k' * 5000, b'r' * 9000, b'd' * 3000
+              at = 4096 + len(whole(kernel) + whole(ramdisk))
+              header = bytearray(4096)
+              header[:8] = b'ANDROID!'
+              struct.pack_into('<8I', header, 8, len(kernel), 0, len(ramdisk), 0, 0, 0, 0, 4096)
+              struct.pack_into('<I', header, 40, 2)
+              struct.pack_into('<IQ', header, 1632, len(overlay), (at if overlay else 0) if offset is None else offset)
+              struct.pack_into('<I', header, 1648, len(tree))
+              return b''.join(map(whole, (bytes(header), kernel, ramdisk, overlay, tree)))
+          for overlay in (table(), b''):
+              if image.unpack_v2(packed(overlay))['overlay'] != overlay or image.unpack_v2(packed(overlay))['dtb'] != b'd' * 3000:
+                  raise SystemExit('the boot image builder reads another overlay or device tree out of an image')
+          for overlay, offset in ((table(), 8192), (table(), 0), (b'', 4096)):
+              try:
+                  image.unpack_v2(packed(overlay, offset))
+              except SystemExit:
+                  continue
+              raise SystemExit(f'the boot image builder takes an overlay of {len(overlay)} bytes at {offset}')
+          avb = module('avb', Path(sys.argv[2]).with_name('check-tb321fu-avb.py'))
+          size = 1 << 20
+          place = size - image.AVB_TAIL
+          pad = lambda data, unit: data.ljust(-(-len(data) // unit) * unit, b'\0')
+          def hashed(body, name=b'recovery', digest=None, tag=2, told=None, count=None, algorithm=b'sha256', flags=0, cut=0):
+              digest = hashlib.sha256(b'salt' + body).digest() if digest is None else digest
+              data = pad(struct.pack('>Q32s4I60x', len(body) if told is None else told, algorithm, len(name), 4,
+                                     len(digest) if count is None else count, flags) + name + b'salt' + digest, 8)
+              return struct.pack('>2Q', tag, len(data)) + data[:len(data) - cut]
+          def noted(key=b'k', value=b'v', long=0):
+              data = pad(struct.pack('>2Q', len(key), len(value) + long) + key + b'\0' + value + b'\0', 8)
+              return struct.pack('>2Q', 0, len(data)) + data
+          def recovery(descriptors=None, at=place, original=None, length=None, block=b'', footer=b'', body=b'x', resign=True,
+                       **fields):
+              body = pad(body, place)[:at]
+              listed = hashed(body) + noted() if descriptors is None else descriptors(body)
+              aux = pad(listed + b'K' * 520, 64)
+              head = dict(magic=b'AVB0', major=1, minor=0, auth=576, aux=len(aux), algorithm=2, hash_at=0, hash_size=32,
+                          sig_at=32, sig_size=512, key_at=len(listed), key_size=520, meta_at=0, meta_size=0, desc_at=0,
+                          desc_size=len(listed), rollback=1, flags=0, location=0, release=b'avbtool 1.3.0') | fields
+              data = struct.pack('>4s2I2QI11Q2I48s80x', *head.values())
+              told = hashlib.sha256(data + aux).digest() if resign else bytes(32)
+              whole = data + told + b'S' * 512 + bytes(32) + aux
+              end = struct.pack('>4s2I3Q28x', b'AVBf', 1, 0, len(body) if original is None else original, at,
+                                len(whole) if length is None else length)
+              out = bytearray(pad(body + whole, size))
+              out[-64:] = end
+              for spot, change in (block or {}).items():
+                  out[at + spot:at + spot + len(change)] = change
+              for spot, change in (footer or {}).items():
+                  out[size - 64 + spot:size - 64 + spot + len(change)] = change
+              return bytes(out)
+          lists = lambda *made: lambda body: b''.join(one(body) if callable(one) else one for one in made)
+          good = {'plain': recovery(), 'minor 2': recovery(minor=2), 'no property': recovery(lists(hashed)),
+                  'a footer that names more': recovery(length=4096)}
+          for name, data in good.items():
+              if avb.image_failures(data, 'recovery', size, place):
+                  raise SystemExit(f'the signature check refuses {name}: {avb.image_failures(data, "recovery", size, place)}')
+          for name, data in {
+                  'a short image': recovery()[:-4096], 'zeros': bytes(size), 'footer magic': recovery(footer={0: b'AVBg'}),
+                  'footer version': recovery(footer={4: b'\0\0\0\2'}), 'another place': recovery(at=place - 4096),
+                  'an image size beside the place': recovery(original=place - 4096), 'a block off its boundary': recovery(at=place - 64),
+                  'a length below the block': recovery(length=1000), 'a length over 4096': recovery(length=8192),
+                  'block magic': recovery(magic=b'AVB1'), 'block major 2': recovery(major=2), 'block minor 3': recovery(minor=3),
+                  'the release string': recovery(release=b'r' * 48), 'authentication size': recovery(auth=577),
+                  'auxiliary size': recovery(aux=1000), 'flags': recovery(flags=2), 'hash place': recovery(hash_at=560),
+                  'signature place': recovery(sig_at=100), 'key place': recovery(key_at=4000), 'metadata place': recovery(meta_size=9999),
+                  'descriptor place': recovery(desc_size=99999), 'no algorithm': recovery(algorithm=0),
+                  'another algorithm': recovery(algorithm=1), 'the block hash': recovery(resign=False),
+                  'a changed block': recovery(block={1000: b'Z'}), 'no hash': recovery(lists(noted())),
+                  'two hashes': recovery(lists(hashed, hashed)), 'a chain': recovery(lists(hashed, struct.pack('>2Q', 4, 0))),
+                  'a hash tree': recovery(lists(lambda body: hashed(body, tag=1))),
+                  'a list off 8': recovery(lists(bytes(4), hashed, noted()), desc_at=4,
+                                           desc_size=len(hashed(bytes(place)) + noted())),
+                  'a descriptor off 8': recovery(lists(hashed, struct.pack('>2Q', 0, 20) + bytes(20))),
+                  'a cut descriptor': recovery(lists(lambda body: hashed(body, cut=8))),
+                  'half a descriptor': recovery(lists(hashed, bytes(8))),
+                  'a digest past its descriptor': recovery(lists(lambda body: hashed(body, count=900))),
+                  'a property past its descriptor': recovery(lists(hashed, noted(long=90))),
+                  'another partition': recovery(lists(lambda body: hashed(body, name=b'boot'))),
+                  'another size': recovery(lists(lambda body: hashed(body, told=4096))),
+                  'sha512': recovery(lists(lambda body: hashed(body, algorithm=b'sha512'))),
+                  'a persistent digest': recovery(lists(lambda body: hashed(body, digest=b''))),
+                  'no slot': recovery(lists(lambda body: hashed(body, flags=1))),
+                  'the image hash': recovery(lists(lambda body: hashed(body, digest=bytes(32))))}.items():
+              if not avb.image_failures(data, 'recovery', size, place):
+                  raise SystemExit(f'the signature check takes an image with a fault in: {name}')
+          if not avb.image_failures(recovery(), 'boot', size) or avb.image_failures(recovery(at=place - 8192), 'recovery', size):
+              raise SystemExit('the signature check asks for another partition name or for a place it was not given')
           volume = module('volume', Path(sys.argv[2]).with_name('check-tb321fu-fv.py'))
           modules = {'dead': {'relative': 'Drivers' + volume.DEAD_MAN}, 'other': {'relative': 'Drivers/Other.inf'}}
           word = lambda way: b'MZ tb321fu-landing=' + way + b'\0'

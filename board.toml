@@ -65,6 +65,11 @@ abl_budget = 87547904
 partition_name = "boot"
 rollback_index = 1777939200
 
+[bootimg.recovery]
+partition_name = "recovery"
+partition_bytes = 104857600
+overlay_sha256 = "22042a072b04d43a517a5c670efda3f59aaf3951382b3c53f23dd27992d0e925"
+
 [[bootimg.dtb_node]]
 path = "/reserved-memory/splash_region"
 props = [

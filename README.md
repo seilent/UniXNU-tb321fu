@@ -1184,9 +1184,31 @@ stages 7p-first to 7x require it (Payload).
 
 Header v2: gzip of the board's BootShim (`firmware/BootShim/BootShim.S`) and the FD as the kernel, the stock device tree
 `006.dtb` in the DTB section with the `[[bootimg.dtb_node]]` nodes of `board.toml` added, and an AVB footer for the 96
-MiB `boot_a`. The one node is `/reserved-memory/splash_region`: without it the ABL powers the panel down before the
-jump. The builder refuses a stock device tree other than the one `dtb_sha256` in `board.toml` names, and a kernel and
-ramdisk past the ABL budget of 87547904 bytes.
+MiB `boot` partition. The one node is `/reserved-memory/splash_region`: without it the ABL powers the panel down before
+the jump. The builder refuses a stock device tree other than the one `dtb_sha256` in `board.toml` names, and a kernel
+and ramdisk past the ABL budget of 87547904 bytes.
+
+`--partition recovery --overlay <file>` builds the image for the 100 MiB `recovery_b` instead. The ABL starts that
+partition once when the reboot reason is recovery, and the start after it is the active slot's `boot` again. For a
+recovery image the ABL takes the overlay from the image and not from `dtbo_b`, so `<file>` is the first 4096 bytes of
+the tablet's `dtbo_b`, a table with one entry, and `[bootimg.recovery]` in `board.toml` pins its sha256.
+
+The recovery image is filled with zeros to 104787968 bytes, so the AVB signature block is always there and the footer in
+the last 4096 bytes. The ABL reads this block at every start of the slot, `boot` included, and a block it cannot parse
+stops the start. A write that is cut off must therefore leave a footer that names a whole block. The report gives the
+place and size of the block as `avb_block`.
+
+The builder runs `scripts/check-tb321fu-avb.py` on every image before the image gets its name, for `boot` and for
+`recovery`. The check reads the footer and the block with the limits of the ABL's libavb 1.2: the versions, the end of
+the release string, sizes in steps of 64 bytes, every field inside its data, descriptors that start and end in steps of
+8 bytes, and flags 0. The block must hold one sha256 descriptor, of this partition and over the whole image, and
+`avbtool` must read the image and verify it against the key. A build that fails leaves no image and no report under that
+name.
+
+The builder takes only firmware built with `DEAD_MAN_LAND_SYSTEM = "TRUE"` for `recovery`, and refuses a payload with
+`data-reset`, `uefi-watchdog-hang` or `tb321fu-heat-test`, with a value or without: the image starts many times. The ABL
+starts no kernel from `recovery_b` while the header of `pvmfw_b` has a kernel size above 0. No image has started from
+`recovery_b` yet (2026-12-28).
 
 ## License
 
