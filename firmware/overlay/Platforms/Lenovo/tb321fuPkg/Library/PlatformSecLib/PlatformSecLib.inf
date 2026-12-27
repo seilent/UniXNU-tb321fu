@@ -29,4 +29,5 @@
   DeadManLib
 
 [FixedPcd]
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManLandSystem
   gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs

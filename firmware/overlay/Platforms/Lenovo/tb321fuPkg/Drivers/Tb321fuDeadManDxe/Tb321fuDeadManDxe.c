@@ -17,6 +17,9 @@
 #define DEAD_MAN_PERIOD          (DEAD_MAN_PERIOD_SECONDS * 10000000ULL)
 #define BITE_PROBE_SECONDS       120
 
+STATIC CONST CHAR8  *CONST  mLanding =
+  FixedPcdGetBool (PcdDeadManLandSystem) ? "tb321fu-landing=system" : "tb321fu-landing=bootloader";
+
 STATIC CONST CHAR8  *mSteps[DeadManStepCount] = {
   "done",
   "not run",
@@ -160,6 +163,45 @@ BiteProbe (
   CpuDeadLoop ();
 }
 
+STATIC
+VOID
+Leave (
+  IN UINT32       Function,
+  IN CONST CHAR8  *Why
+  )
+{
+  ARM_MONITOR_ARGS  Args;
+
+  DEBUG ((DEBUG_ERROR, "DeadMan: %a, PSCI 0x%08x\n", Why, Function));
+  Args.Arg0 = Function;
+  ArmMonitorCall (&Args);
+  DEBUG ((DEBUG_ERROR, "DeadMan: PSCI returned %d\n", (INT32)Args.Arg0));
+  CpuDeadLoop ();
+}
+
+STATIC
+VOID
+RequireGuard (
+  IN CONST DEAD_MAN_SEC_RECORD  *Sec
+  )
+{
+  UINT32  Dload;
+
+  Dload = 0;
+  if (RETURN_ERROR (DeadManDloadClear (&Dload))) {
+    DEBUG ((DEBUG_ERROR, "DeadMan: download mode word 0x%08x is set or unread\n", Dload));
+    Leave (ARM_SMC_ID_PSCI_SYSTEM_OFF, "a reset could end in download mode");
+  }
+
+  if ((Sec == NULL) || RETURN_ERROR (Sec->Watchdog.Status)) {
+    Leave (ARM_SMC_ID_PSCI_SYSTEM_RESET, "no watchdog");
+  }
+
+  if (RETURN_ERROR (Sec->Sdam.Status)) {
+    Leave (ARM_SMC_ID_PSCI_SYSTEM_RESET, "the reboot reason is not cleared");
+  }
+}
+
 EFI_STATUS
 EFIAPI
 Tb321fuDeadManDxeEntry (
@@ -174,6 +216,8 @@ Tb321fuDeadManDxeEntry (
   RETURN_STATUS        WatchdogStatus;
   UINT32               Since;
 
+  DEBUG ((DEBUG_WARN, "DeadMan: %a\n", mLanding));
+  Sec = NULL;
   Hob = GetFirstGuidHob (&gTb321fuDeadManSecHobGuid);
   if ((Hob == NULL) || (GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (DEAD_MAN_SEC_RECORD))) {
     DEBUG ((DEBUG_ERROR, "DeadMan: no SEC record\n"));
@@ -209,6 +253,9 @@ Tb321fuDeadManDxeEntry (
   WatchdogStatus = DeadManWatchdogStatus (&Since);
   DEBUG ((Level (WatchdogStatus), "DeadMan: DXE watchdog %r, last ping %u ms ago\n", WatchdogStatus, Since));
   Ping ();
+  if (FixedPcdGetBool (PcdDeadManLandSystem)) {
+    RequireGuard (Sec);
+  }
 
   if (FixedPcdGetBool (PcdDeadManBiteProbe)) {
     BiteProbe ();

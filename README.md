@@ -67,8 +67,8 @@ repository.
   call, as Linux qcom_scm does at boot) and then arms the 30 s hypervisor watchdog, before it copies the FD. It hands
   SEC the word it read and its results. SEC reads the word back, sets the reboot reason to bootloader, arms the watchdog
   again and hands the results to DXE. DXE logs them beside its own read of the reason and pings the watchdog at once,
-  every 2 s for 180 s, and once more at ExitBootServices. With the reason set, a bite ends in fastboot. The
-  180 s is `DEAD_MAN_BUDGET` in `board.toml`.
+  every 2 s for 180 s, and once more at ExitBootServices. With the reason set, a bite ends in fastboot
+  (`DEAD_MAN_LAND_SYSTEM` below is the other way). The 180 s is `DEAD_MAN_BUDGET` in `board.toml`.
 - Until the log starts, the shim and SEC paint a band of 409600 bytes per stage at the top of the panel (64 rows at the
   6400 byte stride): green the shim's download mode clear, SDI call and watchdog arm (orange when the clear or the SDI
   call failed, red when the arm failed), blue the FD copy, cyan SEC entry, yellow SEC's C code, magenta SEC's reboot
@@ -76,6 +76,13 @@ repository.
   still set, red when the watchdog arm failed), white the display SMMU detach. The log's first screen clears them.
 - `DEAD_MAN_BITE_PROBE = "TRUE"` in `board.toml` builds the bite probe: DXE masks interrupts after its first ping and
   spins, and the watchdog bites 30 s later. With no bite in 120 s it sends PSCI SYSTEM_RESET. Off by default.
+- `DEAD_MAN_LAND_SYSTEM = "TRUE"` in `board.toml` clears the reboot reason in place of setting it, so a bite, a reset
+  and a panic start the system of the active slot. Such an image starts nothing without its guard: DXE clears the
+  download mode once more and powers the tablet off when it stays set or cannot be read, since a reset could then end in
+  a crash dump, and it resets when the watchdog or the reboot reason failed in SEC. DXE logs `tb321fu-landing=system` or
+  `tb321fu-landing=bootloader`, `check-tb321fu-fv.py` finds that word in the built driver and compares it with
+  `board.toml`, and `build-tb321fu-bootimg.py` puts only a payload with `tb321fu-hold=1` or a `MicroOS` menu row on the
+  first kind, and no such payload on the other. Off by default.
 - DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with
   the LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to
   the size its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot

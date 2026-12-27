@@ -20,6 +20,7 @@ GATES = [
     (['-t', 's', '/soc/cache-controller@25000000', 'compatible'], None),
     (['-t', 's', '/__symbols__', 'spmi_bus'], None),
 ]
+SYSTEM_WORDS = b'tb321fu-hold=1', b'title = "MicroOS"'
 AVB_FOOTER = b'AVBf'
 
 
@@ -39,6 +40,16 @@ def checked_firmware(record):
     if sha256(firmware) != json.loads((record / 'firmware.json').read_text())['fd_sha256']:
         raise SystemExit(f'{record / "SILICIUM_UEFI.fd"} is not the FD firmware.json records')
     return firmware
+
+
+def landing_failure(ramdisk, landing):
+    if not ramdisk:
+        return None
+    named = next((word for word in SYSTEM_WORDS if word in ramdisk), None)
+    if (named is not None) == (landing == 'system'):
+        return None
+    return (f'the firmware lands in the {landing} and the payload holds ' +
+            (repr(named.decode()) if named else 'none of ' + ', '.join(repr(word.decode()) for word in SYSTEM_WORDS)))
 
 
 def dtb_gates(dtb):
@@ -96,6 +107,10 @@ def main():
     if len(firmware) != fd_config['size']:
         raise SystemExit(f'the FD is {len(firmware):#x} bytes, the config says {fd_config["size"]:#x}')
     ramdisk = b'' if args.ramdisk == 'none' else Path(args.ramdisk).read_bytes()
+    landing = json.loads((args.firmware / 'fv-modules.json').read_text())['landing']
+    failure = landing_failure(ramdisk, landing)
+    if failure:
+        raise SystemExit(failure)
 
     sys.path.insert(0, str(args.unixnu / 'scripts'))
     from unixnu.bootimg import compile_shim, patch_dtb
@@ -148,7 +163,7 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(built)
     report = {'image': str(args.out), 'image_sha256': sha256(built), 'image_bytes': len(built),
-              'fd_sha256': sha256(firmware), 'dtb_sha256': sha256(device_tree), 'stock_dtb_sha256': sha256(stock),
+              'landing': landing, 'fd_sha256': sha256(firmware), 'dtb_sha256': sha256(device_tree), 'stock_dtb_sha256': sha256(stock),
               'shim_sha256': sha256(shim), 'kernel_sha256': sha256(parts['kernel']),
               'shim_bytes': len(shim), 'kernel_image_size': image_size, 'ramdisk_bytes': len(ramdisk),
               'abl_budget': board['bootimg']['abl_budget'], 'abl_margin': margin, 'avb_salt': salt, 'checks': checks,

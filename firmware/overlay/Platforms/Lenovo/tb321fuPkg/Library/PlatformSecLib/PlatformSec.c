@@ -43,7 +43,7 @@ PlatformInitialize (
   UINT32                     Color;
 
   PaintBand (DEAD_MAN_BAND_SEC_C, DEAD_MAN_BAND_YELLOW);
-  DeadManSecArm (FixedPcdGet32 (PcdDeadManTimeoutMs), &gDeadManShim);
+  DeadManSecArm (FixedPcdGet32 (PcdDeadManTimeoutMs), FixedPcdGetBool (PcdDeadManLandSystem), &gDeadManShim);
   Sec   = DeadManSecRecord ();
   Color = DEAD_MAN_BAND_MAGENTA;
   if (RETURN_ERROR (Sec->Watchdog.Status)) {

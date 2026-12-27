@@ -6,12 +6,14 @@ import lzma
 import re
 import struct
 import sys
+import tomllib
 import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_guard import REQUIRED, SEC_LIBRARIES, STORAGE_USERS, fdf_infs, inf_facts, judge, package_roots, pins, storage_guids
 
+DEAD_MAN, LANDINGS = '/Tb321fuDeadManDxe.inf', ('bootloader', 'system')
 LZMA_GUID = uuid.UUID('ee4e5898-3914-4259-9d6e-dc7bd79403cf')
 FILE_TYPES = {0x01: 'RAW', 0x02: 'FREEFORM', 0x03: 'SEC', 0x04: 'PEI_CORE', 0x05: 'DXE_CORE', 0x06: 'PEIM', 0x07: 'DRIVER',
               0x08: 'COMBINED', 0x09: 'APPLICATION', 0x0A: 'MM', 0x0B: 'FV_IMAGE', 0xF0: 'PAD'}
@@ -157,6 +159,15 @@ def build_index(build):
     return by_guid, by_dir
 
 
+def landing(files, modules, wanted):
+    code = [body for entry in files if (modules.get(entry['guid']) or {}).get('relative', '').endswith(DEAD_MAN)
+            for body in entry['code']]
+    found = sorted({word for word in LANDINGS for body in code if b'tb321fu-landing=' + word.encode() + b'\0' in body})
+    failures = [] if found == [wanted] else [f'the dead man driver lands in {" and ".join(found) or "nothing named"}, '
+                                             f'board.toml asks for {wanted}']
+    return found[0] if len(found) == 1 else None, failures
+
+
 def main():
     parser = argparse.ArgumentParser(prog='check-tb321fu-fv.py')
     parser.add_argument('fd', type=Path)
@@ -218,10 +229,13 @@ def main():
         if sec is None or library not in sec['libraries']:
             failures.append(f'SEC does not link {library}')
 
-    failures = sorted(set(failures))
+    board = tomllib.loads((args.device / 'board.toml').read_text())
+    land = board['firmware']['defines']['DEAD_MAN_LAND_SYSTEM']
+    lands, found = landing(volume.files, modules, {'TRUE': 'system', 'FALSE': 'bootloader'}.get(land, land))
+    failures = sorted(set(failures + found))
     listing = [{key: value for key, value in item.items() if key not in ('code', 'data')} for item in listing]
     result = {'result': 'FAIL' if failures else 'PASS', 'fd': str(args.fd), 'fd_bytes': args.fd.stat().st_size,
-              'modules': listing, 'failures': failures}
+              'landing': lands, 'modules': listing, 'failures': failures}
     if args.record:
         args.record.write_text(json.dumps(result, indent=2) + '\n')
     for item in listing:

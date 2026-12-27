@@ -203,6 +203,7 @@ SdamOpen (
 STATIC
 RETURN_STATUS
 SdamPreset (
+  IN  UINT8          Reason,
   OUT DEAD_MAN_SDAM  *Sdam
   )
 {
@@ -214,7 +215,7 @@ SdamPreset (
     return Status;
   }
 
-  Next = (UINT8)((Sdam->Before & SDAM_REBOOT_KEEP) | DEAD_MAN_SDAM_BOOTLOADER);
+  Next = (UINT8)((Sdam->Before & SDAM_REBOOT_KEEP) | Reason);
   if (Next != Sdam->Before) {
     Sdam->Step = DeadManStepCellWrite;
     Status     = SpmiWrite8 (Sdam->Apid, SDAM_REBOOT_CELL, Next);
@@ -343,17 +344,47 @@ DloadRead (
   return Result;
 }
 
+RETURN_STATUS
+EFIAPI
+DeadManDloadClear (
+  OUT UINT32  *Value
+  )
+{
+  UINTN  Arg1;
+  UINTN  Arg2;
+  UINTN  Arg3;
+
+  if (DloadRead (Value) != 0) {
+    return RETURN_DEVICE_ERROR;
+  }
+
+  if ((*Value & DEAD_MAN_DLOAD_MASK) == 0) {
+    return RETURN_SUCCESS;
+  }
+
+  Arg1 = 2;
+  Arg2 = DEAD_MAN_DLOAD_ADDR;
+  Arg3 = *Value & ~(UINT32)DEAD_MAN_DLOAD_MASK;
+  ArmCallSmc3 (DEAD_MAN_SCM_IO_WRITE, &Arg1, &Arg2, &Arg3);
+  if ((DloadRead (Value) != 0) || ((*Value & DEAD_MAN_DLOAD_MASK) != 0)) {
+    return RETURN_DEVICE_ERROR;
+  }
+
+  return RETURN_SUCCESS;
+}
+
 VOID
 EFIAPI
 DeadManSecArm (
   IN UINT32                      TimeoutMs,
+  IN BOOLEAN                     LandSystem,
   IN CONST DEAD_MAN_SHIM_RECORD  *Shim
   )
 {
   mSecRecord.Shim            = *Shim;
   mSecRecord.TimeoutMs       = TimeoutMs;
   mSecRecord.DloadResult     = DloadRead (&mSecRecord.Dload);
-  mSecRecord.Sdam.Status     = SdamPreset (&mSecRecord.Sdam);
+  mSecRecord.Sdam.Status     = SdamPreset (LandSystem ? 0 : DEAD_MAN_SDAM_BOOTLOADER, &mSecRecord.Sdam);
   mSecRecord.Watchdog.Status = WatchdogArm (TimeoutMs, &mSecRecord.Watchdog);
 }
 

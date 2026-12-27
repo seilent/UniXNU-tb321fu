@@ -33,6 +33,7 @@
 [FixedPcd]
   gTb321fuPkgTokenSpaceGuid.PcdDeadManBiteProbe
   gTb321fuPkgTokenSpaceGuid.PcdDeadManBudgetSeconds
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManLandSystem
   gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs
 
 [Depex]

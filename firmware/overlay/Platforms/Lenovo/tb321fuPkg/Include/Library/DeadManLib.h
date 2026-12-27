@@ -81,7 +81,14 @@ VOID
 EFIAPI
 DeadManSecArm (
   IN UINT32                      TimeoutMs,
+  IN BOOLEAN                     LandSystem,
   IN CONST DEAD_MAN_SHIM_RECORD  *Shim
+  );
+
+RETURN_STATUS
+EFIAPI
+DeadManDloadClear (
+  OUT UINT32  *Value
   );
 
 CONST DEAD_MAN_SEC_RECORD *

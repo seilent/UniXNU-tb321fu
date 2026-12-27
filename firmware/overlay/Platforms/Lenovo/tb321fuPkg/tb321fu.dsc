@@ -56,6 +56,7 @@
   gTb321fuPkgTokenSpaceGuid.PcdDeadManTimeoutMs|30000
   gTb321fuPkgTokenSpaceGuid.PcdDeadManBudgetSeconds|$(DEAD_MAN_BUDGET)
   gTb321fuPkgTokenSpaceGuid.PcdDeadManBiteProbe|$(DEAD_MAN_BITE_PROBE)
+  gTb321fuPkgTokenSpaceGuid.PcdDeadManLandSystem|$(DEAD_MAN_LAND_SYSTEM)
 
 [LibraryClasses]
   MemoryMapLib|tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.inf
