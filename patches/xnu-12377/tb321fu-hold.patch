@@ -1,60 +1,34 @@
 diff --git a/bsd/dev/arm64/sysctl.c b/bsd/dev/arm64/sysctl.c
-index 2c01849..b7848e6 100644
+index 2c01849..c2b3c28 100644
 --- a/bsd/dev/arm64/sysctl.c
 +++ b/bsd/dev/arm64/sysctl.c
 @@ -3,6 +3,7 @@
   */
  /* Changed by UniXNU-tb321fu on 2026-12-09: machdep.virtual_address_size reports the user range of T0SZ_USER. */
  /* Changed by UniXNU-tb321fu on 2026-12-27: kern.tb321fu_heat reports the hottest CPU or GPU temperature sensor. */
-+/* Changed by UniXNU-tb321fu on 2026-12-28: kern.tb321fu_beat keeps the time on Data and counts the heartbeats of user space. */
++/* Changed by UniXNU-tb321fu on 2026-12-28: kern.tb321fu_beat reads the minutes WindowServer kept its process id. */
  #include <sys/param.h>
  #include <sys/kernel.h>
  #include <sys/sysctl.h>
-@@ -330,6 +331,38 @@ SYSCTL_PROC(_kern, OID_AUTO, tb321fu_heat,
+@@ -330,6 +331,12 @@ SYSCTL_PROC(_kern, OID_AUTO, tb321fu_heat,
      0, 0, tb321fu_heat, "I",
      "Hottest CPU or GPU sensor in tenths of a degree Celsius");
  
-+extern int native_tb321fu_clock_write(void);
 +extern volatile uint32_t tb321fu_wdt_beats;
 +
-+static int
-+tb321fu_beat SYSCTL_HANDLER_ARGS
-+{
-+#pragma unused(arg1, arg2)
-+	static int kept;
-+	int value = (int)tb321fu_wdt_beats, changed = 0;
-+	int error = sysctl_io_number(req, value, sizeof(value), &value, &changed);
-+	if (error || !changed) {
-+		return error;
-+	}
-+	if (value != 1 && value != 2) {
-+		return EINVAL;
-+	}
-+	error = native_tb321fu_clock_write();
-+	if (error != kept) {
-+		printf("tb321fu clock: kept file error %d\n", error);
-+		kept = error;
-+	}
-+	if (value == 1) {
-+		__atomic_fetch_add(&tb321fu_wdt_beats, 1, __ATOMIC_RELAXED);
-+	}
-+	return 0;
-+}
-+
-+SYSCTL_PROC(_kern, OID_AUTO, tb321fu_beat,
-+    CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
-+    0, 0, tb321fu_beat, "I",
-+    "Heartbeats of user space; 1 keeps the time and beats, 2 only keeps the time");
++SYSCTL_UINT(_kern, OID_AUTO, tb321fu_beat, CTLFLAG_RD | CTLFLAG_LOCKED,
++    (unsigned int *)(uintptr_t)&tb321fu_wdt_beats, 0,
++    "Minutes in which WindowServer kept its process id");
 +
  
  #if DEVELOPMENT || DEBUG
  extern uint64_t TLockTimeOut;
 diff --git a/osfmk/arm64/tb321fu_hold.h b/osfmk/arm64/tb321fu_hold.h
 new file mode 100644
-index 0000000..b68f0cd
+index 0000000..9d0a4d6
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_hold.h
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,216 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include <stdbool.h>
@@ -103,6 +77,11 @@ index 0000000..b68f0cd
 +	uint32_t deadline, heat_test;
 +	uint32_t beats, beat_at, gap, hot, blind_at, shutdown_at, ping_at, refused;
 +	bool blind, shutting;
++};
++
++struct tb321fu_server {
++	int last, other;
++	bool same;
 +};
 +
 +struct tb321fu_look {
@@ -226,6 +205,29 @@ index 0000000..b68f0cd
 +tb321fu_power_call(bool panicking, bool halt, bool restart)
 +{
 +	return panicking || halt == restart ? 0 : halt ? TB321FU_PSCI_OFF : TB321FU_PSCI_RESET;
++}
++
++static inline void
++tb321fu_server_see(struct tb321fu_server *server, int pid)
++{
++	if (pid == server->last) {
++		server->same = true;
++	} else {
++		server->other = pid;
++	}
++}
++
++static inline bool
++tb321fu_server_alive(struct tb321fu_server *server)
++{
++	const bool alive = server->same;
++
++	if (!alive) {
++		server->last = server->other;
++	}
++	server->same = false;
++	server->other = 0;
++	return alive;
 +}
 +
 +static inline uint64_t

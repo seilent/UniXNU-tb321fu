@@ -16,12 +16,14 @@ _Static_assert(sizeof(policy) - 1 <= 0x1f0, "the policy fits the 0x1f0 bytes at 
 
 int sheng_boot_watchdog_policy(void *process, uint64_t scratch);
 void native_tb321fu_clock_set(void);
+void native_tb321fu_beat_start(void);
 
 int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
  proc_t p=process;
  int enabled=0,error=0,fd=-1;int32_t result=0;
  const char *step="disabled.plist";
  native_tb321fu_clock_set();
+ native_tb321fu_beat_start();
  if(!PE_parse_boot_argn("disable-watchdogd",&enabled,sizeof(enabled)) || enabled!=1)return 0;
  const char *directory="/private/var/db/com.apple.xpc.launchd";
  const char *path="/private/var/db/com.apple.xpc.launchd/disabled.plist";

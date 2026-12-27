@@ -26,7 +26,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
            '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts', '_tb321fu_smc',
            '_tb321fu_power_returned', '_tb321fu_power_reset_now', '_tb321fu_wdt_beats', '_native_tb321fu_heat_map',
-           '_native_tb321fu_clock_set', '_native_tb321fu_clock_write', '_sysctl__kern_tb321fu_beat')
+           '_native_tb321fu_clock_set', '_native_tb321fu_clock_write', '_native_tb321fu_beat_start',
+           '_sysctl__kern_tb321fu_beat')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -39,7 +40,7 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
            b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
            b'%u %u %u, smr %u, %.32s\n', *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
 HOLD = (b'tb321fu clock: %llu at the start, kept file error %d, set to %llu\n',
-        b'tb321fu clock: kept file error %d\n', b'/private/var/db/tb321fu-time\0', b'tb321fu-hold\0',
+        b'tb321fu clock: kept file error %d\n', b'tb321fu beat: not started (%d)\n', b'/private/var/db/tb321fu-time\0', b'tb321fu-hold\0',
         b'tb321fu-heat-test\0', b'tb321fu power: %s asked\n',
         b'tb321fu power: PSCI %x after %u ms\n',
         b'tb321fu power: returned %lld, the watchdog bites within 30 s\n',
@@ -248,7 +249,8 @@ CLASSES = ('IOHIDDevice', 'IOHIDEventService', 'IOHIDEventDriver', 'AppleMultito
 FILESET_READ = 'com.apple.iokit.IOGraphicsFamily'
 WINDOWS = ('OS', 'SystemOS', 'App')
 CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'),
-         ('_sheng_boot_watchdog_policy', '_native_tb321fu_clock_set'), ('_tb321fu_beat', '_native_tb321fu_clock_write'),
+         ('_sheng_boot_watchdog_policy', '_native_tb321fu_clock_set'),
+         ('_sheng_boot_watchdog_policy', '_native_tb321fu_beat_start'), ('_beat_main', '_native_tb321fu_clock_write'),
          ('_bsd_init', '_native_key_store_start'),
          ('_proc_prepareexit', '_native_initproc_trace'), ('_proc_prepareexit', '_native_crash_exit_trace'),
          (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),

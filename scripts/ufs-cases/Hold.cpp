@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include "arm64/tb321fu_hold.h"
 
 static tb321fu_hold hold_with (uint32_t deadline, uint32_t heatTest = 0)
@@ -149,6 +150,24 @@ static void power ()
   assert (tb321fu_power_call (false, false, false) == 0);
 }
 
+static void server ()
+{
+  tb321fu_server one = {}, two = {};
+  std::string beats;
+  for (const int pid : {11, 11, 0, 12, 13, 13, 13, 0, 13}) {
+    if (pid)
+      tb321fu_server_see (&one, pid);
+    beats += tb321fu_server_alive (&one) ? '1' : '2';
+  }
+  assert (beats == "212221122");
+  for (const bool first : {false, true, true, false}) {
+    for (const int pid : {first ? 20 : 21, first ? 21 : 20})
+      tb321fu_server_see (&two, pid);
+    beats += tb321fu_server_alive (&two) ? '1' : '2';
+  }
+  assert (beats == "2122211222111");
+}
+
 static uint64_t kept (uint64_t now, const char *text)
 {
   return tb321fu_clock_next (now, text, static_cast<uint32_t> (strlen (text)));
@@ -175,7 +194,8 @@ int main ()
   ends ();
   pings ();
   power ();
+  server ();
   kept_clock ();
   puts ("PASS: hold: heat, no heat, both beat limits, a deadline, a shutdown, a sleep, a returned call, "
-        "refused pings, the ping lines, the restart hook in a panic, the kept clock");
+        "refused pings, the ping lines, the restart hook in a panic, the process id of WindowServer, the kept clock");
 }

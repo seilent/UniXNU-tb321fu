@@ -128,14 +128,12 @@ LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
 AWAKE = {'Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.awake.plist'}
 TOUR = {'tour/tour.txt': 'package/tour/tour.txt'}
 TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown')}
-HOLD = {'Library/LaunchDaemons/org.unixnu.tb321fu.beat.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.beat.plist',
-        'beat/beat.sh': 'package/beat/beat.sh'}
 KEPT = {'Library/LaunchDaemons/org.unixnu.tb321fu.kept.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.kept.plist',
         'kept/kept.sh': 'package/kept/kept.sh'}
 AGENTS = {f'Library/LaunchAgents/org.unixnu.tb321fu.{name}': f'package/LaunchAgents/org.unixnu.tb321fu.{name}'
           for name in ('scale.plist', 'scale.js', 'tour.plist', 'tour.js')}
 TOUR_JOB = 'package/LaunchAgents/org.unixnu.tb321fu.tour.js'
-HOLD_FILES = {stage: {**HOLD, **AGENTS, **({**KEPT, **TOURS} if stage in KEPT_STAGES else {})} for stage in HOLD_STAGES}
+HOLD_FILES = {stage: {**AGENTS, **({**KEPT, **TOURS} if stage in KEPT_STAGES else {})} for stage in HOLD_STAGES}
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
 

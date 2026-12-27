@@ -259,11 +259,14 @@ reason, and a heat stop then panics, which stops every core. When the watchdog c
 at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
 `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
 the log on Data, stops the other cores and makes the call. In a panic it does nothing, so the panic text stays until the
-bite. The sign of life is a write of 1 to the sysctl `kern.tb321fu_beat`, by root. The kernel first writes the time into
-`/private/var/db/tb321fu-time` on Data and waits for the medium, then counts it. A write of 2 keeps the time alone.
-macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it,
-right after the Data mount, to 240 s after the time in the first line of that file when that is later. A missing or odd
-file changes nothing.
+bite. The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At
+once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then
+counts a sign of life when a process named WindowServer has the process id of a minute ago. A write that does not come
+back, a missing WindowServer and one that restarts again and again therefore end the pings, and a WindowServer that
+hangs but lives does not, nor does a system that can start no new process while WindowServer lives. `kern.tb321fu_beat`
+reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's build time in every boot,
+so with `tb321fu-hold=1` `package/KeptClock.c` sets it, right after the Data mount, to 240 s after the time in the first
+line of that file when that is later. A missing or odd file changes nothing.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -890,10 +893,10 @@ to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x 
 artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first
 to 7x the touch controller's firmware, with UniXNU's `scripts/addon-add-dir.py`; the CI addon carries no firmware, no
 bundle and no test script, and of the launchd jobs the log stream and the awake job alone. At 7y-first to `routine` the
-same machine also adds the heartbeat job and the login jobs, and at 7y-first to 7y-off the job of a kept store and its
-three test scripts, from `package`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same
-file with `--gpu-addon`. The check refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or
-holds another set of files than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
+same machine also adds the login jobs, and at 7y-first to 7y-off the job of a kept store and its three test scripts,
+from `package`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same file with
+`--gpu-addon`. The check refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or holds
+another set of files than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
 `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages 7g-first, 7g and
 7m-first to 7x require; either of them with or without the awake job,
 `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with mode 644
@@ -1006,10 +1009,10 @@ five carry `tb321fu-hold=1` (Kernel), their boot menu waits 5 s and names its re
 built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from
 the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage,
 has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check
-asks for it at these five. Their GPU addon also holds the heartbeat job and the two login jobs, and at 7y-first to
-7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place of
-`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
-from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+asks for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept
+store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place of `tour/tour.txt`.
+`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1165,16 +1168,12 @@ the last one also `tap 399 219`, `tap none in 1598x998` with the touch events se
 runner, reads a click of its own at 399, 219, and runs the job there as at login, where it has to write `off` within 2
 s.
 
-Two more jobs are for a kept Data store. `package/beat/beat.sh` runs with `uefi-watchdog=1` and writes
-`kern.tb321fu_beat` once a minute (Kernel): 1 when WindowServer has the process id of a minute ago, and 2 when it is
-gone or new. A missing or restarting WindowServer therefore ends the pings after 10 minutes, and one that hangs does
-not. Someone who turns this job off in System Settings under Login Items ends every later start without a deadline after
-15 minutes, since macOS keeps that choice on Data. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It
-adds a line with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap
-files, the local snapshots and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. With
+One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
+with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local
+snapshots and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. With
 `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
 on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3 or 4 it restarts or shuts down at 780 s when the
-menu of the test script did not. The package run runs the heartbeat job with a made up WindowServer.
+menu of the test script did not. The package run checks that the job does nothing without one of those arguments.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1279,7 +1278,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
   `patches/xnu-12377/tb321fu-avoided-cores.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
-  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, written for this port, and
+  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c` and `package/Beat.c`, written for this port, and
   `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control
   transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from
   `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`,
