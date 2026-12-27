@@ -282,7 +282,7 @@ def host(command, log, env):
     return result.stdout
 
 
-def host_cases(staged, unlocked, device, out, ram, kit):
+def host_cases(staged, unlocked, device, out, ram, kit, xnu):
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PATH='/usr/bin:' + os.environ.get('PATH', ''))
     openssl = subprocess.run(['brew', '--prefix', 'openssl@3'], check=True, text=True,
@@ -296,6 +296,7 @@ def host_cases(staged, unlocked, device, out, ram, kit):
               (device / 'scripts/ufs-cases/PictureRecord.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/TourScript.cpp', ['-I', str(device / 'package')],
                [str(device / 'package/tour/tour.txt')]),
+              (device / 'scripts/ufs-cases/AvoidedCores.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
@@ -476,7 +477,7 @@ def main():
            'release store after the add, and BootLog loads present with acquire before the writes; the pin, a commit '
            'counted outside bitLock, a relaxed publication and BootLog\'s plain or swapped loads refused')
     for line in host_cases(staged, unlocked, device, out / 'host', ram.parent,
-                           unixnu / 'kits/ArmSmmu4K'):
+                           unixnu / 'kits/ArmSmmu4K', tree / '.cache/xnu-work/osfmk'):
         passed(line)
     shutil.rmtree(unlocked)
     header_report = headers.prepare((tree / 'refer/IOStorageFamily').resolve(), storage_commit, out / 'headers')

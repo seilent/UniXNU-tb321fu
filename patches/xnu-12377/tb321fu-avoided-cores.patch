@@ -1,5 +1,5 @@
 diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
-index b2aae03..1f937e4 100644
+index b2aae03..9c23ecf 100644
 --- a/osfmk/kern/sched_prim.c
 +++ b/osfmk/kern/sched_prim.c
 @@ -25,6 +25,7 @@
@@ -10,7 +10,15 @@ index b2aae03..1f937e4 100644
  /*
   * @OSF_FREE_COPYRIGHT@
   */
-@@ -136,6 +137,95 @@
+@@ -112,6 +113,7 @@
+ #include <kern/timer_queue.h>
+ #include <kern/waitq.h>
+ #include <kern/policy_internal.h>
++#include <kern/tb321fu_leave.h>
+ 
+ #include <vm/pmap.h>
+ #include <vm/vm_kern.h>
+@@ -136,6 +138,99 @@
  struct sched_statistics PERCPU_DATA(sched_stats);
  bool sched_stats_active;
  
@@ -55,28 +63,32 @@ index b2aae03..1f937e4 100644
 +	const bool again = tb321fu_declined[cpu_id];
 +
 +	tb321fu_declined[cpu_id] = false;
-+	if (tb321fu_sched_rule == 0 || !bit_test(avoided, cpu_id) || processor->state == PROCESSOR_DISPATCHING ||
-+	    bit_test(pset->pending_AST_URGENT_cpu_mask, cpu_id) ||
-+	    atomic_bit_test(&pset->pending_AST_PREEMPT_cpu_mask, cpu_id, memory_order_relaxed) ||
-+	    bit_test(pset->pending_deferred_AST_cpu_mask, cpu_id) || SCHED(processor_bound_count)(processor) != 0) {
++	if (tb321fu_sched_rule == 0 || !bit_test(avoided, cpu_id)) {
 +		return false;
 +	}
-+	const int queued = SCHED(processor_runq_count)(processor);
-+	if (queued == 0) {
++	struct tb321fu_view view = {
++		.avoided = avoided,
++		.recommended = pset->recommended_bitmask,
++		.dispatching = pset->cpu_state_map[PROCESSOR_DISPATCHING],
++		.idle = pset->cpu_state_map[PROCESSOR_IDLE],
++		.pending = pset->pending_AST_URGENT_cpu_mask | pset->pending_deferred_AST_cpu_mask,
++		.queued = SCHED(processor_runq_count)(processor),
++	};
++	view.pending |= os_atomic_load(&pset->pending_AST_PREEMPT_cpu_mask, relaxed);
++	const cpumap_t asked = view.dispatching | BIT(cpu_id);
++	for (int cpuid = lsb_first(asked); cpuid >= 0; cpuid = lsb_next(asked, cpuid)) {
++		view.bound |= SCHED(processor_bound_count)(processor_array[cpuid]) != 0 ? BIT(cpuid) : 0;
++	}
++	const int chosen = tb321fu_decide(&view, cpu_id);
++	if (chosen == TB321FU_EXEMPT) {
 +		return false;
 +	}
-+	const cpumap_t dispatching = pset->cpu_state_map[PROCESSOR_DISPATCHING] & pset->recommended_bitmask;
-+	const cpumap_t idle = pset->cpu_state_map[PROCESSOR_IDLE] & pset->recommended_bitmask & ~avoided;
-+	int coming = 0;
-+	for (int cpuid = lsb_first(dispatching); cpuid >= 0; cpuid = lsb_next(dispatching, cpuid)) {
-+		coming += SCHED(processor_bound_count)(processor_array[cpuid]) == 0;
++	if (chosen == TB321FU_TAKE) {
++		tb321fu_sched_counts[TB321FU_TOOK]++;
++		return false;
 +	}
-+	if (coming < queued) {
-+		if (coming + 1 != queued || idle == 0) {
-+			tb321fu_sched_counts[TB321FU_TOOK]++;
-+			return false;
-+		}
-+		*target = processor_array[lsb_first(idle)];
++	if (chosen >= 0) {
++		*target = processor_array[chosen];
 +		*ipi_type = sched_ipi_action(*target, THREAD_NULL, SCHED_IPI_EVENT_REBALANCE);
 +		tb321fu_sched_counts[TB321FU_SENT]++;
 +	}
@@ -106,7 +118,7 @@ index b2aae03..1f937e4 100644
  TUNABLE(bool, cpulimit_affects_quantum, "cpulimit_affects_quantum", true);
  
  TUNABLE(uint32_t, nonurgent_preemption_timer_us, "nonurgent_preemption_timer", 50); /* microseconds */
-@@ -2449,6 +2539,8 @@ thread_select(thread_t          thread,
+@@ -2449,6 +2544,8 @@ thread_select(thread_t          thread,
  
  	thread_select_outcome_t select_outcome = IDLE_NONE;
  	__kdebug_only int loop_count = -1;
@@ -115,7 +127,7 @@ index b2aae03..1f937e4 100644
  
  	bool current_thread_can_keep_running = false;
  
-@@ -2469,6 +2561,7 @@ thread_select(thread_t          thread,
+@@ -2469,6 +2566,7 @@ thread_select(thread_t          thread,
  	}
  
  	pset_lock(pset);
@@ -123,7 +135,7 @@ index b2aae03..1f937e4 100644
  
  	do {
  		loop_count++;
-@@ -2818,6 +2911,11 @@ send_followup_ipi_before_idle:
+@@ -2818,6 +2916,11 @@ send_followup_ipi_before_idle:
  
  		processor->deadline = RT_DEADLINE_NONE;
  
@@ -135,7 +147,7 @@ index b2aae03..1f937e4 100644
  		/* No RT threads, so let's look at the regular threads. */
  		if ((new_thread = SCHED(choose_thread)(processor, MINPRI, current_thread_can_keep_running ? thread : THREAD_NULL, *reason)) != THREAD_NULL) {
  			if (new_thread != thread) {
-@@ -2974,6 +3072,9 @@ send_followup_ipi_before_idle:
+@@ -2974,6 +3077,9 @@ send_followup_ipi_before_idle:
  	/* Invoked with pset locked, returns with pset unlocked */
  	processor->next_idle_short = SCHED(processor_balance)(processor, pset);
  	/* pset lock is dropped */
@@ -145,7 +157,7 @@ index b2aae03..1f937e4 100644
  
  	KTRC(MACHDBG_CODE(DBG_MACH_SCHED, MACH_SCHED_THREAD_SELECT) | DBG_FUNC_END,
  	    (uintptr_t)thread_tid(processor->idle_thread), pset->pending_AST_URGENT_cpu_mask, loop_count, select_outcome);
-@@ -3404,6 +3505,7 @@ pset_cancel_deferred_dispatch(
+@@ -3404,6 +3510,7 @@ pset_cancel_deferred_dispatch(
  				active_processor->deadline = RT_DEADLINE_NONE;
  				pset_update_processor_state(pset, active_processor, PROCESSOR_IDLE);
  				bit_clear(pset->pending_deferred_AST_cpu_mask, active_processor->cpu_id);
@@ -153,7 +165,7 @@ index b2aae03..1f937e4 100644
  				machine_signal_idle_cancel(active_processor);
  			}
  		}
-@@ -4431,6 +4533,7 @@ sched_ipi_action(processor_t dst, thread_t thread, sched_ipi_event_t event)
+@@ -4431,6 +4538,7 @@ sched_ipi_action(processor_t dst, thread_t thread, sched_ipi_event_t event)
  	bool dst_idle = (dst->state == PROCESSOR_IDLE);
  	if (dst_idle) {
  		pset_update_processor_state(pset, dst, PROCESSOR_DISPATCHING);
@@ -161,7 +173,7 @@ index b2aae03..1f937e4 100644
  	}
  
  	ipi_type = SCHED(ipi_policy)(dst, thread, dst_idle, event);
-@@ -5109,6 +5212,11 @@ choose_processor(
+@@ -5109,6 +5217,11 @@ choose_processor(
  
  	assert3u(thread->sched_pri, <=, MAXPRI);
  
@@ -173,7 +185,7 @@ index b2aae03..1f937e4 100644
  	/*
  	 * At this point, we may have a processor hint, and we may have
  	 * an initial starting pset. If the hint is not in the pset, or
-@@ -5251,6 +5359,8 @@ choose_processor(
+@@ -5251,6 +5364,8 @@ choose_processor(
  		cpuid = lsb_first(idle_map);
  		if (cpuid >= 0) {
  			processor = processor_array[cpuid];
@@ -182,7 +194,7 @@ index b2aae03..1f937e4 100644
  			return processor;
  		}
  
-@@ -5292,6 +5402,9 @@ choose_processor(
+@@ -5292,6 +5407,9 @@ choose_processor(
  		 */
  		if (thread->sched_pri > lowest_priority) {
  			pset->last_chosen = lp_processor->cpu_id;
@@ -192,3 +204,35 @@ index b2aae03..1f937e4 100644
  			return lp_processor;
  		}
  
+diff --git a/osfmk/kern/tb321fu_leave.h b/osfmk/kern/tb321fu_leave.h
+new file mode 100644
+index 0000000..cd5c84d
+--- /dev/null
++++ b/osfmk/kern/tb321fu_leave.h
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <stdint.h>
++
++struct tb321fu_view {
++	uint64_t avoided, recommended, dispatching, idle, pending, bound;
++	int queued;
++};
++
++enum { TB321FU_LEAVE = -1, TB321FU_TAKE = -2, TB321FU_EXEMPT = -3 };
++
++static inline int
++tb321fu_decide(const struct tb321fu_view *view, int cpu_id)
++{
++	const uint64_t own = 1ull << cpu_id;
++
++	if (!(view->avoided & own) || ((view->dispatching | view->pending | view->bound) & own) || view->queued <= 0) {
++		return TB321FU_EXEMPT;
++	}
++	const int coming = __builtin_popcountll(view->dispatching & view->recommended & ~view->bound);
++	const uint64_t ready = view->idle & view->recommended & ~view->avoided;
++	if (coming >= view->queued) {
++		return TB321FU_LEAVE;
++	}
++	return coming + 1 == view->queued && ready ? __builtin_ctzll(ready) : TB321FU_TAKE;
++}

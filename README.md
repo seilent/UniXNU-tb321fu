@@ -1180,7 +1180,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - MIT: `DeadManLib`, `Include/Library/DeadManLib.h` and `Include/DeadManShared.h` in the same package, written after
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
-  UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, and `osfmk/arm64/tb321fu_usb_console.c` of
+  UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
+  `patches/xnu-12377/tb321fu-avoided-cores.patch`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
   `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
   from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
   (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of
