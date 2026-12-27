@@ -960,12 +960,13 @@ refuses any other value. Stages 7u-first to 7x also carry `fb-map=1`, `tb321fu-t
 7w-8bit alone carry `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of
 QuartzCore in macOS 27.3 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it
 picks on a virtual machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not
-start (2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). Stage 7x alone carries `tb321fu-measure=1`,
-with which the Metal device logs what its threads spend (CI) and the log stream job samples WindowServer and System
-Settings (USB console). All seven start from a fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments,
-and the check refuses a line of more than 1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as
-octal. Stages 7g-first, 7g and 7m-first to 7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB
-console), and no other stage takes it; their GPU addon must carry the job beside the boot shim (Payload).
+start (2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). WindowServer asked for the same texture there
+and did not start either (2026-12-28). Stage 7x alone carries `tb321fu-measure=1`, with which the Metal device logs what
+its threads spend (CI) and the log stream job samples WindowServer and System Settings (USB console). All seven start
+from a fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and the check refuses a line of more
+than 1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and
+7m-first to 7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage
+takes it; their GPU addon must carry the job beside the boot shim (Payload).
 
 | Stage | Boot | Storage arguments |
 |---|---|---|

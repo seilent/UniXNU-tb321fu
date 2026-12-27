@@ -37,8 +37,8 @@ def main():
     roots = package_roots(DEVICE, uefi, Path.cwd())
     upstream = pins(DEVICE)
     workflow = re.search(r'porting-record\.yml@([0-9a-f]{40})', (DEVICE / '.github/workflows/porting-record.yml').read_text())
-    if not workflow or workflow.group(1) != upstream['unixnu']['commit']:
-        failures.append('.github/workflows/porting-record.yml does not call UniXNU at the upstream.toml pin')
+    if not workflow or workflow.group(1) != upstream['unixnu']['porting_record_commit']:
+        failures.append('.github/workflows/porting-record.yml does not call UniXNU at porting_record_commit of upstream.toml')
     infs = fdf_infs(package / 'tb321fu.fdf', roots, failures)
     modules = []
     for inf in REQUIRED:
