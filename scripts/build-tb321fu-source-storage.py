@@ -293,6 +293,7 @@ def host_cases(staged, unlocked, device, out, ram, kit):
     cases += [(device / 'scripts/ufs-cases/TakeoverCheck.cpp', ['-I', str(staged)], []),
               (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
+              (device / 'scripts/ufs-cases/PictureRecord.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],

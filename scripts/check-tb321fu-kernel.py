@@ -21,7 +21,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_stream', '_native_ufs_touch_faults', '_native_ufs_touch_stream_a3',
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
            '_native_ufs_touch_error', '_tb321fu_usb_console_shipped', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
-           '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat')
+           '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
+           '_native_tb321fu_picture', '_boot_log_picture')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -36,6 +37,9 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0',
              b'AppleKeyStore: selector %u returned %#x for %s pid %d\n',
              b'AppleKeyStore: 64 refused calls printed, later new ones are not\n')
+PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pack %u ms, crc %08x, torn %u, block %u, '
+           b'%.32s\n', b'tb321fu picture: %u %.31s not taken, no panel mapping of even size\n',
+           b'tb321fu picture: %u %.31s not taken, no memory\n', b'no room in the log window\0')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
@@ -516,7 +520,8 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU + TOUCH if text not in data]
+              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH
+              if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
     builtin = table.get('_PE_builtin_boot_args', [])
@@ -648,7 +653,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + USB + AES + NET + GPU + TOUCH:
+    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)

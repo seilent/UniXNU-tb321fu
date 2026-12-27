@@ -106,6 +106,7 @@ volatile uint32_t native_legacy_swap_stages[3];
 volatile uint32_t native_legacy_transfer_calls;
 volatile int native_legacy_transfer_status = -1;
 volatile uint64_t native_legacy_copy_count, native_legacy_copy_bytes;
+volatile uint64_t native_tb321fu_panel[4], native_tb321fu_copies_started;
 volatile uint32_t native_legacy_retirement_calls, native_legacy_registration_calls;
 volatile uint32_t native_legacy_frame_count, native_legacy_vsync_events, native_legacy_vsync_hz;
 volatile uint32_t native_legacy_gpu_fallbacks;
@@ -560,6 +561,7 @@ void native_legacy_held_observed(unsigned event, int status)
     if (event == 0) {
         printf("tb321fu display: copier start %d, rate %u\n", status, native_legacy_half_rate);
     } else if (event == 1 || event == 2) {
+        __atomic_fetch_add(&native_tb321fu_copies_started, 1, __ATOMIC_RELAXED);
         native_tb321fu_tasks_copier(event == 1);
     } else if (event == 3) {
         printf("tb321fu display: copier hand back with no work loop, copy %llu\n",
@@ -636,6 +638,10 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     native_legacy_gop_width = width;
     native_legacy_gop_height = height;
     panelMapReport(mapping);
+    native_tb321fu_panel[1] = width;
+    native_tb321fu_panel[2] = height;
+    native_tb321fu_panel[3] = height ? mapping->getLength() / height : 0;
+    __atomic_store_n(&native_tb321fu_panel[0], mapping->getVirtualAddress(), __ATOMIC_RELEASE);
     unsigned enabled = 0;
     PE_parse_boot_argn("offline-legacy-unit-scale", &enabled, sizeof(enabled));
     if (!enabled) {

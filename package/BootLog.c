@@ -10,6 +10,7 @@
 #include <kern/misc_protos.h>
 #include <IOKit/IOLib.h>
 #include "BootLogOpen.h"
+#include "PictureRecord.h"
 
 extern int native_ufs_log_open(uint64_t *, uint64_t *, const char **);
 extern int native_ufs_log_write(uint64_t, uint32_t, const void *);
@@ -25,7 +26,8 @@ extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, 
 struct boot_log_msgbuf {int msg_magic, msg_size, msg_bufx, msg_bufr; char *msg_bufc;};
 extern struct boot_log_msgbuf *msgbufp;
 
-enum {LogBlock = 4096, LogMsgFirst = 1, LogMsgBlocks = 32, LogSlotFirst = 33, LogSlotBlocks = 16, LogPeriodMs = 2000,
+enum {LogBlock = 4096, LogMsgFirst = 1, LogMsgBlocks = 32, LogSlotFirst = 33, LogSlotBlocks = 1, LogSlotCount = 1024,
+      LogPictureFirst = LogSlotFirst + LogSlotCount * LogSlotBlocks, LogPeriodMs = 2000, LogStepMs = 100,
       LogMaxErrors = 3};
 
 struct boot_log_header {
@@ -40,6 +42,7 @@ struct boot_log_header {
 _Static_assert(sizeof(struct boot_log_header) == 120, "the version 2 SHLOG001 header");
 
 void boot_log_start(void);
+const char *boot_log_picture(struct picture_record *record, const void *data, uint32_t *block);
 
 volatile uint32_t boot_log_state, boot_log_rounds, boot_log_errors;
 static int boot_log_started;
@@ -96,6 +99,59 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
   return put(out, at, cap, row, sizeof row);
 }
 
+struct picture_request {
+  struct picture_record *record;
+  const uint8_t *data;
+  uint32_t block;
+  const char *refusal;
+  volatile uint32_t done;
+};
+static struct picture_request *boot_log_picture_asked;
+
+static const char *picture_write(const struct boot_log_header *h, struct picture_request *asked) {
+  static uint32_t next = LogPictureFirst;
+  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, h->window_blocks, bytes);
+  if (!blocks) return "no room in the log window";
+  for (uint32_t at = 0; at < bytes; at += LogMsgBlocks * LogBlock) {
+    const uint32_t left = bytes - at, part = left < LogMsgBlocks * LogBlock ? left : LogMsgBlocks * LogBlock;
+    memset(boot_log_buffer, 0, LogMsgBlocks * LogBlock);
+    memcpy(boot_log_buffer, asked->data + at, part);
+    if (!native_ufs_log_write(next + 1 + at / LogBlock, (part + LogBlock - 1) / LogBlock, boot_log_buffer))
+      return "data not written";
+  }
+  if (!native_ufs_log_sync()) return "data not synchronized";
+  asked->record->boot_id = h->boot_id;
+  memset(boot_log_buffer, 0, LogBlock);
+  memcpy(boot_log_buffer, asked->record, sizeof *asked->record);
+  if (!native_ufs_log_write(next, 1, boot_log_buffer) || !native_ufs_log_sync()) return "record not written";
+  asked->block = next;
+  next += blocks;
+  return 0;
+}
+
+static void picture_step(const struct boot_log_header *h) {
+  struct picture_request *asked = __atomic_exchange_n(&boot_log_picture_asked, (struct picture_request *)0,
+                                                      __ATOMIC_ACQUIRE);
+  if (!asked) return;
+  asked->refusal = picture_write(h, asked);
+  __atomic_store_n(&asked->done, 1, __ATOMIC_RELEASE);
+}
+
+const char *boot_log_picture(struct picture_record *record, const void *data, uint32_t *block) {
+  struct picture_request asked = {record, data, 0, 0, 0}, *none = 0;
+  if (!__atomic_compare_exchange_n(&boot_log_picture_asked, &none, &asked, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+    return "another picture waits";
+  while (!__atomic_load_n(&asked.done, __ATOMIC_ACQUIRE)) {
+    struct picture_request *mine = &asked;
+    if (boot_log_state != 2 && __atomic_compare_exchange_n(&boot_log_picture_asked, &mine, (struct picture_request *)0,
+                                                           0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+      return "the log does not run";
+    IOSleep(10);
+  }
+  *block = asked.block;
+  return asked.refusal;
+}
+
 static void writer(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log");
@@ -125,7 +181,7 @@ static void writer(void *arg, wait_result_t result) {
   h.version = 2; h.header_bytes = sizeof h;
   h.boot_id = log_ticks(); h.first_lba = first; h.window_blocks = (uint32_t)blocks;
   h.msg_first = LogMsgFirst; h.msg_blocks = LogMsgBlocks; h.slot_first = LogSlotFirst; h.slot_blocks = LogSlotBlocks;
-  h.slot_count = (uint32_t)((blocks - LogSlotFirst) / LogSlotBlocks);
+  h.slot_count = LogSlotCount;
   h.gpt_open = h.gpt_last = gpt;
   strlcpy(h.tag, "tb321fu", sizeof h.tag);
   uint64_t f = 0; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); if (!f) f = 19200000;
@@ -166,7 +222,10 @@ static void writer(void *arg, wait_result_t result) {
       printf("tb321fu log: stopped, the GPT check reads %x, %x at the open\n", h.gpt_last, h.gpt_open);
       return;
     }
-    IOSleep(LogPeriodMs);
+    for (unsigned slept = 0; slept < LogPeriodMs; slept += LogStepMs) {
+      picture_step(&h);
+      IOSleep(LogStepMs);
+    }
   }
 }
 

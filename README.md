@@ -117,44 +117,46 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   back and first shot lines, the copier's panic text, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map`
   and `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
   their checks and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are
-  defined and the kernel holds the `tb321fu heat:` formats, so the temperature line and its sysctl are compiled in. The
-  kernel also holds the format of the USB console's status line for stages with a storage argument, which ends `smmu not
-  read beside storage`. `_native_software_aes_load` and `_native_software_aes_start` are defined,
-  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and NativeAES's static initializer
-  between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel holds the
-  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
-  `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
-  its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu net: Ethernet controller
-  started, hardware address` string, so the Ethernet controller is compiled in. `_native_tb321fu_gpu_start` is defined,
-  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu
-  gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu: level %u step %u %s, %s` strings, with the
-  fields and the two refusals of level 7's perf vote, so the GPU power ladder is compiled in. `_native_adreno_publish`,
-  `_native_gpu_dcvs` and `_native_gop_handoff_call` are defined and the kernel holds the 28 `tb321fu gpu: metal` line
-  formats, so the Metal device, its report lines and its hang lines are compiled in. The kernel also holds the names and
-  the sha256 of the GMU, SQE and zap firmware that `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each
-  pin's mode and size. `_native_touch_load`, `_native_touch_start` and `_native_gpu_ladder` are defined,
-  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the touch device's static
-  initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel
-  holds the `tb321fu-touch` string, the 38 `tb321fu touch:` line formats and the names of the touch thread's 34
-  refusals, so the touch thread, its beat thread and its HID device are compiled in. `_native_ufs_touch_stream`,
-  `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`,
-  `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds
-  the `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
-  stream route and the touch banks, so ShengUfs's two touch streams are compiled in. `ArmSmmu4KBuild`,
-  `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references
-  the storage build finds in `NativeUfs.o`. `_tb321fu_usb_console_shipped` is defined, so the USB console's wait before
-  the first touch transfer is compiled in. The kernel holds the name and the sha256 of the touch firmware that
-  `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's
-  performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and
-  refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`,
-  `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily,
-  IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds
-  IOGraphicsFamily. The check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice,
-  IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a
-  collection without IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward
-  branch loops over, `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py`
-  expands the stream again and compares it with `kernel.macho` before it writes it.
+  defined and the kernel holds the `tb321fu heat:` formats, so the temperature line and its sysctl are compiled in.
+  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
+  the pictures of the panel memory are compiled in. The kernel also holds the format of the USB console's status line
+  for stages with a storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
+  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
+  registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
+  are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
+  controller's static initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the
+  second, and the kernel holds the `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet
+  controller is compiled in. `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and
+  the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s`
+  and `tb321fu gpu: level %u step %u %s, %s` strings, with the fields and the two refusals of level 7's perf vote, so
+  the GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs` and `_native_gop_handoff_call` are
+  defined and the kernel holds the 28 `tb321fu gpu: metal` line formats, so the Metal device, its report lines and its
+  hang lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and zap firmware that
+  `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
+  `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 38 `tb321fu
+  touch:` line formats and the names of the touch thread's 34 refusals, so the touch thread, its beat thread and its HID
+  device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`,
+  `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and
+  `_native_ufs_touch_faults` are defined and the kernel holds the `NativeUfs: touch stream` and `NativeUfs: touch bank`
+  formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the touch banks, so ShengUfs's two touch
+  streams are compiled in. `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are
+  defined, so the link resolves the kit references the storage build finds in `NativeUfs.o`.
+  `_tb321fu_usb_console_shipped` is defined, so the USB console's wait before the first touch transfer is compiled in.
+  The kernel holds the name and the sha256 of the touch firmware that `check-tb321fu-payload.py` pins, and
+  `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's performance levels and the bandwidth
+  table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and refuses a level whose peak bandwidth
+  the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`, `37550105` and `3fff0106`. The kernel
+  collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily, IOTimeSyncFamily,
+  IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds IOGraphicsFamily. The check prints which
+  fileset entry's defined symbols hold the metaclass of IOHIDDevice, IOHIDEventService, IOHIDEventDriver and
+  AppleMultitouchDevice, and the entries with no symbol table, and refuses a collection without IOHIDDevice. For
+  `flush_dcache64` the check prints the operation of the first `dc` that a backward branch loops over, `civac`, `cvac`
+  or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py` expands the stream again and
+  compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
   to 7t and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the
@@ -289,15 +291,24 @@ first opens the root policies DarwinBoot hands over with the public key it compi
 starts NativeRamBlock on the Data seed and prints `SourceStorage: Data disk started`, and a root boot without a seed
 stops with a panic.
 
-With `sheng-log=1` the root also starts the log writer of `package/BootLog.c` in the window ShengUfs opens over the
-last 32 MiB of `userdata`. Until the driver has read the root layout it waits, with one `tb321fu log: waiting for the
-root layout` line. Any other refusal of the window stops it with `tb321fu log: window refused: <reason>`. Before its
-first write it refuses a window other than 8192 blocks and a GPT check other than 0 (`package/BootLogOpen.h`), with
-`tb321fu log: not started, <reason>`. Every 2 s it writes a text slot, the kernel message buffer, then the version 2
-`SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The header counts the message bytes of a round only when
-their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has tried the store,
-its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:` line when the GPT
-changed or after 3 write errors in a row.
+With `sheng-log=1` the root also starts the log writer of `package/BootLog.c` in the window ShengUfs opens over the last
+32 MiB of `userdata`. Until the driver has read the root layout it waits, with one `tb321fu log: waiting for the root
+layout` line. Any other refusal of the window stops it with `tb321fu log: window refused: <reason>`. Before its first
+write it refuses a window other than 8192 blocks and a GPT check other than 0 (`package/BootLogOpen.h`), with `tb321fu
+log: not started, <reason>`. Every 2 s it writes a text slot, one block of 1024 in turn, the kernel message buffer, then
+the version 2 `SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The header counts the message bytes of a
+round only when their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has
+tried the store, its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:`
+line when the GPT changed or after 3 write errors in a row.
+
+The rest of the window holds pictures of the panel memory. `package/Picture.c` reads the framebuffer through the
+display's own mapping, 8 bytes a load, averages 2 by 2 pixels to 800x1280 in 16 bits and packs them with the kernel's
+`deflate`. The log's thread writes the packed pixels first and then, in the block before them, a record with this boot's
+id, the size and the CRC-32 (`package/PictureRecord.h`). A picture that a copy to the framebuffer overlapped is read
+once more, and is marked torn when that happens again. Each picture prints a `tb321fu picture:` line. A picture that
+cannot be written says why and does not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes the
+pictures of the last boot as PNG files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with a
+wrong CRC. The pictures show what was copied to the framebuffer and not the light of the panel.
 
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's
@@ -1015,9 +1026,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
   `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
   `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch` and
-  `tb321fu-heat-sysctl.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
-  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
-  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `tb321fu-heat-sysctl.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
+  `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice,
+  and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
   The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
   IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
