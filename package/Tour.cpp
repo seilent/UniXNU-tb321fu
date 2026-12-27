@@ -13,6 +13,7 @@ extern "C" volatile uint64_t native_legacy_frame_gaps[8], native_adreno_owner_ti
 extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" void native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[8], int *priority);
+extern "C" void native_tb321fu_tasks_placed(uint64_t placed[6], int restart);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *sensors);
 extern "C" void native_tb321fu_picture(const char *name);
 extern "C" void native_tb321fu_tour_start(void);
@@ -26,13 +27,20 @@ static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
-    uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8];
+    uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6];
     uint32_t rejected, cores[8];
     int priority;
 };
 
 static tour::Script script;
 static const tour::Step *touching;
+
+static uint32_t microseconds(uint64_t abstime)
+{
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(abstime, &ns);
+    return static_cast<uint32_t>(ns / 1000);
+}
 
 static uint32_t milliseconds(uint64_t abstime)
 {
@@ -64,6 +72,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
         counts.gaps[index] = native_legacy_frame_gaps[index];
     }
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
+    native_tb321fu_tasks_placed(counts.placed, restart);
 }
 
 static void markLines(const char *name, const Counts &from, const Counts &to, uint32_t peak,
@@ -86,6 +95,10 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
            "swap cores %u %u %u %u %u %u %u %u, priority %d\n", name, gaps[0], gaps[1], gaps[2], gaps[3], gaps[4],
            gaps[5], gaps[6], gaps[7], cores[0], cores[1], cores[2], cores[3], cores[4], cores[5], cores[6], cores[7],
            to.priority);
+    printf("tb321fu mark: %.24s, on chosen %u, wake %u us longest %u us, signals over 1 ms %u 10 ms %u longest %u us\n",
+           name, static_cast<uint32_t>(to.placed[0] - from.placed[0]), microseconds(to.placed[1] - from.placed[1]),
+           microseconds(to.placed[2]), static_cast<uint32_t>(to.placed[3] - from.placed[3]),
+           static_cast<uint32_t>(to.placed[4] - from.placed[4]), microseconds(to.placed[5]));
     int hottest[3];
     uint32_t valid = 0, sensors = 0;
     native_tb321fu_heat_read(hottest, &valid, &sensors);

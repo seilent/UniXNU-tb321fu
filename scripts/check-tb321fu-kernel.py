@@ -22,7 +22,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
            '_native_ufs_touch_error', '_tb321fu_usb_console_shipped', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
-           '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch')
+           '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch',
+           '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -49,6 +50,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tb321fu tour: %u steps of %u by
         b'longest copy %u, swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n',
         b'tb321fu mark: %.24s, gaps under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u, '
         b'swap cores %u %u %u %u %u %u %u %u, priority %d\n',
+        b'tb321fu mark: %.24s, on chosen %u, wake %u us longest %u us, signals over 1 ms %u 10 ms %u longest %u us\n',
         b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u, most cpu %d gpu %d at %u.%u, reads %u over '
         b'%d %u, lowest running %u %u %u %u MHz\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
@@ -94,9 +96,11 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: core mhz thread refused, %d\n',
            b'tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, '
            b'surface %u by %u format %08x planes %u\n',
-           b'tb321fu display: cores preferred %llx avoided %llx, last %d\n',
+           b'tb321fu display: cores preferred %llx avoided %llx, last %d, rule %u, declined %llu sent %llu took %llu '
+           b'pressed %llu\n',
+           b'tb321fu display: core signals %llu, over 1 ms %llu 10 ms %llu, longest since the last report %u us\n',
            b'tb321fu display: cores not all running, %llx of %d\n',
-           b'tb321fu display: cores refused, argument %x of %llx, one set %llx\n', b'tb321fu-cores\0',
+           b'tb321fu display: cores refused, mask %x rule %x, one set %llx of %llx\n', b'tb321fu-cores\0',
            b'tb321fu display: scheduler %.16s\n', b'tb321fu display: gic typer %08x, %u lines\n',
            b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
            b'tb321fu display: copier cpu %d, bound %d\n',

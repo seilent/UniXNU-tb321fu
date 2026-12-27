@@ -2,6 +2,7 @@
 #include <arm/cpu_data_internal.h>
 #include <kern/clock.h>
 #include <kern/counter.h>
+#include <kern/cpu_data.h>
 #include <kern/cpu_number.h>
 #include <kern/debug.h>
 #include <kern/kalloc.h>
@@ -120,6 +121,12 @@ static uint32_t tasks_copier_cpu[TASKS_CPUS];
 static uint32_t tasks_swap_cpu[TASKS_CPUS];
 static uint32_t tasks_accept_cpu[TASKS_CPUS];
 static uint64_t tasks_accept_at;
+static uint64_t tasks_placed[3];
+extern volatile uint32_t tb321fu_sched_rule;
+extern volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
+enum {
+	TASKS_DECLINED, TASKS_SENT, TASKS_TOOK, TASKS_PRESSED, TASKS_SIGNALS, TASKS_OVER_1_MS, TASKS_OVER_10_MS
+};
 static int tasks_clocks_busy;
 static uint64_t tasks_clocks_at;
 static uint64_t tasks_shots_at;
@@ -187,9 +194,39 @@ void
 native_tb321fu_tasks_swap_accepted(void)
 {
 	__atomic_store_n(&tasks_accept_at, mach_absolute_time(), __ATOMIC_RELAXED);
-	if (native_tb321fu_tasks_copy_thread()) {
-		tasks_accept_cpu[cpu_number() & (TASKS_CPUS - 1)]++;
+	if (!native_tb321fu_tasks_copy_thread()) {
+		return;
 	}
+	const thread_t thread = current_thread();
+	disable_preemption();
+	const processor_t processor = current_processor();
+	const uint64_t woken = thread->last_made_runnable_time, ran = processor->last_dispatch;
+	const bool chosen = thread->chosen_processor == processor;
+	tasks_accept_cpu[processor->cpu_id & (TASKS_CPUS - 1)]++;
+	enable_preemption();
+	const uint64_t waited = woken < ran ? ran - woken : 0;
+	static uint64_t counted;
+	tasks_placed[0] += chosen;
+	tasks_placed[1] += woken != counted ? waited : 0;
+	counted = woken;
+	if (waited > tasks_placed[2]) {
+		tasks_placed[2] = waited;
+	}
+}
+
+void
+native_tb321fu_tasks_placed(uint64_t placed[6], int restart)
+{
+	if (restart) {
+		tasks_placed[2] = 0;
+		__atomic_store_n(&tb321fu_sched_longest[1], 0, __ATOMIC_RELAXED);
+	}
+	placed[0] = tasks_placed[0];
+	placed[1] = tasks_placed[1];
+	placed[2] = tasks_placed[2];
+	placed[3] = tb321fu_sched_counts[TASKS_OVER_1_MS];
+	placed[4] = tb321fu_sched_counts[TASKS_OVER_10_MS];
+	placed[5] = tb321fu_sched_longest[1];
 }
 
 void
@@ -626,8 +663,10 @@ tasks_prefer(void)
 		printf("tb321fu display: cores not all running, %llx of %d\n", running, TASKS_CPUS);
 		return;
 	}
-	if (!wanted || (wanted & ~all) || together != all) {
-		printf("tb321fu display: cores refused, argument %x of %llx, one set %llx\n", wanted, all, together);
+	const uint32_t rule = wanted >> TASKS_CPUS;
+	wanted &= (1U << TASKS_CPUS) - 1;
+	if (!wanted || rule > 1 || together != all) {
+		printf("tb321fu display: cores refused, mask %x rule %x, one set %llx of %llx\n", wanted, rule, together, all);
 		return;
 	}
 	spl_t s = splsched();
@@ -635,6 +674,7 @@ tasks_prefer(void)
 	if (!written) {
 		pset->perfcontrol_cpu_preferred_bitmask = wanted;
 		pset->perfcontrol_cpu_migration_bitmask = all & ~(uint64_t)wanted;
+		tb321fu_sched_rule = rule;
 	}
 	const uint64_t preferred = pset->perfcontrol_cpu_preferred_bitmask;
 	const uint64_t avoided = pset->perfcontrol_cpu_migration_bitmask;
@@ -642,7 +682,18 @@ tasks_prefer(void)
 	pset_unlock(pset);
 	splx(s);
 	written = 1;
-	printf("tb321fu display: cores preferred %llx avoided %llx, last %d\n", preferred, avoided, last);
+	printf("tb321fu display: cores preferred %llx avoided %llx, last %d, rule %u, declined %llu sent %llu took %llu "
+	    "pressed %llu\n", preferred, avoided, last, tb321fu_sched_rule, tb321fu_sched_counts[TASKS_DECLINED],
+	    tb321fu_sched_counts[TASKS_SENT], tb321fu_sched_counts[TASKS_TOOK], tb321fu_sched_counts[TASKS_PRESSED]);
+}
+
+static void
+tasks_signals(void)
+{
+	const uint64_t longest = __atomic_exchange_n(&tb321fu_sched_longest[0], 0, __ATOMIC_RELAXED);
+	printf("tb321fu display: core signals %llu, over 1 ms %llu 10 ms %llu, longest since the last report %u us\n",
+	    tb321fu_sched_counts[TASKS_SIGNALS], tb321fu_sched_counts[TASKS_OVER_1_MS],
+	    tb321fu_sched_counts[TASKS_OVER_10_MS], tasks_us(longest));
 }
 
 static uint32_t
@@ -720,6 +771,7 @@ void
 native_tb321fu_tasks_report(void)
 {
 	tasks_prefer();
+	tasks_signals();
 	tasks_clocks_start();
 	static struct tasks_walk walk;
 	uint32_t running = 0, disabled = 0;

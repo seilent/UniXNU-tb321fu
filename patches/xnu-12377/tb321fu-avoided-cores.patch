@@ -1,0 +1,194 @@
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index b2aae03..1f937e4 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-28: a core of the migration mask leaves queued threads to the other cores. */
+ /*
+  * @OSF_FREE_COPYRIGHT@
+  */
+@@ -136,6 +137,95 @@
+ struct sched_statistics PERCPU_DATA(sched_stats);
+ bool sched_stats_active;
+ 
++extern volatile uint32_t tb321fu_sched_rule;
++extern volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
++volatile uint32_t tb321fu_sched_rule;
++volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
++static uint64_t tb321fu_sent_at[MAX_CPUS];
++static bool tb321fu_declined[MAX_CPUS];
++enum {
++	TB321FU_DECLINED, TB321FU_SENT, TB321FU_TOOK, TB321FU_PRESSED,
++	TB321FU_SIGNALS, TB321FU_OVER_1_MS, TB321FU_OVER_10_MS
++};
++
++static void
++tb321fu_signal_seen(processor_t processor)
++{
++	const uint64_t sent = tb321fu_sent_at[processor->cpu_id];
++	uint64_t ns = 0;
++
++	tb321fu_sent_at[processor->cpu_id] = 0;
++	if (sent == 0 || processor->state != PROCESSOR_DISPATCHING) {
++		return;
++	}
++	const uint64_t passed = mach_absolute_time() - sent;
++	absolutetime_to_nanoseconds(passed, &ns);
++	tb321fu_sched_counts[TB321FU_SIGNALS]++;
++	tb321fu_sched_counts[TB321FU_OVER_1_MS] += ns > NSEC_PER_MSEC;
++	tb321fu_sched_counts[TB321FU_OVER_10_MS] += ns > 10 * NSEC_PER_MSEC;
++	for (int span = 0; span < 2; span++) {
++		if (passed > tb321fu_sched_longest[span]) {
++			tb321fu_sched_longest[span] = passed;
++		}
++	}
++}
++
++static bool
++tb321fu_leave_queue(processor_set_t pset, processor_t processor, processor_t *target, sched_ipi_type_t *ipi_type)
++{
++	const cpumap_t avoided = pset->perfcontrol_cpu_migration_bitmask;
++	const int cpu_id = processor->cpu_id;
++	const bool again = tb321fu_declined[cpu_id];
++
++	tb321fu_declined[cpu_id] = false;
++	if (tb321fu_sched_rule == 0 || !bit_test(avoided, cpu_id) || processor->state == PROCESSOR_DISPATCHING ||
++	    bit_test(pset->pending_AST_URGENT_cpu_mask, cpu_id) ||
++	    atomic_bit_test(&pset->pending_AST_PREEMPT_cpu_mask, cpu_id, memory_order_relaxed) ||
++	    bit_test(pset->pending_deferred_AST_cpu_mask, cpu_id) || SCHED(processor_bound_count)(processor) != 0) {
++		return false;
++	}
++	const int queued = SCHED(processor_runq_count)(processor);
++	if (queued == 0) {
++		return false;
++	}
++	const cpumap_t dispatching = pset->cpu_state_map[PROCESSOR_DISPATCHING] & pset->recommended_bitmask;
++	const cpumap_t idle = pset->cpu_state_map[PROCESSOR_IDLE] & pset->recommended_bitmask & ~avoided;
++	int coming = 0;
++	for (int cpuid = lsb_first(dispatching); cpuid >= 0; cpuid = lsb_next(dispatching, cpuid)) {
++		coming += SCHED(processor_bound_count)(processor_array[cpuid]) == 0;
++	}
++	if (coming < queued) {
++		if (coming + 1 != queued || idle == 0) {
++			tb321fu_sched_counts[TB321FU_TOOK]++;
++			return false;
++		}
++		*target = processor_array[lsb_first(idle)];
++		*ipi_type = sched_ipi_action(*target, THREAD_NULL, SCHED_IPI_EVENT_REBALANCE);
++		tb321fu_sched_counts[TB321FU_SENT]++;
++	}
++	tb321fu_sched_counts[TB321FU_DECLINED] += !again;
++	tb321fu_declined[cpu_id] = true;
++	return true;
++}
++
++static processor_t
++tb321fu_background_core(processor_set_t pset, processor_t hint, thread_t thread)
++{
++	const cpumap_t preferred = pset->perfcontrol_cpu_preferred_bitmask;
++
++	if (tb321fu_sched_rule == 0 || thread->sched_pri >= BASEPRI_RTQUEUES ||
++	    thread->th_sched_bucket < TH_BUCKET_SHARE_UT) {
++		return PROCESSOR_NULL;
++	}
++	const cpumap_t below = preferred ? BIT(lsb_first(preferred)) - 1 : 0;
++	const cpumap_t idle = pset->cpu_state_map[PROCESSOR_IDLE] & pset->recommended_bitmask &
++	    pset->perfcontrol_cpu_migration_bitmask & below;
++	if (idle == 0) {
++		return PROCESSOR_NULL;
++	}
++	return hint != PROCESSOR_NULL && bit_test(idle, hint->cpu_id) ? hint : processor_array[lsb_first(idle)];
++}
++
+ TUNABLE(bool, cpulimit_affects_quantum, "cpulimit_affects_quantum", true);
+ 
+ TUNABLE(uint32_t, nonurgent_preemption_timer_us, "nonurgent_preemption_timer", 50); /* microseconds */
+@@ -2449,6 +2539,8 @@ thread_select(thread_t          thread,
+ 
+ 	thread_select_outcome_t select_outcome = IDLE_NONE;
+ 	__kdebug_only int loop_count = -1;
++	processor_t tb321fu_target = PROCESSOR_NULL;
++	sched_ipi_type_t tb321fu_ipi_type = SCHED_IPI_NONE;
+ 
+ 	bool current_thread_can_keep_running = false;
+ 
+@@ -2469,6 +2561,7 @@ thread_select(thread_t          thread,
+ 	}
+ 
+ 	pset_lock(pset);
++	tb321fu_signal_seen(processor);
+ 
+ 	do {
+ 		loop_count++;
+@@ -2818,6 +2911,11 @@ send_followup_ipi_before_idle:
+ 
+ 		processor->deadline = RT_DEADLINE_NONE;
+ 
++		if (!current_thread_can_keep_running &&
++		    tb321fu_leave_queue(pset, processor, &tb321fu_target, &tb321fu_ipi_type)) {
++			break;
++		}
++
+ 		/* No RT threads, so let's look at the regular threads. */
+ 		if ((new_thread = SCHED(choose_thread)(processor, MINPRI, current_thread_can_keep_running ? thread : THREAD_NULL, *reason)) != THREAD_NULL) {
+ 			if (new_thread != thread) {
+@@ -2974,6 +3072,9 @@ send_followup_ipi_before_idle:
+ 	/* Invoked with pset locked, returns with pset unlocked */
+ 	processor->next_idle_short = SCHED(processor_balance)(processor, pset);
+ 	/* pset lock is dropped */
++	if (tb321fu_target != PROCESSOR_NULL) {
++		sched_ipi_perform(tb321fu_target, tb321fu_ipi_type);
++	}
+ 
+ 	KTRC(MACHDBG_CODE(DBG_MACH_SCHED, MACH_SCHED_THREAD_SELECT) | DBG_FUNC_END,
+ 	    (uintptr_t)thread_tid(processor->idle_thread), pset->pending_AST_URGENT_cpu_mask, loop_count, select_outcome);
+@@ -3404,6 +3505,7 @@ pset_cancel_deferred_dispatch(
+ 				active_processor->deadline = RT_DEADLINE_NONE;
+ 				pset_update_processor_state(pset, active_processor, PROCESSOR_IDLE);
+ 				bit_clear(pset->pending_deferred_AST_cpu_mask, active_processor->cpu_id);
++				tb321fu_sent_at[active_processor->cpu_id] = 0;
+ 				machine_signal_idle_cancel(active_processor);
+ 			}
+ 		}
+@@ -4431,6 +4533,7 @@ sched_ipi_action(processor_t dst, thread_t thread, sched_ipi_event_t event)
+ 	bool dst_idle = (dst->state == PROCESSOR_IDLE);
+ 	if (dst_idle) {
+ 		pset_update_processor_state(pset, dst, PROCESSOR_DISPATCHING);
++		tb321fu_sent_at[dst->cpu_id] = mach_absolute_time();
+ 	}
+ 
+ 	ipi_type = SCHED(ipi_policy)(dst, thread, dst_idle, event);
+@@ -5109,6 +5212,11 @@ choose_processor(
+ 
+ 	assert3u(thread->sched_pri, <=, MAXPRI);
+ 
++	const processor_t background = tb321fu_background_core(pset, processor, thread);
++	if (background != PROCESSOR_NULL) {
++		return background;
++	}
++
+ 	/*
+ 	 * At this point, we may have a processor hint, and we may have
+ 	 * an initial starting pset. If the hint is not in the pset, or
+@@ -5251,6 +5359,8 @@ choose_processor(
+ 		cpuid = lsb_first(idle_map);
+ 		if (cpuid >= 0) {
+ 			processor = processor_array[cpuid];
++			tb321fu_sched_counts[TB321FU_PRESSED] += tb321fu_sched_rule != 0 &&
++			    thread->th_sched_bucket < TH_BUCKET_SHARE_UT;
+ 			return processor;
+ 		}
+ 
+@@ -5292,6 +5402,9 @@ choose_processor(
+ 		 */
+ 		if (thread->sched_pri > lowest_priority) {
+ 			pset->last_chosen = lp_processor->cpu_id;
++			tb321fu_sched_counts[TB321FU_PRESSED] += tb321fu_sched_rule != 0 &&
++			    thread->th_sched_bucket < TH_BUCKET_SHARE_UT &&
++			    bit_test(pset->perfcontrol_cpu_migration_bitmask, lp_processor->cpu_id);
+ 			return lp_processor;
+ 		}
+ 

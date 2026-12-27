@@ -385,11 +385,18 @@ back to back from about 13 a second and take the core, and with `smp=1` the copi
 `tb321fu-cores=<mask>` tells the scheduler which cores to fill first: once all eight cores run, `Tasks.c` stores the
 mask as the processor set's preferred cores and the other cores as those to avoid, so a thread whose last core is one of
 the others goes to an idle preferred core. With every preferred core busy the others are still used, and bound and
-realtime threads are not affected. `fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped. Before
-its first copy the copier thread prints `tb321fu display: copier cpu <core>, bound <core>`, with bound -1 when it stays
-unbound. With `smp=1` it binds itself to core 7 first, and the boot panics with `tb321fu display: copier cpu 7 not
-running` when core 7 is not running then. `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to
-GopFramebuffer and `0002-half-copies-held.patch` the held copies, each with its host cases in `Test/request-state.c`.
+realtime threads are not affected. The mask is only read when a thread wakes, and all eight cores share one run queue,
+so a core to avoid that is awake can still take a thread meant for a preferred one. 256 added to the mask changes that
+(`patches/xnu-12377/tb321fu-avoided-cores.patch`): a core to avoid takes no thread it was not woken for while another
+core is on its way for each queued thread, or a preferred one can be sent for the last, and utility and background
+threads go to an idle core below the preferred ones first. The report's `cores` line counts how often such a core began
+to leave the queue alone, the cores it sent, the threads it took and the threads of the foreground put on one because
+every preferred core was busy. A `core signals` line counts the wakes of idle cores and those that took over 1 and 10
+ms. `fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped. Before its first copy the copier
+thread prints `tb321fu display: copier cpu <core>, bound <core>`, with bound -1 when it stays unbound. With `smp=1` it
+binds itself to core 7 first, and the boot panics with `tb321fu display: copier cpu 7 not running` when core 7 is not
+running then. `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to GopFramebuffer and
+`0002-half-copies-held.patch` the held copies, each with its host cases in `Test/request-state.c`.
 `0003-half-copies-smp.patch` sends a swap queue kick that comes from outside the driver's work loop through the loop's
 gate, and counts those kicks and the cancelled copies atomically, and `0004-half-rate-cap.patch` raises the rate's cap
 from 10 to 20. `0005-half-copy-checks.patch` checks each held copy. At the copy's start it reads whether the GPU had
@@ -483,15 +490,16 @@ With `tb321fu-tour=1` the kernel runs a test script without a person at the tabl
 one finger, and `drag <x> <y> <x> <y> <pass ms> <total ms>` moves one finger to a place and back without lifting. A
 script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less
 than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the controller's own
-contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints three `tb321fu
+contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints four `tb321fu
 mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU,
-then the gaps between accepted frames with the cores of WindowServer's swap thread, then the temperatures. During a mark
-the kernel reads the temperatures and the clocks once a second: the last line also gives the hottest CPU and GPU reading
-and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at
-least half busy. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark
-ends early, so its lines cover a shorter time. Before each touch the kernel reads the temperature, and at 90 degrees or
-more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts
-later than half its length is skipped the same way.
+then the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on
+the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10
+ms, then the temperatures. During a mark the kernel reads the temperatures and the clocks once a second: the last line
+also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest
+clock of each domain in the seconds it was at least half busy. At 100 degrees a `tb321fu tour: cut` line names the mark,
+the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Before each touch the kernel
+reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints
+`tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1094,10 +1102,10 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
   `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
   `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
-  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch` and `tb321fu-bootstrap-8g.patch`: changes to Apple's XNU,
-  each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
-  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
-  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch` and
+  `tb321fu-avoided-cores.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
+  `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice,
+  and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
   The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
   IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
