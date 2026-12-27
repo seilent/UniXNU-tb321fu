@@ -6,12 +6,12 @@ namespace tour {
 
 static const unsigned kSteps = 32, kNameBytes = 24;
 static const uint16_t kMaxX = 15999, kMaxY = 25599;
-static const uint32_t kMaxMs = 900000, kPictureGap = 5000;
+static const uint32_t kMaxMs = 900000, kPictureGap = 5000, kEveryMs = 8;
 
 enum Kind : uint8_t { kPicture, kMark, kTap, kDrag };
 
 struct Step {
-    uint32_t at, length, pass;
+    uint32_t at, length, pass, every;
     uint16_t x, y, toX, toY;
     Kind kind;
     char name[kNameBytes];
@@ -106,6 +106,10 @@ static inline bool lineTake(Cursor cursor, Step &step)
         good = placeTake(cursor, step.x, step.y) && placeTake(cursor, step.toX, step.toY) &&
                numberTake(cursor, 60000, step.pass) && step.pass >= 100 && numberTake(cursor, 60000, step.length) &&
                step.length >= step.pass && step.length % step.pass == 0;
+        while (cursor.at < cursor.end && isBlank(*cursor.at)) {
+            cursor.at++;
+        }
+        good = good && (cursor.at == cursor.end || numberTake(cursor, 100, step.every));
     } else {
         good = false;
     }
@@ -174,6 +178,11 @@ static inline const char *scriptParse(const char *text, uint32_t bytes, Script &
         }
     }
     return script.count ? nullptr : "no step";
+}
+
+static inline uint32_t touchEvery(const Step &step)
+{
+    return step.every ? step.every : kEveryMs;
 }
 
 static inline bool touchPlace(const Step &step, uint32_t now, uint16_t &x, uint16_t &y)

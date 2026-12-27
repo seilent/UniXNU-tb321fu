@@ -42,7 +42,8 @@ int main (int argc, char **argv)
                           "900001 picture a", "5 picture", "5 picture A", "5 picture a b", "5 picture a_b",
                           "5 picture abcdefghijklmnopqrstuvwx", "5 mark a", "5 mark a 999", "5 mark a 60001",
                           "5 drag 1 2 3 4 1000", "5 drag 1 2 3 4 99 1000", "5 drag 1 2 3 4 1000 1500",
-                          "5 drag 1 2 3 4 1000 500", "5 swipe 1 2", "05x picture a", "9999999999 picture a"})
+                          "5 drag 1 2 3 4 1000 500", "5 drag 1 2 3 4 1000 1000 101",
+                          "5 drag 1 2 3 4 1000 1000 8 9", "5 drag 1 2 3 4 1000 1000 x", "5 swipe 1 2", "05x picture a", "9999999999 picture a"})
     assert (parse (bad));
   assert (refused ("5 picture a\n4 picture b\n", 2));
   assert (refused ("5 mark a 1000\n1004 mark b 1000\n", 2) && !parse ("5 mark a 1000\n1005 mark b 1000\n"));
@@ -67,6 +68,10 @@ int main (int argc, char **argv)
   assert (tour::touchPlace (drag, 10999, x, y) && y == 18082 && !tour::touchPlace (drag, 11000, x, y));
   assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000\n"));
   assert (tour::touchPlace (script.steps[0], 11999, x, y) && y == 10098);
+  assert (tour::touchEvery (script.steps[0]) == 8 && tour::touchEvery (tap) == 8);
+  assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000 14 \n") && tour::touchEvery (script.steps[0]) == 14);
+  assert (tour::touchPlace (script.steps[0], 11999, x, y) && y == 10098);
+  assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000 0\n") && tour::touchEvery (script.steps[0]) == 8);
   assert (!parse ("0 drag 15999 0 0 25599 60000 60000\n") && tour::touchPlace (script.steps[0], 59999, x, y));
   assert (x == 1 && y == 25598);
   printf ("PASS: tour script: %u steps of tour.txt parse; another form, order or overlap is refused with its line; "

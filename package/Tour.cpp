@@ -21,7 +21,8 @@ extern "C" void native_tb321fu_tasks_mark_lines(const char *name);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *sensors);
 extern "C" void native_tb321fu_picture(const char *name);
 extern "C" void native_tb321fu_tour_start(void);
-extern "C" int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
 }
@@ -34,7 +35,7 @@ static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
         bins[13];
-    uint32_t rejected, cores[8];
+    uint32_t rejected, reports, cores[8];
     int priority;
 };
 
@@ -74,6 +75,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     counts.waited = native_legacy_half_copies[5];
     counts.gpu = native_adreno_owner_time[1];
     counts.rejected = native_legacy_swap_rejected_count;
+    counts.reports = native_tb321fu_touch_reports();
     for (unsigned index = 0; index < 8; index++) {
         counts.gaps[index] = native_legacy_frame_gaps[index];
     }
@@ -121,9 +123,9 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
         submits[index] = static_cast<uint32_t>((to.bins[8 + index] - from.bins[8 + index]) * 10 / share);
     }
     printf("tb321fu mark: %.24s, frames 0 %u 1 %u 2 %u more %u periods of 60 Hz after the last, swap thread %u %u %u "
-           "%u us, submits %u %u %u %u tenths, unread %u\n", name, frames[0], frames[1], frames[2], frames[3], spent[0],
-           spent[1], spent[2], spent[3], submits[0], submits[1], submits[2], submits[3],
-           static_cast<uint32_t>(to.bins[12] - from.bins[12]));
+           "%u us, submits %u %u %u %u tenths, unread %u, touch reports %u\n", name, frames[0], frames[1], frames[2],
+           frames[3], spent[0], spent[1], spent[2], spent[3], submits[0], submits[1], submits[2], submits[3],
+           static_cast<uint32_t>(to.bins[12] - from.bins[12]), to.reports - from.reports);
 }
 
 static bool coolEnough(const char *step)
@@ -261,10 +263,10 @@ static void tourMain(void *, wait_result_t)
     thread_terminate(current_thread());
 }
 
-int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
+uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
 {
     const tour::Step *step = __atomic_load_n(&touching, __ATOMIC_ACQUIRE);
-    return step && tour::touchPlace(*step, now, *x, *y);
+    return step && tour::touchPlace(*step, now, *x, *y) ? tour::touchEvery(*step) : 0;
 }
 
 void native_tb321fu_tour_start(void)
