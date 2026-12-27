@@ -369,7 +369,7 @@ jobs:
                                                                         for size in refuses):
                   raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')
           script, job = (check.DEVICE / check.TOUR['tour/tour.txt']).read_text(), (check.DEVICE / check.TOUR_JOB).read_text()
-          moved = check.script_marks(script.replace('460000 mark', '461000 mark'), job)
+          moved = check.script_marks(script.replace('490000 mark', '491000 mark'), job)
           if check.tour_failures() or moved[0] == moved[1]:
               raise SystemExit(f'the test script and its job move at other times: {check.tour_failures()}, {moved}')
           adt = module('adt', Path(sys.argv[2]).with_name('check-tb321fu-adt.py'))

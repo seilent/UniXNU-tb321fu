@@ -102,7 +102,7 @@ tour_result() {
         ;;
     esac
     until user_file tb321fu-tour.log 1024; do
-        if [ "$(($(/bin/date +%s) - boot))" -ge 700 ]; then
+        if [ "$(($(/bin/date +%s) - boot))" -ge 830 ]; then
             printf 'tb321fu tour: no result\n'
             return
         fi

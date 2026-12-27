@@ -485,9 +485,13 @@ script with an unknown form, a step out of order, a mark or a touch inside anoth
 than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the controller's own
 contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints three `tb321fu
 mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU,
-then the gaps between accepted frames with the cores of WindowServer's swap thread, then the temperatures. Before each
-touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the
-touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+then the gaps between accepted frames with the cores of WindowServer's swap thread, then the temperatures. During a mark
+the kernel reads the temperatures and the clocks once a second: the last line also gives the hottest CPU and GPU reading
+and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at
+least half busy. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark
+ends early, so its lines cover a shorter time. Before each touch the kernel reads the temperature, and at 90 degrees or
+more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts
+later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1035,7 +1039,7 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=1`, or `no result` 700 s after boot. The job reads four files of the
+test script's job, `off` without `tb321fu-tour=1`, or `no result` 830 s after boot. The job reads four files of the
 user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must
 be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
@@ -1056,10 +1060,13 @@ first reads the kernel arguments and without `tb321fu-tour=1` writes `off` and e
 movement the kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide
 600 pixels a second, so every row changes in every frame, and twice a clear window with a striped band 200 pixels high
 that moves up and down by 40. Each window opens 3 s before its mark and closes 1 s after. After the last mark the job
-sets the display to 1600x2560 points for 15 s and back, for the session only. Before each of the five steps the job
-reads `kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The result, one word or error for
-each step, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for
-a second on its runner, and runs the job there as at login, where it has to write `off` within 2 s.
+sets the display to 1600x2560 points for 15 s and back, for the session only. Last it sets 1598x998 for 5 s and back, a
+size macOS lists and the driver refuses, so the driver's `refused swap` lines give the geometry macOS sends for it; the
+panel keeps its last picture for that time. Before each of the six steps the job reads `kern.tb321fu_heat` and skips the
+step at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and closes the
+window at 100 degrees. The result, one word or error for each step, goes to `~/Library/Logs/tb321fu-tour.log` with the
+boot's session id. The package run opens both windows for a second on its runner, and runs the job there as at login,
+where it has to write `off` within 2 s.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

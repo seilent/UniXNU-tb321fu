@@ -44,12 +44,13 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tb321fu tour: %u steps of %u by
         b'tb321fu tour: not started (%.32s)\n', b'tb321fu tour: not started (line %u, %.40s)\n',
         b'tb321fu tour: skipped %.24s, cpu %d gpu %d\n', b'tb321fu tour: skipped %.24s, no heat\n',
         b'tb321fu tour: skipped %.24s, late\n', b'tb321fu tour: %.24s at %u ms\n',
-        b'tb321fu tour: done at %u ms\n',
+        b'tb321fu tour: done at %u ms\n', b'tb321fu tour: cut %.24s at %u ms, cpu %d gpu %d\n',
         b'tb321fu mark: %.24s, over %u ms, frames %u rows %llu copier %u convert %u flush %u waited %u ms, '
         b'longest copy %u, swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n',
         b'tb321fu mark: %.24s, gaps under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u, '
         b'swap cores %u %u %u %u %u %u %u %u, priority %d\n',
-        b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u\n')
+        b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u, most cpu %d gpu %d at %u.%u, reads %u over '
+        b'%d %u, lowest running %u %u %u %u MHz\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')

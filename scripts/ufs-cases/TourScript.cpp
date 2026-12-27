@@ -28,7 +28,7 @@ int main (int argc, char **argv)
   const std::string text ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());
   assert (!text.empty () && !parse (text));
   const unsigned steps = script.count;
-  assert (steps == 17 && script.steps[0].at == 400000 && script.steps[steps - 1].kind == tour::kPicture);
+  assert (steps == 18 && script.steps[0].at == 400000 && script.steps[steps - 1].kind == tour::kPicture);
   assert (!parse ("5 mark a-1 1000") && script.count == 1 && script.steps[0].length == 1000);
   assert (!parse ("5  tap 15999 25599\t100 \n\n6000 picture x\n") && script.count == 2);
   assert (!strcmp (script.steps[1].name, "x"));
@@ -60,8 +60,11 @@ int main (int argc, char **argv)
   assert (tour::touchPlace (drag, 1500, x, y) && y == 14090 && tour::touchPlace (drag, 2000, x, y) && y == 10090);
   assert (tour::touchPlace (drag, 2500, x, y) && y == 14090 && tour::touchPlace (drag, 3000, x, y) && y == 18090);
   assert (tour::touchPlace (drag, 10999, x, y) && y == 18082 && !tour::touchPlace (drag, 11000, x, y));
+  assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000\n"));
+  assert (tour::touchPlace (script.steps[0], 11999, x, y) && y == 10098);
   assert (!parse ("0 drag 15999 0 0 25599 60000 60000\n") && tour::touchPlace (script.steps[0], 59999, x, y));
   assert (x == 1 && y == 25598);
   printf ("PASS: tour script: %u steps of tour.txt parse; another form, order or overlap is refused with its line; "
-          "a tap holds its place and a drag goes there and back without a lift\n", steps);
+          "a tap holds its place, a drag goes there and back without a lift "
+          "and with an odd number of passes lifts at the far end\n", steps);
 }

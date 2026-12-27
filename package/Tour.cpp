@@ -4,6 +4,7 @@
 #include <kern/thread.h>
 #include <libkern/libkern.h>
 #include <pexpert/pexpert.h>
+#include "Heat.h"
 #include "gpu/Gpu.h"
 #include "TourScript.h"
 
@@ -22,7 +23,7 @@ volatile uint32_t native_tb321fu_mark_open;
 
 static const char kScriptName[] = "tour/tour.txt";
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
-static const int kHot = 900, kNoHeat = -9999;
+static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8];
@@ -65,7 +66,8 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
 }
 
-static void markLines(const char *name, const Counts &from, const Counts &to, uint32_t peak)
+static void markLines(const char *name, const Counts &from, const Counts &to, uint32_t peak,
+                      const tb321fu::HeatWatch &watch)
 {
     printf("tb321fu mark: %.24s, over %u ms, frames %u rows %llu copier %u convert %u flush %u waited %u ms, "
            "longest copy %u, swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n", name,
@@ -87,8 +89,10 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
     int hottest[3];
     uint32_t valid = 0, sensors = 0;
     native_tb321fu_heat_read(hottest, &valid, &sensors);
-    printf("tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u\n", name, hottest[0], hottest[1], hottest[2],
-           valid, sensors);
+    printf("tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u, most cpu %d gpu %d at %u.%u, reads %u over "
+           "%d %u, lowest running %u %u %u %u MHz\n", name, hottest[0], hottest[1], hottest[2], valid, sensors,
+           watch.most[0], watch.most[1], watch.place >> 8, watch.place & 0xff, watch.reads, kHot, watch.hot,
+           watch.lowest[0], watch.lowest[1], watch.lowest[2], watch.lowest[3]);
 }
 
 static bool coolEnough(const char *step)
@@ -111,6 +115,20 @@ static void sleepUntil(uint32_t at)
 {
     for (uint32_t now = uptimeMs(); now < at; now = uptimeMs()) {
         IOSleep(at - now > 1000 ? 1000 : at - now);
+    }
+}
+
+static void markWait(const tour::Step &mark, uint32_t end, tb321fu::HeatWatch &watch)
+{
+    for (uint32_t now = uptimeMs(); now < end; now = uptimeMs()) {
+        IOSleep(end - now > 1000 ? 1000 : end - now);
+        int hottest[3];
+        tb321fu::heatWatch(watch, false, hottest);
+        if (hottest[0] >= kCut || hottest[1] >= kCut) {
+            __atomic_store_n(&touching, static_cast<const tour::Step *>(nullptr), __ATOMIC_RELEASE);
+            printf("tb321fu tour: cut %.24s at %u ms, cpu %d gpu %d\n", mark.name, uptimeMs(), hottest[0], hottest[1]);
+            return;
+        }
     }
 }
 
@@ -160,25 +178,29 @@ static void tourMain(void *, wait_result_t)
     }
     static Counts from, to;
     const tour::Step *mark = nullptr;
+    static tb321fu::HeatWatch watch;
     uint32_t markEnd = 0, peak = 0;
     unsigned next = 0;
     while (next < script.count || mark) {
         const bool closing = mark && (next == script.count || markEnd <= script.steps[next].at);
-        sleepUntil(closing ? markEnd : script.steps[next].at);
         if (closing) {
+            markWait(*mark, markEnd, watch);
             countsRead(to, false, peak);
             __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
-            markLines(mark->name, from, to, peak);
+            markLines(mark->name, from, to, peak, watch);
             mark = nullptr;
             continue;
         }
         const tour::Step &step = script.steps[next++];
+        sleepUntil(step.at);
         if (step.kind == tour::kPicture) {
             native_tb321fu_picture(step.name);
         } else if (step.kind == tour::kMark) {
             mark = &step;
             markEnd = step.at + step.length;
             __atomic_store_n(&native_tb321fu_mark_open, 1, __ATOMIC_RELEASE);
+            int hottest[3];
+            tb321fu::heatWatch(watch, true, hottest);
             countsRead(from, true, peak);
         } else {
             touchStep(step);

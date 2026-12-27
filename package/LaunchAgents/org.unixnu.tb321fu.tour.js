@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 ObjC.import('AppKit')
 ObjC.import('QuartzCore')
+ObjC.bindFunction('sysctlbyname', ['int', ['pointer', 'pointer', 'pointer', 'pointer', 'unsigned long']])
 
 const PLAN = [
-    ['full-1', 460000, 10000],
-    ['small-1', 475000, 10000],
-    ['full-2', 580000, 10000],
-    ['small-2', 595000, 10000],
+    ['full-1', 490000, 10000],
+    ['small-1', 525000, 10000],
+    ['full-2', 650000, 10000],
+    ['small-2', 685000, 10000],
 ]
-const SIZE = 620000
-const SIZE_HELD = 15
-const SIZES = ['1600x2560 at 1600x2560', '800x1280 at 1600x2560']
+const RESIZES = {
+    size: ['1600x2560 at 1600x2560', 715000, 15000],
+    border: ['1598x998 at 1598x998', 750000, 5000],
+}
+const USUAL = '800x1280 at 1600x2560'
 const BEFORE = 3000
 const AFTER = 1000
 const HOT = 900
+const CUT = 1000
 const PERIOD = 512
 const SPEED = 600
 const BAND = 200
 const TRAVEL = 40
 const BAND_SPEED = 160
 const LEVEL = 1000
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const SCALE = '/Library/LaunchAgents/org.unixnu.tb321fu.scale.js'
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
@@ -39,17 +44,35 @@ function sysctl(name) {
     return shell.doShellScript(`/usr/sbin/sysctl -n ${name}`)
 }
 
-function heat() {
-    let value
-    try {
-        value = parseInt(sysctl('kern.tb321fu_heat'), 10)
-    } catch (error) {
-        return 'skipped, no heat'
+function integer(name) {
+    const key = $(`${name}\0`).dataUsingEncoding($.NSUTF8StringEncoding)
+    const size = $.NSData.alloc.initWithBase64EncodedStringOptions($('BAAAAAAAAAA='), 0).mutableCopy
+    const value = $.NSMutableData.dataWithLength(4)
+    if ($.sysctlbyname(key.bytes, value.mutableBytes, size.mutableBytes, $(), 0) !== 0) {
+        return NaN
     }
+    const digits = ObjC.unwrap(value.base64EncodedStringWithOptions(0)).replace(/=/g, '')
+    const bits = Array.from(digits, (digit) => BASE64.indexOf(digit).toString(2).padStart(6, '0')).join('')
+    return [0, 1, 2, 3].reduce((sum, at) => sum | parseInt(bits.slice(8 * at, 8 * at + 8), 2) << 8 * at, 0)
+}
+
+function heat() {
+    const value = integer('kern.tb321fu_heat')
     if (!(value > -1000)) {
         return 'skipped, no heat'
     }
     return value >= HOT ? `skipped, heat ${value}` : ''
+}
+
+function watched(until) {
+    while (uptime() < until) {
+        sleepUntil(Math.min(until, uptime() + 1000))
+        const value = integer('kern.tb321fu_heat')
+        if (value >= CUT) {
+            return `cut, heat ${value}`
+        }
+    }
+    return ''
 }
 
 function stripes(width, height, scale) {
@@ -113,7 +136,7 @@ function open(kind) {
     layer.addAnimationForKey(slide, 'slide')
     window.orderFrontRegardless
     $.CATransaction.flush
-    return { window, layer, rows, scale }
+    return { window, layer, note: `${rows} rows at scale ${scale}` }
 }
 
 function close(shown) {
@@ -126,14 +149,17 @@ function close(shown) {
 function show(kind, until) {
     const shown = open(kind)
     try {
-        sleepUntil(until)
+        const cut = watched(until)
+        if (cut) {
+            return cut
+        }
         if (!shown.window.isVisible || !(Number(shown.window.windowNumber) > 0)) {
             throw new Error('window not on screen')
         }
         if (shown.layer.animationForKey('slide').isNil()) {
             throw new Error('layer does not move')
         }
-        return `${shown.rows} rows at scale ${shown.scale}`
+        return shown.note
     } finally {
         close(shown)
     }
@@ -145,10 +171,11 @@ function step(name, at, length) {
     }
     sleepUntil(at - BEFORE)
     const hot = heat()
-    if (!hot) {
-        show(name.split('-')[0], at + length + AFTER)
+    if (hot) {
+        return hot
     }
-    return hot || 'ok'
+    const end = show(name.split('-')[0], at + length + AFTER)
+    return end.startsWith('cut') ? end : 'ok'
 }
 
 function resize(wanted) {
@@ -160,20 +187,20 @@ function resize(wanted) {
     }
 }
 
-function sizes() {
-    if (uptime() > SIZE + 500) {
+function resized([wanted, at, held]) {
+    if (uptime() > at + 500) {
         return 'late'
     }
-    sleepUntil(SIZE)
+    sleepUntil(at)
     const hot = heat()
     if (hot) {
         return hot
     }
     try {
-        resize(SIZES[0])
-        sleepUntil(SIZE + 1000 * SIZE_HELD)
+        resize(wanted)
+        sleepUntil(uptime() + held)
     } finally {
-        resize(SIZES[1])
+        resize(USUAL)
     }
     return 'ok'
 }
@@ -200,11 +227,16 @@ function save(line) {
 
 function run(argv) {
     if (argv[0] === 'windows') {
+        const [direct, said] = [integer('kern.maxproc'), Number(sysctl('kern.maxproc'))]
+        if (direct !== said || !Number.isNaN(integer('kern.tb321fu_none'))) {
+            throw new Error(`kern.maxproc reads ${direct}, sysctl says ${said}`)
+        }
         return ['full', 'small'].map((kind) => `${kind} ${show(kind, uptime() + 1000)}`).join('\n')
     }
     if (!sysctl('kern.bootargs').split(/\s+/).includes('tb321fu-tour=1')) {
         return save('off')
     }
-    return save([...PLAN.map(([name, at, length]) => told(name, () => step(name, at, length))), told('size', sizes)]
-        .join(', '))
+    const marks = PLAN.map(([name, at, length]) => told(name, () => step(name, at, length)))
+    const sizes = Object.keys(RESIZES).map((name) => told(name, () => resized(RESIZES[name])))
+    return save([...marks, ...sizes].join(', '))
 }
