@@ -14,6 +14,10 @@ extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" void native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[8], int *priority);
 extern "C" void native_tb321fu_tasks_placed(uint64_t placed[6], int restart);
+extern "C" void native_tb321fu_tasks_bins(uint64_t bins[15]);
+extern "C" void native_tb321fu_tasks_mark_ahead(void);
+extern "C" void native_tb321fu_tasks_crowd(int open);
+extern "C" void native_tb321fu_tasks_mark_lines(const char *name);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *sensors);
 extern "C" void native_tb321fu_picture(const char *name);
 extern "C" void native_tb321fu_tour_start(void);
@@ -27,7 +31,8 @@ static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
-    uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6];
+    uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
+        bins[15];
     uint32_t rejected, cores[8];
     int priority;
 };
@@ -73,6 +78,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     }
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
     native_tb321fu_tasks_placed(counts.placed, restart);
+    native_tb321fu_tasks_bins(counts.bins);
 }
 
 static void markLines(const char *name, const Counts &from, const Counts &to, uint32_t peak,
@@ -106,6 +112,18 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
            "%d %u, lowest running %u %u %u %u MHz\n", name, hottest[0], hottest[1], hottest[2], valid, sensors,
            watch.most[0], watch.most[1], watch.place >> 8, watch.place & 0xff, watch.reads, kHot, watch.hot,
            watch.lowest[0], watch.lowest[1], watch.lowest[2], watch.lowest[3]);
+    uint32_t frames[4], spent[4], submits[4];
+    for (unsigned index = 0; index < 4; index++) {
+        frames[index] = static_cast<uint32_t>(to.bins[index] - from.bins[index]);
+        const uint32_t share = frames[index] ? frames[index] : 1;
+        spent[index] = microseconds(to.bins[4 + index] - from.bins[4 + index]) / share;
+        submits[index] = static_cast<uint32_t>((to.bins[8 + index] - from.bins[8 + index]) * 10 / share);
+    }
+    printf("tb321fu mark: %.24s, ticks %u restarts %u, frames of 0 %u 1 %u 2 %u more %u ticks, swap thread %u %u %u %u "
+           "us, submits %u %u %u %u tenths, unread %u\n", name, static_cast<uint32_t>(to.bins[13] - from.bins[13]),
+           static_cast<uint32_t>(to.bins[14] - from.bins[14]), frames[0], frames[1], frames[2], frames[3], spent[0],
+           spent[1], spent[2], spent[3], submits[0], submits[1], submits[2], submits[3],
+           static_cast<uint32_t>(to.bins[12] - from.bins[12]));
 }
 
 static bool coolEnough(const char *step)
@@ -183,6 +201,20 @@ static bool scriptRead(void)
     return true;
 }
 
+static void markAhead(unsigned index, const tour::Step *&walked)
+{
+    const uint32_t at = script.steps[index].at;
+    while (index < script.count && script.steps[index].at == at && script.steps[index].kind != tour::kMark) {
+        index++;
+    }
+    if (index == script.count || script.steps[index].at != at || walked == &script.steps[index]) {
+        return;
+    }
+    sleepUntil(at > 1000 ? at - 1000 : 0);
+    native_tb321fu_tasks_mark_ahead();
+    walked = &script.steps[index];
+}
+
 static void tourMain(void *, wait_result_t)
 {
     if (!scriptRead()) {
@@ -190,7 +222,7 @@ static void tourMain(void *, wait_result_t)
         return;
     }
     static Counts from, to;
-    const tour::Step *mark = nullptr;
+    const tour::Step *mark = nullptr, *walked = nullptr;
     static tb321fu::HeatWatch watch;
     uint32_t markEnd = 0, peak = 0;
     unsigned next = 0;
@@ -199,10 +231,15 @@ static void tourMain(void *, wait_result_t)
         if (closing) {
             markWait(*mark, markEnd, watch);
             countsRead(to, false, peak);
+            native_tb321fu_tasks_crowd(0);
             __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
             markLines(mark->name, from, to, peak, watch);
+            native_tb321fu_tasks_mark_lines(mark->name);
             mark = nullptr;
             continue;
+        }
+        if (!mark) {
+            markAhead(next, walked);
         }
         const tour::Step &step = script.steps[next++];
         sleepUntil(step.at);
@@ -215,6 +252,7 @@ static void tourMain(void *, wait_result_t)
             int hottest[3];
             tb321fu::heatWatch(watch, true, hottest);
             countsRead(from, true, peak);
+            native_tb321fu_tasks_crowd(1);
         } else {
             touchStep(step);
         }

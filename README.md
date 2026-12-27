@@ -446,7 +446,7 @@ swap, the copies checked against their swap's GPU fence, begun behind it and unk
 `fb-half-checks=1` the rows whose hash moved during their copy, and the copies with a moved row by how they began, with
 the last one's rows, time and kind, or `none` before the first; once, the first half float swap's stride, allocation,
 length and size; the CPU time of WindowServer, loginwindow, Dock, Finder, `log`, `logd` and kernel_task; the page-ins
-and decompressions of the system and WindowServer's own faults and page-ins; the 3 other processes whose CPU time rose
+and decompressions of the system and WindowServer's own faults and page-ins; the 8 other processes whose CPU time rose
 most since the last report; with `tb321fu-cores`, the scheduler's preferred and avoided cores; the threads of Dock and
 Finder by run state, with the first thread's state, wait and last core; for each of the two, the first thread's wait and
 its owner from an in-kernel stackshot of the process, with the stackshot's time; a shots line; and a `tb321fu heat:`
@@ -495,17 +495,22 @@ With `tb321fu-tour=1` the kernel runs a test script without a person at the tabl
 one finger, and `drag <x> <y> <x> <y> <pass ms> <total ms>` moves one finger to a place and back without lifting. A
 script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less
 than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the controller's own
-contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints four `tb321fu
+contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints seven `tb321fu
 mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU,
 then the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on
 the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10
-ms, then the temperatures. During a mark the kernel reads the temperatures and the clocks once a second: the last line
-also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest
-clock of each domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu
-tour: cut` line names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter
-time. Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor,
-it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the
-same way.
+ms, then the temperatures, then the display's vsync ticks and its restarts after a late one, with the accepted frames
+that came 0, 1, 2 or more ticks after the last one, and for each of the four the swap thread's CPU time and the GPU
+submits a frame, and the frames whose submits could not be read, which go to the next one. The `top` line names the 8
+processes still running at the mark's end that used the most CPU time from a second before the mark, and the `crowd`
+line those that ran on a preferred core each time a foreground thread went to a core to avoid because no preferred one
+was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only woken, and `rest` for all
+others. During a mark the kernel reads the temperatures and the clocks once a second: the fourth line also gives the
+hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each
+domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line
+names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Before each
+touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the
+touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`

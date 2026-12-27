@@ -23,7 +23,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_error', '_tb321fu_usb_console_shipped', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
            '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch',
-           '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest')
+           '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
+           '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -52,7 +53,10 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tb321fu tour: %u steps of %u by
         b'swap cores %u %u %u %u %u %u %u %u, priority %d\n',
         b'tb321fu mark: %.24s, on chosen %u, wake %u us longest %u us, signals over 1 ms %u 10 ms %u longest %u us\n',
         b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u, most cpu %d gpu %d at %u.%u, reads %u over '
-        b'%d %u, lowest running %u %u %u %u MHz\n')
+        b'%d %u, lowest running %u %u %u %u MHz\n',
+        b'tb321fu mark: %.24s, ticks %u restarts %u, frames of 0 %u 1 %u 2 %u more %u ticks, swap thread %u %u %u %u '
+        b'us, submits %u %u %u %u tenths, unread %u\n', b'tb321fu mark: %.24s, top%s ms\n',
+        b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')

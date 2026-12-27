@@ -14,6 +14,7 @@
 #include <kern/sched_prim.h>
 #include <kern/spl.h>
 #include <kern/task.h>
+#include <kern/tb321fu_leave.h>
 #include <kern/thread.h>
 #include <kern/waitq.h>
 #include <mach/machine.h>
@@ -27,6 +28,8 @@
 #define TASKS_NOWAITTRANS 4U
 #define TASKS_RETURNED 0
 #define TASKS_ENTRIES 1024
+#define TASKS_TOPS 8
+#define TASKS_LINE 320
 #define TASKS_SHOT_BYTES (256U * 1024U)
 #define TASKS_SHOT_FLAGS \
 	(STACKSHOT_KCDATA_FORMAT | STACKSHOT_THREAD_WAITINFO | STACKSHOT_TRYLOCK | STACKSHOT_NO_IO_STATS)
@@ -100,9 +103,27 @@ struct tasks_top {
 struct tasks_walk {
 	struct tasks_named named[6];
 	struct tasks_threads threads[2];
-	struct tasks_top top[3];
+	struct tasks_top top[TASKS_TOPS];
 	uint64_t faults;
 	uint64_t pageins;
+};
+
+struct tasks_total {
+	uint64_t task;
+	int pid;
+	uint32_t ms;
+};
+
+struct tasks_seen {
+	uint64_t task;
+	uint32_t count;
+	int pid;
+	char name[17];
+};
+
+struct tasks_close {
+	struct tasks_top top[TASKS_TOPS];
+	struct tasks_seen seen[TASKS_TOPS];
 };
 
 static const char *const tasks_names[6] = {"WindowServer", "loginwindow", "Dock", "Finder", "log", "logd"};
@@ -122,8 +143,14 @@ static uint32_t tasks_swap_cpu[TASKS_CPUS];
 static uint32_t tasks_accept_cpu[TASKS_CPUS];
 static uint64_t tasks_accept_at;
 static uint64_t tasks_placed[3];
+static uint64_t tasks_bins[13];
+static struct tasks_total tasks_totals[TASKS_ENTRIES];
+static uint32_t tasks_total_count;
 extern volatile uint32_t tb321fu_sched_rule;
 extern volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
+extern volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD + 1];
+extern volatile uint64_t tb321fu_crowd_tasks[TB321FU_CROWD];
+extern volatile uint32_t native_tb321fu_ticks[2];
 enum {
 	TASKS_DECLINED, TASKS_SENT, TASKS_TOOK, TASKS_PRESSED, TASKS_SIGNALS, TASKS_OVER_1_MS, TASKS_OVER_10_MS
 };
@@ -190,13 +217,43 @@ native_tb321fu_tasks_copy_thread(void)
 	return thread == kept;
 }
 
+static void
+tasks_bin(uint32_t submitted, int known)
+{
+	static uint32_t tick, submits;
+	static uint64_t spent;
+	const boolean_t enabled = ml_set_interrupts_enabled(FALSE);
+	const uint64_t now = recount_current_thread_time_mach();
+	ml_set_interrupts_enabled(enabled);
+	const uint32_t ticks = __atomic_load_n(&native_tb321fu_ticks[0], __ATOMIC_RELAXED);
+	const uint32_t bin = ticks - tick < 3 ? ticks - tick : 3;
+	tasks_bins[bin]++;
+	tasks_bins[4 + bin] += now > spent ? now - spent : 0;
+	tasks_bins[8 + bin] += known ? submitted - submits : 0;
+	tasks_bins[12] += !known;
+	tick = ticks;
+	spent = now;
+	submits = known ? submitted : submits;
+}
+
 void
-native_tb321fu_tasks_swap_accepted(void)
+native_tb321fu_tasks_bins(uint64_t bins[15])
+{
+	for (unsigned i = 0; i < 13; i++) {
+		bins[i] = tasks_bins[i];
+	}
+	bins[13] = __atomic_load_n(&native_tb321fu_ticks[0], __ATOMIC_RELAXED);
+	bins[14] = __atomic_load_n(&native_tb321fu_ticks[1], __ATOMIC_RELAXED);
+}
+
+void
+native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known)
 {
 	__atomic_store_n(&tasks_accept_at, mach_absolute_time(), __ATOMIC_RELAXED);
 	if (!native_tb321fu_tasks_copy_thread()) {
 		return;
 	}
+	tasks_bin(submitted, known);
 	const thread_t thread = current_thread();
 	disable_preemption();
 	const processor_t processor = current_processor();
@@ -436,21 +493,21 @@ tasks_threads_of(task_t task, int pid, struct tasks_threads *threads)
 }
 
 static void
-tasks_rank(struct tasks_walk *walk, int pid, const char *name, uint32_t ms)
+tasks_rank(struct tasks_top *top, int pid, const char *name, uint32_t ms)
 {
-	unsigned slot = 3;
-	while (slot > 0 && (!walk->top[slot - 1].pid || walk->top[slot - 1].ms < ms)) {
+	unsigned slot = TASKS_TOPS;
+	while (slot > 0 && (!top[slot - 1].name[0] || top[slot - 1].ms < ms)) {
 		slot--;
 	}
-	if (slot == 3) {
+	if (slot == TASKS_TOPS) {
 		return;
 	}
-	for (unsigned i = 2; i > slot; i--) {
-		walk->top[i] = walk->top[i - 1];
+	for (unsigned i = TASKS_TOPS - 1; i > slot; i--) {
+		top[i] = top[i - 1];
 	}
-	walk->top[slot].pid = pid;
-	walk->top[slot].ms = ms;
-	strlcpy(walk->top[slot].name, name, sizeof(walk->top[slot].name));
+	top[slot].pid = pid;
+	top[slot].ms = ms;
+	strlcpy(top[slot].name, name, sizeof(top[slot].name));
 }
 
 static uint32_t
@@ -509,8 +566,127 @@ tasks_callout(struct proc *p, void *arg)
 		}
 		return TASKS_RETURNED;
 	}
-	tasks_rank(walk, pid, name, tasks_rise(pid, user + system));
+	tasks_rank(walk->top, pid, name, tasks_rise(pid, user + system));
 	return TASKS_RETURNED;
+}
+
+static uint32_t
+tasks_spent(task_t task)
+{
+	const struct recount_times_mach times = recount_task_times(task);
+	return tasks_ms(times.rtm_user + times.rtm_system);
+}
+
+static void
+tasks_open_add(task_t task, int pid)
+{
+	if (tasks_total_count < TASKS_ENTRIES) {
+		tasks_totals[tasks_total_count++] =
+		    (struct tasks_total){.task = (uint64_t)(uintptr_t)task, .pid = pid, .ms = tasks_spent(task)};
+	}
+}
+
+static int
+tasks_open_callout(struct proc *p, __unused void *arg)
+{
+	const task_t task = proc_task(p);
+	const int pid = proc_pid(p);
+	if (task && pid > 0) {
+		tasks_open_add(task, pid);
+	}
+	return TASKS_RETURNED;
+}
+
+static void
+tasks_close_add(struct tasks_close *close, task_t task, int pid, const char *name)
+{
+	const uint64_t key = (uint64_t)(uintptr_t)task;
+	uint32_t before = 0;
+	for (uint32_t i = 0; i < tasks_total_count; i++) {
+		if (tasks_totals[i].pid == pid) {
+			before = tasks_totals[i].ms;
+			break;
+		}
+	}
+	const uint32_t spent = tasks_spent(task);
+	tasks_rank(close->top, pid, name, spent > before ? spent - before : 0);
+	for (unsigned i = 0; i < TASKS_TOPS; i++) {
+		if (close->seen[i].count && close->seen[i].task == key) {
+			close->seen[i].pid = pid;
+			strlcpy(close->seen[i].name, name, sizeof(close->seen[i].name));
+		}
+	}
+}
+
+static int
+tasks_close_callout(struct proc *p, void *arg)
+{
+	const task_t task = proc_task(p);
+	const int pid = proc_pid(p);
+	if (task && pid > 0) {
+		tasks_close_add(arg, task, pid, proc_best_name(p));
+	}
+	return TASKS_RETURNED;
+}
+
+void
+native_tb321fu_tasks_mark_ahead(void)
+{
+	tasks_total_count = 0;
+	tasks_open_add(kernel_task, 0);
+	proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_open_callout, NULL, NULL, NULL);
+}
+
+void
+native_tb321fu_tasks_crowd(int open)
+{
+	for (unsigned i = 0; open && i <= TB321FU_CROWD; i++) {
+		tb321fu_crowd_counts[i] = 0;
+		if (i < TB321FU_CROWD) {
+			tb321fu_crowd_tasks[i] = 0;
+		}
+	}
+	__atomic_store_n(&tb321fu_crowd_open, (uint32_t)open, __ATOMIC_RELEASE);
+}
+
+void
+native_tb321fu_tasks_mark_lines(const char *name)
+{
+	static struct tasks_close close;
+	uint32_t rest = tb321fu_crowd_counts[TB321FU_CROWD], coming = 0;
+	memset(&close, 0, sizeof(close));
+	for (unsigned i = 0; i < TB321FU_CROWD; i++) {
+		struct tasks_seen seen = {.task = tb321fu_crowd_tasks[i], .count = tb321fu_crowd_counts[i]};
+		if (seen.task == TB321FU_COMING) {
+			coming = seen.count;
+			continue;
+		}
+		strlcpy(seen.name, "gone", sizeof(seen.name));
+		for (unsigned k = 0; k < TASKS_TOPS; k++) {
+			if (seen.count > close.seen[k].count) {
+				const struct tasks_seen last = close.seen[k];
+				close.seen[k] = seen;
+				seen = last;
+			}
+		}
+		rest += seen.count;
+	}
+	tasks_close_add(&close, kernel_task, 0, "kernel_task");
+	proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_close_callout, &close, NULL, NULL);
+	char top[TASKS_LINE] = "", crowd[TASKS_LINE] = "";
+	size_t top_at = 0, crowd_at = 0;
+	for (unsigned i = 0; i < TASKS_TOPS; i++) {
+		if (close.top[i].name[0] && close.top[i].ms) {
+			top_at += scnprintf(top + top_at, sizeof(top) - top_at, " %.16s %d %u,", close.top[i].name,
+			    close.top[i].pid, close.top[i].ms);
+		}
+		if (close.seen[i].count) {
+			crowd_at += scnprintf(crowd + crowd_at, sizeof(crowd) - crowd_at, " %.16s %d %u,", close.seen[i].name,
+			    close.seen[i].pid, close.seen[i].count);
+		}
+	}
+	printf("tb321fu mark: %.24s, top%s ms\n", name, top);
+	printf("tb321fu mark: %.24s, crowd%s coming %u rest %u\n", name, crowd, coming, rest);
 }
 
 static int
@@ -815,7 +991,7 @@ native_tb321fu_tasks_report(void)
 	printf("tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n",
 	    counter_load(&vm_statistics_pageins), counter_load(&vm_statistics_decompressions), tasks_names[0], walk.faults,
 	    walk.pageins);
-	for (unsigned i = 0; i < 3; i++) {
+	for (unsigned i = 0; i < TASKS_TOPS; i++) {
 		if (walk.top[i].pid && walk.top[i].ms) {
 			printf("tb321fu display: top %u %.16s pid %d, %u ms since the last report\n", i + 1, walk.top[i].name,
 			    walk.top[i].pid, walk.top[i].ms);

@@ -48,7 +48,8 @@ extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" int native_tb321fu_tasks_copy_thread(void);
-extern "C" void native_tb321fu_tasks_swap_accepted(void);
+extern "C" void native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known);
+extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired);
 extern "C" void native_tb321fu_tasks_swap_cores(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system, int *cpu);
@@ -111,6 +112,7 @@ volatile uint64_t native_legacy_copy_count, native_legacy_copy_bytes;
 volatile uint64_t native_tb321fu_panel[4], native_tb321fu_copies_started;
 volatile uint32_t native_legacy_retirement_calls, native_legacy_registration_calls;
 volatile uint32_t native_legacy_frame_count, native_legacy_vsync_events, native_legacy_vsync_hz;
+volatile uint32_t native_tb321fu_ticks[2];
 volatile uint32_t native_legacy_gpu_fallbacks;
 volatile uint64_t native_legacy_rejected_surface[7];
 volatile uint32_t native_legacy_client_calls, native_legacy_client_opens;
@@ -516,6 +518,11 @@ void native_legacy_vsync_observed(unsigned event, unsigned hz)
 {
     __atomic_fetch_add(&native_legacy_vsync_events, 1, __ATOMIC_RELAXED);
     native_legacy_vsync_hz = hz;
+    if (event == 1) {
+        __atomic_fetch_add(&native_tb321fu_ticks[0], 1, __ATOMIC_RELAXED);
+    } else if (event == 3) {
+        __atomic_fetch_add(&native_tb321fu_ticks[1], 1, __ATOMIC_RELAXED);
+    }
 }
 
 void native_legacy_swap_validation_observed(bool accepted, unsigned reason, const void *request, const void *surface)
@@ -524,7 +531,9 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
         native_legacy_swap_stage(0);
         __atomic_fetch_add(&native_legacy_swap_accepted_count, 1, __ATOMIC_RELAXED);
         lastSwap = mach_absolute_time();
-        native_tb321fu_tasks_swap_accepted();
+        uint32_t submitted = 0, retired = 0;
+        const bool known = native_adreno_fences(&submitted, &retired);
+        native_tb321fu_tasks_swap_accepted(submitted, known);
     } else {
         __atomic_fetch_add(&native_legacy_swap_rejected_count, 1, __ATOMIC_RELAXED);
         native_legacy_swap_rejected_reason = reason;
