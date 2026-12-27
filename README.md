@@ -198,13 +198,17 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   without the property lists, with the log stream job's at mode 755, without the awake job's, or with the awake job's at
   mode 755. `boot-shims.json` holds both CDHashes, the tool's size and the sha256 of the tool, the addon and both
   bundles. `metal-bundle.tar` holds `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its
-  `upstream.toml` pin with the four patches of `patches/nativemetal`. The fourth makes the driver answer that it has no
+  `upstream.toml` pin with the five patches of `patches/nativemetal`. The fourth makes the driver answer that it has no
   10 bit XR formats when the kernel's arguments hold `tb321fu-xr10=0`, and logs that answer in WindowServer with its
-  regular counters. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's patches, the driver's Rust part
-  with Rust 1.98.0 for arm64e and its Objective-C++ part, and links them against the SDK's frameworks. IOGPU is linked
-  weakly, from the SDK's stub, or from a stub the run writes with IOGPU's install name and the names the link needs, and
-  the run stops when one of those names is not IOGPU's. The bundle is signed ad hoc with 4 KiB pages.
-  `metal-bundle.json` holds its CDHash, the executable's size and sha256, and the IOGPU stub the link took.
+  regular counters. The fifth, with `tb321fu-measure=1`, makes the driver log what its threads spend: after every 32
+  command buffers of a thread a `nmv2-cost` line with the count, the wall time and the thread's CPU time of its memory
+  imports, copies by the CPU into textures, buffers and shadow surfaces, and commits, and in three of every 256 command
+  buffers a `nmv2-pass` line for up to four render passes with their size, format, load and store action, draws and
+  label. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's patches, the driver's Rust part with Rust
+  1.98.0 for arm64e and its Objective-C++ part, and links them against the SDK's frameworks. IOGPU is linked weakly,
+  from the SDK's stub, or from a stub the run writes with IOGPU's install name and the names the link needs, and the run
+  stops when one of those names is not IOGPU's. The bundle is signed ad hoc with 4 KiB pages. `metal-bundle.json` holds
+  its CDHash, the executable's size and sha256, and the IOGPU stub the link took.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -1070,9 +1074,14 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=1`, or `no result` 870 s after boot. The job reads four files of the
-user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must
-be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+test script's job, `off` without `tb321fu-tour=1`, or `no result` 870 s after boot. With `tb321fu-measure=1` the report
+also samples WindowServer and System Settings with `/usr/bin/sample`, 721 s after boot for 7 s, in the script's third
+scroll. `tb321fu sample:` lines give, for each of the two, the call tree of WindowServer's swap thread or of the main
+thread, with the depth and the samples of each call seen in 7 of 700 or more, up to 300 or 150 lines, then for each
+thread the samples it waited, was in a call to a driver, or worked. When the swap thread is not in the sample, a line
+says so and the tree is the busiest thread's. A sampler that still runs at 800 s is stopped. The job reads four files of
+the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each
+must be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login

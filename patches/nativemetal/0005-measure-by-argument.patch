@@ -1,0 +1,312 @@
+SPDX-License-Identifier: MIT
+
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -1113,10 +1113,11 @@
+ struct NMV2Xr10Answer {
+     BOOL formats;
+     char argument[24];
++    BOOL measured;
+ };
+ 
+ static const NMV2Xr10Answer &nm_v2_xr10_answer(void) {
+-    static NMV2Xr10Answer sAnswer = {YES, "absent"};
++    static NMV2Xr10Answer sAnswer = {YES, "absent", NO};
+     static dispatch_once_t sOnce;
+     dispatch_once(&sOnce, ^{
+         char args[1024] = {};
+@@ -1132,6 +1133,7 @@
+                 sAnswer.formats = NO;
+                 strlcpy(sAnswer.argument, "0", sizeof(sAnswer.argument));
+             }
++            if (strcmp(word, "tb321fu-measure=1") == 0) sAnswer.measured = YES;
+         }
+     });
+     return sAnswer;
+@@ -1145,6 +1147,117 @@
+            answer.argument);
+ }
+ 
++enum { NMV2CostImport, NMV2CostUpload, NMV2CostCommit, NMV2CostKinds };
++
++struct NMV2ThreadCosts {
++    uint64_t wall[NMV2CostKinds], cpu[NMV2CostKinds], bytes;
++    uint32_t counts[NMV2CostKinds], submits, passes;
++    BOOL timing, submitting;
++    size_t used;
++    char line[512];
++};
++
++static thread_local NMV2ThreadCosts tNMV2Costs;
++
++static BOOL nm_v2_measured(void) {
++    return nm_v2_xr10_answer().measured;
++}
++
++static uint64_t nm_v2_cost_thread(void) {
++    uint64_t tid = 0;
++    pthread_threadid_np(nullptr, &tid);
++    return tid;
++}
++
++static void nm_v2_cost_passes_out(NMV2ThreadCosts &costs) {
++    if (costs.used == 0) return;
++    os_log(nm_v2_os_log(), "nmv2-pass thread %llu%{public}s", nm_v2_cost_thread(), costs.line);
++    costs.used = 0;
++}
++
++static void nm_v2_cost_submitted(NMV2ThreadCosts &costs) {
++    nm_v2_cost_passes_out(costs);
++    costs.passes = 0;
++    costs.submits += 1u;
++    if (costs.submits % 32u != 0u) return;
++    uint32_t us[2][NMV2CostKinds];
++    for (int kind = 0; kind < NMV2CostKinds; ++kind) {
++        us[0][kind] = (uint32_t)(costs.wall[kind] / 1000ULL);
++        us[1][kind] = (uint32_t)(costs.cpu[kind] / 1000ULL);
++    }
++    os_log(nm_v2_os_log(),
++           "nmv2-cost submits %u thread %llu, imports %u wall %u cpu %u us, uploads %u wall %u cpu %u us %u KiB, "
++           "commits %u wall %u cpu %u us",
++           costs.submits, nm_v2_cost_thread(), costs.counts[NMV2CostImport], us[0][NMV2CostImport],
++           us[1][NMV2CostImport], costs.counts[NMV2CostUpload], us[0][NMV2CostUpload], us[1][NMV2CostUpload],
++           (uint32_t)(costs.bytes / 1024ULL), costs.counts[NMV2CostCommit], us[0][NMV2CostCommit],
++           us[1][NMV2CostCommit]);
++    bzero(costs.wall, sizeof(costs.wall));
++    bzero(costs.cpu, sizeof(costs.cpu));
++    bzero(costs.counts, sizeof(costs.counts));
++    costs.bytes = 0;
++}
++
++static BOOL nm_v2_cost_pass_wanted(void) {
++    return nm_v2_measured() && tNMV2Costs.submits >= 256u && tNMV2Costs.submits % 256u < 3u;
++}
++
++static void nm_v2_cost_pass(uint32_t width, uint32_t height, uint32_t format, uint32_t load, uint32_t store,
++                            uint32_t draws, NSString *label) {
++    NMV2ThreadCosts &costs = tNMV2Costs;
++    const int added = snprintf(costs.line + costs.used, sizeof(costs.line) - costs.used,
++                               ", %u.%u %ux%u format %u load %u store %u draws %u %.24s", costs.submits,
++                               costs.passes++, width, height, format, load, store, draws, label.UTF8String ?: "-");
++    if (added > 0) costs.used = std::min(costs.used + (size_t)added, sizeof(costs.line) - 1u);
++    if (costs.passes % 4u == 0u) nm_v2_cost_passes_out(costs);
++}
++
++struct NMV2CostScope {
++    const int kind;
++    const BOOL on;
++    uint64_t wall = 0, cpu = 0;
++    explicit NMV2CostScope(int costKind, uint64_t bytes = 0)
++        : kind(costKind), on(nm_v2_measured() && !tNMV2Costs.timing) {
++        if (!on) return;
++        tNMV2Costs.timing = YES;
++        tNMV2Costs.bytes += bytes;
++        wall = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++        cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
++    }
++    ~NMV2CostScope() {
++        if (!on) return;
++        NMV2ThreadCosts &costs = tNMV2Costs;
++        costs.cpu[kind] += clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu;
++        costs.wall[kind] += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - wall;
++        costs.counts[kind] += 1u;
++        costs.timing = NO;
++    }
++    NMV2CostScope(const NMV2CostScope &) = delete;
++    NMV2CostScope &operator=(const NMV2CostScope &) = delete;
++};
++
++struct NMV2SubmitScope {
++    const BOOL on;
++    NMV2SubmitScope() : on(nm_v2_measured() && !tNMV2Costs.timing && !tNMV2Costs.submitting) {
++        if (on) tNMV2Costs.submitting = YES;
++    }
++    ~NMV2SubmitScope() {
++        if (!on) return;
++        tNMV2Costs.submitting = NO;
++        nm_v2_cost_submitted(tNMV2Costs);
++    }
++    NMV2SubmitScope(const NMV2SubmitScope &) = delete;
++    NMV2SubmitScope &operator=(const NMV2SubmitScope &) = delete;
++};
++
++static int32_t nm_v2_import_alloc(NmV2Device *dev, uint16_t kind, uint64_t bytes, uint32_t align, uint16_t format,
++                                  uint16_t layout, uint32_t width, uint32_t height, uint32_t stride, uint64_t address,
++                                  uint32_t access, uint32_t *outAccess, NmV2ResourceInfo *outInfo) {
++    NMV2CostScope costScope(NMV2CostImport);
++    return nm_v2_resource_alloc_ex(dev, kind, bytes, align, format, layout, width, height, stride, address, access,
++                                   outAccess, outInfo);
++}
++
+ // Log each distinct (code, message) error once per process, so a refusal is visible even when the
+ // client swallows the NSError (RenderBox, IconRendering, WebKit). Remembers up to 256 messages.
+ static void nm_v2_note_error_once(const char *domain, NSInteger code, NSString *msg) {
+@@ -3776,7 +3889,7 @@
+     const BOOL hadIdleBeforeNoCopy = [self _hasIdleOrPendingIoSurfaceRoots];
+     uint32_t effGpuAccess = effectiveWantRo ? 1u : 3u;
+     NmV2ResourceInfo rootInfo{};
+-    int32_t allocRc = nm_v2_resource_alloc_ex(_dev, NM_RES_BUFFER, pinBytes, 4096,
++    int32_t allocRc = nm_v2_import_alloc(_dev, NM_RES_BUFFER, pinBytes, 4096,
+                                               NM_FMT_NONE, NM_LAYOUT_LINEAR,
+                                               (uint32_t)pinBytes, 1, (uint32_t)pinBytes,
+                                               pageBase, effGpuAccess, &effGpuAccess, &rootInfo);
+@@ -3786,7 +3899,7 @@
+         if (purged || hadIdleBeforeNoCopy) {
+             effGpuAccess = effectiveWantRo ? 1u : 3u;
+             rootInfo = NmV2ResourceInfo{};
+-            allocRc = nm_v2_resource_alloc_ex(_dev, NM_RES_BUFFER, pinBytes, 4096,
++            allocRc = nm_v2_import_alloc(_dev, NM_RES_BUFFER, pinBytes, 4096,
+                                               NM_FMT_NONE, NM_LAYOUT_LINEAR,
+                                               (uint32_t)pinBytes, 1, (uint32_t)pinBytes,
+                                               pageBase, effGpuAccess, &effGpuAccess, &rootInfo);
+@@ -3845,7 +3958,7 @@
+         int32_t rwAllocRc = rwResRc;
+         if (rwRes) {
+             effGpuAccess = 3u;
+-            rwAllocRc = nm_v2_resource_alloc_ex(_dev, NM_RES_BUFFER, pinBytes, 4096,
++            rwAllocRc = nm_v2_import_alloc(_dev, NM_RES_BUFFER, pinBytes, 4096,
+                                                 NM_FMT_NONE, NM_LAYOUT_LINEAR,
+                                                 (uint32_t)pinBytes, 1, (uint32_t)pinBytes,
+                                                 pageBase, 3u, &effGpuAccess, &rootInfo);
+@@ -5466,7 +5579,7 @@
+     // fence waits (`nm_v2_wait_fence`) can never invert lock ordering with `_releaseIoSurfaceRoot:`.
+     NmV2ResourceInfo rootInfo{};
+     uint32_t effGpuAccess = effWantRo ? 1u : 3u;
+-    int32_t rc = nm_v2_resource_alloc_ex(
++    int32_t rc = nm_v2_import_alloc(
+         _dev, NM_RES_EXTERNAL_IOSURFACE, totalPinBytes, 4096, fmt, NM_LAYOUT_LINEAR,
+         width, height, bpr, pageAlignedBase, effGpuAccess, &effGpuAccess, &rootInfo);
+     if (rc != NM_V2_OK && rootInfo.token_id == 0 &&
+@@ -5481,7 +5594,7 @@
+             [_ioSurfaceRootCond unlock];
+             effGpuAccess = effWantRo ? 1u : 3u;
+             rootInfo = NmV2ResourceInfo{};
+-            rc = nm_v2_resource_alloc_ex(
++            rc = nm_v2_import_alloc(
+                 _dev, NM_RES_EXTERNAL_IOSURFACE, totalPinBytes, 4096, fmt, NM_LAYOUT_LINEAR,
+                 width, height, bpr, pageAlignedBase, effGpuAccess, &effGpuAccess, &rootInfo);
+         }
+@@ -6920,6 +7033,8 @@
+                                  batch:(NmV2CommandBatch *)batch
+                               outFence:(uint64_t *)outFence
+                             outFaulted:(BOOL *)outFaulted {
++    NMV2SubmitScope submitScope;
++    NMV2CostScope costScope(NMV2CostCommit);
+     if (outFence) *outFence = 0ULL;
+     if (outFaulted) *outFaulted = NO;
+     if (!_dev || !batch) return NM_V2_ERR_BACKEND;
+@@ -7169,6 +7284,7 @@
+                     r->_physRange.byteExtent > (uint64_t)allocSize - r->_physRange.relOffset) {
+                     copyOk = NO;
+                 } else {
++                    NMV2CostScope costScope(NMV2CostUpload, r->_physRange.byteExtent);
+                     const uint8_t *srcBase = (const uint8_t *)surfBase + r->_physRange.relOffset;
+                     uint8_t *dstBase = (uint8_t *)r->_res.cpu_ptr;
+                     for (size_t y = 0; y < r->_planeHeight; ++y) {
+@@ -10088,6 +10204,7 @@
+     uint32_t _primitiveRestartIndex;
+     BOOL _hasDrawnInPass;
+     BOOL _ended;
++    uint32_t _costFormat, _costLoad, _costStore, _costDraws;
+     // nm03 P0-4 (Switch UseMemo): Direct-mapped per-encoder useResource: deduplication cache
+     // (strictly for non-faultable owned resources; keyed by ptr + token_id/gen + plane1 token_id/gen).
+     struct {
+@@ -12646,6 +12763,7 @@
+             withBytes:(const void *)pixelBytes
+           bytesPerRow:(NSUInteger)bytesPerRow
+         bytesPerImage:(NSUInteger)bytesPerImage {
++    NMV2CostScope costScope(NMV2CostUpload, (uint64_t)bytesPerRow * (uint64_t)region.size.height);
+     if (_isImmutableGpuRo || _layout == NM_LAYOUT_UBWC_4 || (_desc && _desc.sampleCount > 1)) {
+         return;
+     }
+@@ -18759,6 +18877,7 @@
+ - (void)setResponsibleProcess:(pid_t)pid { _responsiblePid = pid; }
+ - (void)_commitBuffer:(NMV2CommandBuffer *)cb preferInline:(BOOL)preferInline {
+     if (!cb) return;
++    NMV2SubmitScope submitScope;
+     [cb _runCommitTimeUboCopies];
+     NSArray<NMV2ResidencySet *> *queueSets = nil;
+     NMV2_LOCK(self) {
+@@ -21386,6 +21505,7 @@
+         [_queue _commitBuffer:self preferInline:preferInline];
+         return;
+     }
++    NMV2SubmitScope submitScope;
+     [self _runCommitTimeUboCopies];
+     [self _registerCommittedShadowWritesIfNeeded];
+     BOOL shouldRun = NO;
+@@ -22653,6 +22773,13 @@
+     }
+     enc->_renderWidth = derivedWidth;
+     enc->_renderHeight = derivedHeight;
++    if (nm_v2_measured()) {
++        MTLRenderPassColorAttachmentDescriptor *first = desc.colorAttachments[0];
++        enc->_costFormat = (uint32_t)first.texture.pixelFormat;
++        enc->_costLoad = (uint32_t)first.loadAction;
++        enc->_costStore = (uint32_t)first.storeAction;
++        enc->_costDraws = _diagDrawCount;
++    }
+     enc->_slots->viewports[0] = MTLViewport{0.0, 0.0, (double)derivedWidth, (double)derivedHeight, 0.0, 1.0};
+     enc->_slots->scissors[0] = MTLScissorRect{0, 0, derivedWidth, derivedHeight};
+     enc->_viewportCount = 1u;
+@@ -24228,6 +24355,8 @@
+                 return NO;
+             }
+             BOOL copyOk = NO;
++            {
++            NMV2CostScope costScope(NMV2CostUpload, (uint64_t)rowBytes * (uint64_t)sourceSize.height);
+             if (dSr) {
+                 void *db = IOSurfaceGetBaseAddress(dSurf);
+                 const size_t da = IOSurfaceGetAllocSize(dSurf);
+@@ -24270,6 +24399,7 @@
+                     effBpr, effBpi, sPhysStart, samePhysSurf,
+                     (size_t)rowBytes, (size_t)copyBy, (size_t)sourceSize.depth, forceBounce);
+             }
++            }
+             nm_v2_unlock_iosurface_pair(lockPair);
+             if (!copyOk) {
+                 [st _endDirectCpuCacheScope:cpuScope writeRanges:{} writeExtraTokens:{}];
+@@ -24339,8 +24469,11 @@
+         }
+         const uint8_t *srcBase = (const uint8_t *)s->_res.cpu_ptr + sourceOffset;
+         uint8_t *stageBase = (uint8_t *)stage->_res.cpu_ptr;
+-        for (NSUInteger y = 0; y < sourceSize.height; ++y) {
+-            memcpy(stageBase + y * stagePitch, srcBase + y * effBpr, (size_t)rowBytes);
++        {
++            NMV2CostScope costScope(NMV2CostUpload, (uint64_t)rowBytes * (uint64_t)sourceSize.height);
++            for (NSUInteger y = 0; y < sourceSize.height; ++y) {
++                memcpy(stageBase + y * stagePitch, srcBase + y * effBpr, (size_t)rowBytes);
++            }
+         }
+         if (s->_iosurface) IOSurfaceUnlock(s->_iosurface, kIOSurfaceLockReadOnly, nullptr);
+         [st _endDirectCpuCacheScope:cpuScope writeRanges:{} writeExtraTokens:{}];
+@@ -28707,6 +28840,10 @@
+ - (void)endEncoding {
+     if (_ended) return;
+     _ended = YES;
++    if (nm_v2_cost_pass_wanted()) {
++        nm_v2_cost_pass(_renderWidth, _renderHeight, _costFormat, _costLoad, _costStore,
++                        _cmdBuf ? _cmdBuf->_diagDrawCount - _costDraws : 0u, self.label);
++    }
+     if (_slots) {
+         if (_ownsSlots) {
+             delete _slots;
+@@ -30327,7 +30464,8 @@
+         }
+         if (info.cpu_ptr) {
+             if (pointer) {
+-                memcpy(info.cpu_ptr, pointer, length);
++                NMV2CostScope costScope(NMV2CostUpload, (uint64_t)length);
++        memcpy(info.cpu_ptr, pointer, length);
+                 nm_v2_resource_mark_cpu_written(st->_dev, info.token_id, info.token_generation,
+                                                 info.token_kind, info.token_flags);
+             } else if (fromPool) {
+@@ -30367,6 +30505,7 @@
+         }
+     }
+     if (pointer && info.cpu_ptr) {
++        NMV2CostScope costScope(NMV2CostUpload, (uint64_t)length);
+         memcpy(info.cpu_ptr, pointer, length);
+         nm_v2_resource_mark_cpu_written(st->_dev, info.token_id, info.token_generation,
+                                         info.token_kind, info.token_flags);

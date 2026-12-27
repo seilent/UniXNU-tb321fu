@@ -599,7 +599,7 @@ jobs:
           out=../out/data-seed
           mkdir -p "$out"
           python3 - "$OS_IMAGE" "$out" "$RUNNER_TEMP/system-tools" <<'PY'
-          import hashlib, importlib.util, json, shutil, stat, subprocess, sys
+          import hashlib, importlib.util, json, plistlib, shutil, stat, subprocess, sys
           from pathlib import Path
           image, out, work = Path(sys.argv[1]), Path(sys.argv[2]).resolve(), Path(sys.argv[3])
           def module(name, path):
@@ -610,12 +610,14 @@ jobs:
           runtime = module('boot_runtime', 'scripts/build-boot-runtime.py')
           check = module('check', '../device/scripts/check-tb321fu-payload.py')
           name, tool, thin = 'usr/bin/caffeinate', work / 'caffeinate', work / 'caffeinate-arm64e'
+          sampler = work / 'sample'
           (work / 'mount').mkdir(parents=True)
           with runtime.os_mount(image, work / 'mount') as root:
               mode = (root / name).lstat().st_mode
               if not stat.S_ISREG(mode) or not mode & 0o111:
                   raise SystemExit(f'{name} is no regular file with execute bits in the OS image')
               shutil.copyfile(root / name, tool)
+              shutil.copyfile(root / 'usr/bin/sample', sampler)
           whole = tool.read_bytes()
           slices = subprocess.run(['lipo', '-archs', str(tool)], check=True, text=True,
                                   stdout=subprocess.PIPE).stdout.split()
@@ -634,6 +636,9 @@ jobs:
                     'arm64e_sha256': hashlib.sha256(sliced).hexdigest(), 'arm64e_cdhash': cdhash.hex()}
           (out / 'system-tools.json').write_text(json.dumps({'caffeinate': record}, indent=2) + '\n')
           print(f'{name}: {len(whole)} bytes, slices {" ".join(slices)}, arm64e slice {len(sliced)} bytes')
+          rights = subprocess.run(['codesign', '-d', '--entitlements', '-', '--xml', str(sampler)], check=True,
+                                  stdout=subprocess.PIPE).stdout
+          print(f'usr/bin/sample: entitlements {json.dumps(plistlib.loads(rights), sort_keys=True) if rights else "none"}')
           PY
       - name: Scale job
         id: scale
@@ -669,8 +674,43 @@ jobs:
           echo "without the argument: $(cat "$HOME/Library/Logs/tb321fu-tour.log"), $took ms"
           [ "$(cat "$HOME/Library/Logs/tb321fu-tour.log")" = "$session off" ]
           [ "$took" -lt 2000 ]
-      - name: Seed cases
+      - name: Sample lines
+        id: sample
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          work=$RUNNER_TEMP/sample
+          mkdir -p "$work"
+          sed -n '/^sample_lines() {$/,/^}$/p' device/package/logstream/logstream.sh >"$work/lines.sh"
+          python3 -c '
+          import threading, time
+          def busy():
+              print(threading.get_native_id(), flush=True)
+              end = time.monotonic() + 60
+              while time.monotonic() < end:
+                  pass
+          threading.Thread(target=busy, daemon=True).start()
+          time.sleep(60)' >"$work/tid" &
+          process=$!
+          sleep 2
+          sudo /usr/bin/sample "$process" 2 10 -file "$work/sample.txt"
+          kill "$process"
+          sudo chmod a+r "$work/sample.txt"
+          tid=$(cat "$work/tid")
+          printf 'sample_lines runner "$1" 300 "$2"\n' >>"$work/lines.sh"
+          sh "$work/lines.sh" "$tid" "$work/sample.txt" >"$work/own"
+          sh "$work/lines.sh" main "$work/sample.txt" >"$work/main"
+          sh "$work/lines.sh" none "$work/sample.txt" >"$work/none"
+          grep -c . "$work/own" "$work/main" "$work/none"
+          grep ', samples ' "$work/own"
+          grep -E "^tb321fu sample: runner 1 [1-9][0-9]* Thread_$tid" "$work/own"
+          grep -E '^tb321fu sample: runner 1 [1-9][0-9]* Thread_.*main-thread' "$work/main"
+          grep -F "thread none not in the sample, the busiest is $tid" "$work/none"
+          awk -v tid="$tid" '/, samples / && index($0, "Thread_" tid) { work = $NF } /, samples .*main-thread|main-thread.*, samples / { idle = $NF }
+              END { exit !(work > 100 && idle < 20) }' "$work/own"
+      - name: Seed cases
+        if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||
+          steps.sample.outcome == 'failure' }}
         working-directory: UniXNU
         run: sudo "$(command -v python3)" ../device/scripts/seed-cases/run.py --unixnu .
       - name: Account

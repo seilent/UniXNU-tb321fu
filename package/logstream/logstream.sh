@@ -112,6 +112,139 @@ tour_result() {
     printf 'tb321fu tour: %.480s\n' "${text# }"
 }
 
+sample_lines() {
+    LC_ALL=C /usr/bin/awk -v whose="$1" -v tid="$2" -v most="$3" '
+        function pop(from,  own, up, call) {
+            while (depth && place[depth] >= from) {
+                own = count[depth] - below[depth]
+                if (own > 0 && name[depth] ~ waits) {
+                    call = 0
+                    for (up = depth - 1; up > 1 && up >= depth - 8; up--) if (name[up] ~ /IOConnectCall/) call = 1
+                    if (call) calls += own
+                    else waiting += own
+                }
+                depth--
+            }
+        }
+        function thread_out() {
+            pop(0)
+            if (thread != "" && again) printf "tb321fu sample: %s %.100s, samples %d waiting %d driver calls %d work %d\n", whose, \
+                thread, total, waiting, calls, total - waiting - calls
+            if (thread != "" && !again && total - waiting - calls > hard) {
+                hard = total - waiting - calls
+                busiest = id
+            }
+            thread = ""
+            waiting = calls = 0
+        }
+        BEGIN {
+            waits = "^(mach_msg2?_trap|mach_msg_overwrite_trap|semaphore_(timed)?wait(_signal)?_trap|__psynch_" \
+                "(cvwait|mutexwait|rw_rdlock|rw_wrlock)|__ulock_wait2?|__workq_kernreturn|kevent(_qos|_id)?|" \
+                "__select|__semwait_signal|__sigsuspend|poll)$"
+        }
+        FNR == 1 && NR > 1 {
+            thread_out()
+            again = 1
+            graph = 0
+            if (tid == "main") tid = first
+            if (!(tid in ids)) {
+                printf "tb321fu sample: %s thread %s not in the sample, the busiest is %s\n", whose, tid, busiest
+                tid = busiest
+            }
+        }
+        /^Call graph:/ { graph = 1; next }
+        graph && !/^[ +!:|]*[0-9]+ / { if (NF) graph = 0; next }
+        !graph { next }
+        {
+            match($0, /^[ +!:|]*/)
+            at = RLENGTH
+            rest = substr($0, at + 1)
+            seen = rest + 0
+            sub(/^[0-9]+ +/, "", rest)
+            if (rest ~ /^Thread_/) {
+                thread_out()
+                thread = rest
+                total = seen
+                id = substr(rest, 8)
+                sub(/[^0-9A-Za-z].*/, "", id)
+                if (!again && first == "") first = id
+                ids[id] = 1
+                own = again && id == tid
+            }
+            pop(at)
+            if (depth) below[depth] += seen
+            depth++
+            place[depth] = at
+            count[depth] = seen
+            below[depth] = 0
+            name[depth] = rest
+            sub(/  \(in .*/, "", name[depth])
+            if (own && seen >= 7 && tree++ < most) printf "tb321fu sample: %s %d %d %.180s\n", whose, depth, seen, rest
+        }
+        END {
+            thread_out()
+            if (tree > most) printf "tb321fu sample: %s cut at %d of %d lines\n", whose, most, tree
+        }' "$4" "$4"
+}
+
+sample_start() {
+    kept=/private/var/ngpu/logstream/sample-$1
+    /bin/rm -f "$kept.txt" "$kept.end" "$kept.said"
+    if ! pid=$(/usr/bin/pgrep -o -x "$2"); then
+        printf 'none 0\n' >"$kept.end"
+        return
+    fi
+    (
+        umask 077
+        /usr/bin/sample "$pid" 7 10 -file "$kept.txt" >"$kept.said" 2>&1
+        printf '%d %d\n' "$?" "$(($(/bin/date +%s) - boot))" >"$kept.new"
+        /bin/mv "$kept.new" "$kept.end"
+    ) &
+}
+
+sample_result() {
+    kept=/private/var/ngpu/logstream/sample-$1
+    until [ -f "$kept.end" ] || [ "$(($(/bin/date +%s) - boot))" -ge 800 ]; do
+        /bin/sleep 1
+    done
+    if [ ! -f "$kept.end" ]; then
+        /usr/bin/pkill -x sample
+        printf 'tb321fu sample: %s stopped at 800 s\n' "$1"
+        return
+    fi
+    read -r rc ended <"$kept.end"
+    if [ "$rc" = none ]; then
+        printf 'tb321fu sample: %s not running\n' "$1"
+        return
+    fi
+    printf 'tb321fu sample: %s rc %s, ended at %s s\n' "$1" "$rc" "$ended"
+    if [ "$rc" != 0 ] || [ ! -f "$kept.txt" ]; then
+        printf 'tb321fu sample: %s said %.200s\n' "$1" "$(/usr/bin/tail -n 1 "$kept.said")"
+        return
+    fi
+    sample_lines "$1" "$2" "$3" "$kept.txt"
+}
+
+samples() {
+    case " $(/usr/sbin/sysctl -n kern.bootargs) " in
+    *" tb321fu-measure=1 "*) ;;
+    *) return ;;
+    esac
+    now=$(($(/bin/date +%s) - boot))
+    if [ "$now" -gt 722 ]; then
+        printf 'tb321fu sample: not started, late at %d s\n' "$now"
+        return
+    fi
+    /bin/sleep "$((721 - now > 0 ? 721 - now : 0))"
+    sample_start windowserver WindowServer
+    sample_start settings 'System Settings'
+    /bin/sleep 12
+    swap=$(/sbin/dmesg | LC_ALL=C /usr/bin/sed -n 's/.*tb321fu display: swap thread pid [0-9]* tid \([0-9]*\),.*/\1/p' |
+        /usr/bin/tail -n 1)
+    sample_result windowserver "${swap:-unknown}" 300
+    sample_result settings main 150
+}
+
 system_displays() {
     /usr/bin/find /Library/Preferences -type f -name 'com.apple.windowserver*' ! -path '*[![:print:]]*' |
     while IFS= read -r file; do
@@ -167,6 +300,7 @@ waited=60
     scale_result
     listed_modes
     saved_displays
+    samples
     tour_result
     printf '%s\n' "$session" >"$reported"
 } 2>&1 | LC_ALL=C /usr/bin/sed -l 's/[^ -~]//g' >/dev/console 2>&1 &
