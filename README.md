@@ -405,8 +405,10 @@ and the panel's width as the widest source, so macOS is told not to offer sizes 
 also keeps the first refused frame after an accepted one, up to 8 a boot, and the display prints each as `tb321fu
 display: refused swap`, with the reason, both rectangles, the frame's size and the surface's size and format.
 `0010-frame-times.patch` counts the times between accepted frames in eight ranges, and sums for each half float frame
-shown the time from its acceptance to the hand over to the copier, to the start of its copy and to its end. The package
-run applies all ten, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
+shown the time from its acceptance to the hand over to the copier, to the start of its copy and to its end.
+`0011-bgra-held.patch` sends 8 bit BGRA frames the same way as half float ones while a rate is set: the copier thread
+copies them, at most `fb-half-rate` a second, and skips a row whose red, green and blue did not change. The package run
+applies all eleven, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
 GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`. With
 `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers
 the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
