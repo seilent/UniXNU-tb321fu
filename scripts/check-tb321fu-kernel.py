@@ -84,7 +84,11 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
            b'tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n',
            b'tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n',
-           b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u\n', b'tb321fu heat: not mapped\n',
+           b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n',
+           b'tb321fu heat: not mapped\n', b'tb321fu clocks: not mapped\n',
+           b'tb321fu clocks: domain %u cores %02x, enabled %u control %08x, table %u rows %u boost, %u to %u MHz\n',
+           b'tb321fu clocks: domain %u from row %u, %u %u %u %u %u %u %u %u MHz\n',
+           b'tb321fu clocks: running %u %u %u %u voted %u %u %u %u MHz, busy %u %u %u %u, limited %u %u %u %u\n',
            b'tb321fu display: core mhz %u %u %u %u %u %u %u %u\n',
            b'tb321fu display: core mhz thread refused, %d\n',
            b'tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, '

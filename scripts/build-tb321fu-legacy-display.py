@@ -1008,7 +1008,7 @@ def main():
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
                [source, aes_source, net_source, *kit_sources, pm4 / 'AdrenoPM4.c', *adreno_sources, *views,
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
-                gpu_source.with_name('Gpu.h'), metal_source, heat_source, tour_source,
+                gpu_source.with_name('Gpu.h'), metal_source, heat_source, heat_source.with_name('Heat.h'), tour_source,
                 tour_source.with_name('TourScript.h'), tasks_source,
                 picture_source, picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,

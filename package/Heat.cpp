@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <IOKit/IOLib.h>
+#include "Heat.h"
 #include "gpu/Gpu.h"
 
 using namespace tb321fu;
@@ -7,11 +8,15 @@ using namespace tb321fu;
 extern "C" void native_tb321fu_heat_report(void);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count);
 extern "C" int native_tb321fu_heat(void);
+extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 
 static const uint64_t kTsens = 0x0c228000;
 static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kGroups = 3;
-static const int kNone = -9999;
+static const int kNone = -9999, kHot = 900;
 enum { kCpu, kGpu, kDdr };
+static const uint64_t kGicd = 0x17100000;
+static const uint32_t kClockBytes = 0x1000, kEnable = 0x0, kRunning = 0x20, kControl = 0xb0, kTable = 0x100,
+                      kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000, kPending = 0x200;
 
 struct Span {
     uint8_t group, block, first, last;
@@ -35,14 +40,44 @@ static constexpr uint32_t sensors()
 
 static_assert(tenths(0x00200000) == 0 && tenths(0x00200190) == 400 && tenths(0x002007ff) == 2047 &&
               tenths(0x00200fff) == -1 && tenths(0x00200800) == -2048, "a status word's low 12 bits are signed tenths");
+struct Domain {
+    uint64_t base;
+    uint8_t first, cores;
+    uint16_t limit;
+};
+
+static constexpr Domain kDomains[kClockDomains] = {
+    {0x17d91000, 0, 2, 30}, {0x17d92000, 5, 2, 31}, {0x17d93000, 7, 1, 19}, {0x17d94000, 2, 3, 738}};
+
+static constexpr uint32_t place(uint32_t block, uint32_t sensor)
+{
+    return block << 8 | sensor;
+}
+
+static constexpr uint32_t coreOf(uint32_t at)
+{
+    const uint32_t sensor = at & 0xff;
+    return at >> 8 == 0 ? 2 + (sensor - 5) / 2 : sensor <= 3 ? 7 : sensor - 4;
+}
+
+static constexpr uint32_t rowKhz(uint32_t row)
+{
+    return row >> 30 ? kXoKhz * (row & 0xff) : kFixedKhz;
+}
+
+static_assert(coreOf(place(0, 5)) == 2 && coreOf(place(0, 14)) == 6 && coreOf(place(1, 3)) == 7 &&
+              coreOf(place(1, 4)) == 0 && coreOf(place(1, 5)) == 1, "the cores of the CPU sensors");
+static_assert(rowKhz(0x40000000u | 164) == 3148800 && rowKhz(16) == 300000, "a table row's clock");
 static_assert(sensors() == 24, "ten sensors of cores 2 to 6, five of cores 7, 0 and 1, eight GPU, one DDR");
 
-static Window tsens;
-static volatile bool mapped;
+static Window tsens, clocks[kClockDomains], gicd;
+static volatile bool mapped, clocked;
+static uint32_t tables[kClockDomains][kRows];
 
-static uint32_t readHeat(int hottest[kGroups])
+static uint32_t readHeat(int hottest[kGroups], uint32_t &at)
 {
     uint32_t valid = 0;
+    at = 0;
     for (uint32_t group = 0; group < kGroups; group++) {
         hottest[group] = kNone;
     }
@@ -58,11 +93,114 @@ static uint32_t readHeat(int hottest[kGroups])
                 valid++;
                 if (tenths(word) > hottest[span.group]) {
                     hottest[span.group] = tenths(word);
+                    at = span.group == kCpu ? place(span.block, sensor) : at;
                 }
             }
         }
     }
     return valid;
+}
+
+static uint32_t runningMhz(uint32_t domain)
+{
+    return kXoKhz * (mmioRead(clocks[domain], kRunning) & 0xff) / 1000;
+}
+
+static uint32_t votedMhz(uint32_t domain)
+{
+    const uint32_t cores = mmioRead(clocks[domain], kControl) & 1 ? kDomains[domain].cores : 1;
+    uint32_t khz = 0;
+    for (uint32_t core = 0; core < cores; core++) {
+        const uint32_t row = mmioRead(clocks[domain], kVoted + 4 * core);
+        const uint32_t voted = row < kRows ? tables[domain][row] : 0;
+        khz = voted > khz ? voted : khz;
+    }
+    return khz / 1000;
+}
+
+static uint32_t limited(uint32_t domain)
+{
+    const uint32_t line = 32u + kDomains[domain].limit;
+    return mmioRead(gicd, kPending + 4 * (line / 32)) >> line % 32 & 1;
+}
+
+static void busyShares(uint32_t idle[kClockCores], uint32_t ticks[kClockCores], uint32_t busy[kClockDomains])
+{
+    for (uint32_t domain = 0; domain < kClockDomains; domain++) {
+        busy[domain] = 0;
+        for (uint32_t core = kDomains[domain].first; core < kDomains[domain].first + kDomains[domain].cores; core++) {
+            uint32_t now[3] = {}, idleMs = 0;
+            uint64_t visits = 0;
+            native_tb321fu_tasks_cpu(static_cast<int>(core), now, &idleMs, &visits);
+            const uint32_t all = now[0] + now[1] + now[2], passed = all - ticks[core], rested = now[0] - idle[core];
+            const uint32_t share = passed && rested < passed ? 100 - 100 * rested / passed : 0;
+            busy[domain] = share > busy[domain] ? share : busy[domain];
+            idle[core] = now[0];
+            ticks[core] = all;
+        }
+    }
+}
+
+static void tableRead(uint32_t domain)
+{
+    uint32_t rows = 0, boost = 0;
+    for (; rows < kRows; rows++) {
+        const uint32_t row = mmioRead(clocks[domain], kTable + 4 * rows);
+        if (rows && rowKhz(row) == tables[domain][rows - 1]) {
+            break;
+        }
+        tables[domain][rows] = rowKhz(row);
+        boost += (row >> 16 & 7) == 1;
+    }
+    printf("tb321fu clocks: domain %u cores %02x, enabled %u control %08x, table %u rows %u boost, %u to %u MHz\n",
+           domain, ((1u << kDomains[domain].cores) - 1) << kDomains[domain].first,
+           mmioRead(clocks[domain], kEnable) & 1, mmioRead(clocks[domain], kControl), rows, boost,
+           tables[domain][0] / 1000, tables[domain][rows - 1] / 1000);
+    for (uint32_t from = 0; from < rows; from += kRowsLine) {
+        const uint32_t *row = &tables[domain][from];
+        printf("tb321fu clocks: domain %u from row %u, %u %u %u %u %u %u %u %u MHz\n", domain, from, row[0] / 1000,
+               row[1] / 1000, row[2] / 1000, row[3] / 1000, row[4] / 1000, row[5] / 1000, row[6] / 1000, row[7] / 1000);
+    }
+}
+
+static bool clocksReady(void)
+{
+    static bool tried;
+    if (tried) {
+        return clocked;
+    }
+    tried = true;
+    bool ready = mapWindow(gicd, kGicd, kClockBytes, false);
+    for (uint32_t domain = 0; ready && domain < kClockDomains; domain++) {
+        ready = mapWindow(clocks[domain], kDomains[domain].base, kClockBytes, false);
+    }
+    if (!ready) {
+        printf("tb321fu clocks: not mapped\n");
+        return false;
+    }
+    for (uint32_t domain = 0; domain < kClockDomains; domain++) {
+        tableRead(domain);
+    }
+    __atomic_store_n(&clocked, true, __ATOMIC_RELEASE);
+    return true;
+}
+
+static void clocksReport(void)
+{
+    static uint32_t idle[kClockCores], ticks[kClockCores];
+    if (!clocksReady()) {
+        return;
+    }
+    uint32_t running[kClockDomains], voted[kClockDomains], busy[kClockDomains], held[kClockDomains];
+    busyShares(idle, ticks, busy);
+    for (uint32_t domain = 0; domain < kClockDomains; domain++) {
+        running[domain] = runningMhz(domain);
+        voted[domain] = votedMhz(domain);
+        held[domain] = limited(domain);
+    }
+    printf("tb321fu clocks: running %u %u %u %u voted %u %u %u %u MHz, busy %u %u %u %u, limited %u %u %u %u\n",
+           running[0], running[1], running[2], running[3], voted[0], voted[1], voted[2], voted[3], busy[0], busy[1],
+           busy[2], busy[3], held[0], held[1], held[2], held[3]);
 }
 
 void native_tb321fu_heat_report(void)
@@ -75,9 +213,11 @@ void native_tb321fu_heat_report(void)
         __atomic_store_n(&mapped, true, __ATOMIC_RELEASE);
     }
     int hottest[kGroups];
-    const uint32_t valid = readHeat(hottest);
-    printf("tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u\n", hottest[kCpu], hottest[kGpu], hottest[kDdr], valid,
-           sensors());
+    uint32_t at = 0;
+    const uint32_t valid = readHeat(hottest, at);
+    printf("tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n", hottest[kCpu],
+           hottest[kGpu], hottest[kDdr], valid, sensors(), at >> 8, at & 0xff, at ? coreOf(at) : 0);
+    clocksReport();
 }
 
 int native_tb321fu_heat(void)
@@ -86,7 +226,8 @@ int native_tb321fu_heat(void)
         return kNone;
     }
     int hottest[kGroups];
-    readHeat(hottest);
+    uint32_t at = 0;
+    readHeat(hottest, at);
     if (hottest[kCpu] == kNone || hottest[kGpu] == kNone) {
         return kNone;
     }
@@ -97,11 +238,42 @@ void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count)
 {
     *count = sensors();
     if (__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
-        *valid = readHeat(hottest);
+        uint32_t at = 0;
+        *valid = readHeat(hottest, at);
         return;
     }
     *valid = 0;
     for (uint32_t group = 0; group < kGroups; group++) {
         hottest[group] = kNone;
+    }
+}
+
+void tb321fu::heatWatch(HeatWatch &watch, bool start, int hottest[3])
+{
+    uint32_t at = 0, busy[kClockDomains];
+    for (uint32_t group = 0; group < kGroups; group++) {
+        hottest[group] = kNone;
+    }
+    if (start) {
+        watch = {{kNone, kNone, kNone}, 0, 0, 0, {}, {}, {}};
+    }
+    if (__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
+        readHeat(hottest, at);
+    }
+    watch.reads++;
+    watch.hot += hottest[kCpu] >= kHot || hottest[kGpu] >= kHot;
+    watch.place = hottest[kCpu] > watch.most[kCpu] ? at : watch.place;
+    for (uint32_t group = 0; group < kGroups; group++) {
+        watch.most[group] = hottest[group] > watch.most[group] ? hottest[group] : watch.most[group];
+    }
+    busyShares(watch.idle, watch.ticks, busy);
+    if (start || !__atomic_load_n(&clocked, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    for (uint32_t domain = 0; domain < kClockDomains; domain++) {
+        const uint32_t mhz = runningMhz(domain);
+        if (busy[domain] >= 50 && (!watch.lowest[domain] || mhz < watch.lowest[domain])) {
+            watch.lowest[domain] = mhz;
+        }
     }
 }

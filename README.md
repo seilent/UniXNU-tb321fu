@@ -117,7 +117,8 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   back and first shot lines, the copier's panic text, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map`
   and `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
   their checks and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are
-  defined and the kernel holds the `tb321fu heat:` formats, so the temperature line and its sysctl are compiled in.
+  defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl
+  and the clock lines are compiled in.
   `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
   the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
@@ -462,12 +463,19 @@ the original class code is reached at its fixed collection address.
 
 `package/Heat.cpp` reads the chip's temperature sensors: the status words of the three TSENS blocks at 0xc228000,
 0xc229000 and 0xc22a000, mapped read only, with the places and the format of Linux's `sm8650.dtsi` and `tsens-v2.c`.
-With each display report the kernel prints `tb321fu heat: cpu <n> gpu <n> ddr <n>, valid <n> of 24`, the hottest of the
-15 CPU, 8 GPU and one DDR sensors in tenths of a degree Celsius. A sensor that reads not valid is read twice more and
-then left out, and a group with no valid sensor reads -9999. `patches/xnu-12377/tb321fu-heat-sysctl.patch` adds the
-sysctl `kern.tb321fu_heat`, a read only int that reads the sensors at each call and gives the hotter of CPU and GPU, or
--9999 when either has no valid sensor. Apart from the test script below, nothing in the port slows down or stops at a
-temperature.
+With each display report the kernel prints `tb321fu heat: cpu <n> gpu <n> ddr <n>, valid <n> of 24, hottest
+<block>.<sensor> of core <n>`, the hottest of the 15 CPU, 8 GPU and one DDR sensors in tenths of a degree Celsius, and
+which CPU sensor and core that is. A sensor that reads not valid is read twice more and then left out, and a group with
+no valid sensor reads -9999. `patches/xnu-12377/tb321fu-heat-sysctl.patch` adds the sysctl `kern.tb321fu_heat`, a read
+only int that reads the sensors at each call and gives the hotter of CPU and GPU, or -9999 when either has no valid
+sensor. Apart from the test script below, nothing in the port slows down or stops at a temperature.
+
+The same file reads the CPU clocks and writes none: the port leaves them where the firmware set them. The four clock
+domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each domain's
+table of clocks once. After each `tb321fu heat:` line a `tb321fu clocks: running` line gives, for the four domains, the
+clock the hardware runs, the clock asked for, the percent of time the busiest core was busy since the last report, and
+whether the hardware's limit interrupt is pending. The clock of a domain whose cores are all idle can read low or 0. A
+pending limit reads 1; 0 does not prove that there is none, since the port never turns that interrupt on.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
 `tour/tour.txt` from the payload's GPU addon, a line for each step with its time in milliseconds since boot: `picture
@@ -1201,6 +1209,8 @@ rate of `drivers/clk/qcom/clk-rcg2.c`, the clock and pin words of `drivers/clk/q
 `icc-rpmh.c` and `bcm-voter.c`, the banks' words, reset and fault reads of `drivers/iommu/arm/arm-smmu/arm-smmu.c` and
 `arm-smmu-impl.c`, and the page attributes of `drivers/iommu/io-pgtable-arm.c` and `drivers/iommu/dma-iommu.c`.
 
-`package/Heat.cpp` takes facts from two files of Linux v6.12 and no line of either: the TSENS addresses and the place of
-each sensor from `arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names BSD-3-Clause, and the status word's place
-and format from `drivers/thermal/qcom/tsens-v2.c`, whose SPDX line names GPL-2.0.
+`package/Heat.cpp` takes facts from three files of Linux v6.12 and no line of any: the addresses of the TSENS blocks and
+the clock domains, the place of each sensor, the cores of each domain and the limit interrupts from
+`arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names BSD-3-Clause, the status word's place and format from
+`drivers/thermal/qcom/tsens-v2.c`, and the clock registers and the table's format from
+`drivers/cpufreq/qcom-cpufreq-hw.c`, whose SPDX lines name GPL-2.0.
