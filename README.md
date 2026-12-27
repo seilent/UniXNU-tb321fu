@@ -163,7 +163,7 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
-  to 7w-8bit and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps
+  to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps
   the writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a larger
   disk takes writes only through the store. At those two stages the kernel runs in 6 GiB, and swap lands on Data too, so
   the RAM seed is 1 GiB, a sixth of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
@@ -711,7 +711,7 @@ the sealed `apfs_checkseal` is still visible through it and an `apfs_boot_util` 
 phase line shows that it is the owner's. This is UniXNU's `macos-apfs-boot-shim.patch` in the profile's series. The
 owner tool, UniXNU's `scripts/macos-boot-shims/apfs_boot_util.c`, prints one `apfs_boot_util (owner): phase` line and
 returns 0, at `mount-phase-1` with `phase 1` and at `mount-phase-2` with `phase 2` (stage 6c-first, 2026-12-09). The
-tool's CDHash is in the payload's trust cache (CI). Stages 7l-first to 7w-8bit carry `gpu-addon=1`: the kernel then
+tool's CDHash is in the payload's trust cache (CI). Stages 7l-first to 7x carry `gpu-addon=1`: the kernel then
 writes the addon's `GPUBundles/` files, the Metal bundle and its `NativeAdrenoMetal.publish` marker, to
 `/Library/GPUBundles` on Data, protects them, and prints `owner Data: GPU addon <n> files, ...`. No other stage carries
 `gpu-addon=1` or a `GPUBundles/` file.
@@ -801,15 +801,15 @@ its profile volume's UUID and image sha256 and cover the size its verification r
 
 From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with `age -d
 -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built from them
-fits stages 4 to 7w-8bit (Stages); a `--kernel-arg` replaces the board argument of the same name.
+fits stages 4 to 7x (Stages); a `--kernel-arg` replaces the board argument of the same name.
 
-The kernel of stages 3 to 7w-8bit carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right
+The kernel of stages 3 to 7x carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right
 before the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
 `kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel
 arguments, then the LZMA pack. The script refuses anything but an arm64e kernel collection, and a seal that fails stops
 it. `unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
 --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
-was sealed. Stages 3 to 7w-8bit need the report, and the check refuses a kernel probed with anything but the bars alone
+was sealed. Stages 3 to 7x need the report, and the check refuses a kernel probed with anything but the bars alone
 (`--no-reset`). Stage 4:
 
 ```
@@ -823,7 +823,7 @@ UNIXNU_UNIQUE_CHIP_ID=$(cat ~/keys/tb321fu/unique-chip-id) ./unixnu build payloa
 ```
 
 Stage 4-smp takes `--kernel-arg smp=1` in both argument lists, `--stage 4-smp`, and `source = "device:dts/tb321fu.dts"`
-in `[device_tree]` of `board.toml`, the device tree with all eight cores. Stages 7o-first to 7w-8bit take the same
+in `[device_tree]` of `board.toml`, the device tree with all eight cores. Stages 7o-first to 7x take the same
 device tree.
 
 `unique-chip-id` is a random 64 bit value made once for this tablet and kept outside every checkout. The keychain key
@@ -833,7 +833,7 @@ published.
 The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot hands
 the packed file to the kernel, where a dense copy would take the volume's whole container. `check-tb321fu-payload.py`
 refuses a DBRDISK1 seed without that record. The check reads the seed each entry's `initrd` names: at stages 6a and 6b
-it refuses one above 1 GiB, and at 6c-first to 7w-8bit and `routine` one of 2 GiB or less.
+it refuses one above 1 GiB, and at 6c-first to 7x and `routine` one of 2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.
@@ -856,29 +856,29 @@ than the committed public key, a device tree without the `RootPolicies` record, 
 
 From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. At stages 7i-first
-to 7w-8bit the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at
-7j-first to 7w-8bit its SQE firmware too, at 7k-first to 7w-8bit its zap shader, at 7l-first to 7w-8bit the Metal bundle
+to 7x the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at
+7j-first to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x the Metal bundle
 of the trustcache artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty
-`GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first to 7w-8bit the touch controller's firmware, with UniXNU's
+`GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first to 7x the touch controller's firmware, with UniXNU's
 `scripts/addon-add-dir.py`; the CI addon carries no firmware and no bundle. DarwinBoot hands the addon to the kernel.
 `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check refuses a payload whose addon is no
 NGPUADD2 file of the size its header gives, or holds another set of files than these: `bootshim/apfs_boot_util` with
 mode 755, alone or with the log stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
-`logstream/logstream.sh`, which stages 7g-first, 7g and 7m-first to 7w-8bit require; either of them with or without the
-awake job, `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7w-8bit require, each job
+`logstream/logstream.sh`, which stages 7g-first, 7g and 7m-first to 7x require; either of them with or without the
+awake job, `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job
 file with mode 644 and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those
 with `firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which
 require both, any of those with that file and `firmware/gen70900_sqe.fw`, also mode 644 at its pinned size and sha256;
 at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`, also
-mode 644 at its pinned size and sha256; and at stages 7q-first to 7w-8bit, which require all four, any of those with the
+mode 644 at its pinned size and sha256; and at stages 7q-first to 7x, which require all four, any of those with the
 three files and `firmware/novatek_ts_boe_fw.bin`, the touch controller's firmware, also mode 644 at its pinned size and
-sha256. Stages 7u-first to 7w-8bit also require `tour/tour.txt`, the test script, with mode 644 and the bytes of
+sha256. Stages 7u-first to 7x also require `tour/tour.txt`, the test script, with mode 644 and the bytes of
 `package/tour/tour.txt`, and every other stage refuses it. At those stages the check also compares the script's `full`
-and `small` marks with the times in `package/LaunchAgents/org.unixnu.tb321fu.tour.js`. Stages 7l-first to 7w-8bit also
+and `small` marks with the times in `package/LaunchAgents/org.unixnu.tb321fu.tour.js`. Stages 7l-first to 7x also
 require `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` that names `NativeAdrenoMetalDevice` and a
 `Contents/MacOS/NativeAdrenoMetal` whose one SHA-256 CodeDirectory the trust cache holds, and
 `GPUBundles/NativeAdrenoMetal.publish`, empty, with mode 644. A stage refuses a pinned file it does not take, every
-other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7w-8bit refuses one with
+other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7x refuses one with
 a `GPUBundles/` entry. The check also refuses a device tree without the `GpuAddon` record, and a trust cache with no
 SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of
 the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it. The check
@@ -889,19 +889,19 @@ byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
 
-The payload's device tree gives the kernel the boot core alone at every stage but 4-smp and 7o-first to 7w-8bit.
-`board.toml` builds it from `dts/tb321fu-one-core.dts`, which takes `dts/tb321fu.dts` and turns `cpu1` to `cpu7` off.
-ArmCpu starts the other cores only with `smp=1`, which those stages alone carry, and they build the device tree from
+The payload's device tree gives the kernel the boot core alone at every stage but 4-smp and 7o-first to 7x. `board.toml`
+builds it from `dts/tb321fu-one-core.dts`, which takes `dts/tb321fu.dts` and turns `cpu1` to `cpu7` off. ArmCpu starts
+the other cores only with `smp=1`, which those stages alone carry, and they build the device tree from
 `dts/tb321fu.dts`, with all eight cores. `check-tb321fu-payload.py` refuses a device tree with other than one core, and
 at those stages one with other than eight. Before it builds the boot shim, the package workflow checks that the payload
 check takes one core and refuses eight at stage 7f, and takes eight and refuses one at stages 4-smp, 7o, 7p, 7q, 7r, 7t,
-7u, 7v and 7w. The workflow also checks that the core rules of `check-tb321fu-adt.py` take the boot core alone and all
-eight cores, and refuse cpu 0x100 alone, cpus 0x0 and 0x100, eight cores with PSCI over HVC where the live device tree
-has SMC, and a boot core that waits.
+7u, 7v, 7w and 7x. The workflow also checks that the core rules of `check-tb321fu-adt.py` take the boot core alone and
+all eight cores, and refuse cpu 0x100 alone, cpus 0x0 and 0x100, eight cores with PSCI over HVC where the live device
+tree has SMC, and a boot core that waits.
 
 XNU refuses to signal a core until that core has handled one IPI. With `armcpu-self-ipi=1` each core signals itself as
 ArmCpu starts it, and with `armcpu-spi-ipi=1` ArmCpu sends IPIs as the software pended SPIs 1008 to 1015, one a core, in
-place of SGI 0. Stages 7o-first to 7w-8bit carry both. The eight SPIs share their group and trigger words in the GIC
+place of SGI 0. Stages 7o-first to 7x carry both. The eight SPIs share their group and trigger words in the GIC
 distributor, and two cores can start at once, so `patches/armcpu/0001-smp-shared-counts.patch` makes ArmCpu change those
 words under one lock taken with interrupts masked. The patch also adds a read of each core's SPI as the distributor
 holds it, and counts ArmCpu's interrupts and IPIs atomically. `0002-ipi-route-halves.patch` adds a read of each core's
@@ -914,7 +914,7 @@ fits in it, no writable UEFI region overlaps a live no-map region, `/chosen` car
 the cores are the boot core alone or all of the tablet's, and their cluster types, the boot core and the timebase are
 the tablet's, as is the PSCI method when there is more than one core.
 
-The kernel runs in a window of 8 GiB at stages 7v to 7w-8bit and `routine`, the `owned_memory_size` of `board.toml`. The
+The kernel runs in a window of 8 GiB at stages 7v to 7x and `routine`, the `owned_memory_size` of `board.toml`. The
 stages before run in 6 GiB: the machine that builds their boot images sets the value to `0x180000000` for those
 payloads. `check-tb321fu-payload.py` refuses any other window for a stage: DarwinBoot takes the size from the payload's
 device tree, so the same firmware and kernel serve both.
@@ -925,46 +925,46 @@ Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `chec
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. The entry's arguments are `-v`, `vc-text=1`, the dead man arguments
 `uefi-watchdog=1` and `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset
-less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7w-8bit, `smp=1` on stages 4-smp and 7o-first to 7w-8bit
-only, and the storage arguments of its stage, nothing else. The check refuses `smp=1` beside `native-ufs-probe`,
-`native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first to 7w-8bit,
-where ShengUfs's reads, writes and cache syncs wait for the host lock (Kernel). From stage 6a they also carry
-`disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and `interrupt-masked-debug-mode=0`, which turn off the
-development kernel's scheduler checks whose default mode panics, and `apfs-boot-shim=1` (Kernel). From stage 7c-first
-they also carry `aks=1` and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7w-8bit also
-carry the display arguments, `offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1
-offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1
-offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at
-stages 7m-first to 7w-8bit (Kernel). Stages 7c-first to 7w-8bit may also carry `initproc-trace=1` and `crash-trace=1`,
-the initproc and crash traces (Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first
-levels of the GPU's power ladder (Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the GMU's levels of
-the ladder (Kernel), and their GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j carry
-`tb321fu-gpu=7` or `8`, the ladder's HFI, GX and command processor levels (Kernel), and their GPU addon carries the GMU
-and SQE firmware (Payload). Stages 7k-first and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and their GPU
-addon carries the GMU, SQE and zap firmware (Payload). Stages 7l-first to 7w-8bit carry `tb321fu-gpu=10`, the ladder's
-Metal device level (Kernel), and `gpu-addon=1`, which every other stage refuses, and their GPU addon carries the three
-firmware files and the Metal bundle (Payload). Stages 7m-first to 7w-8bit may also carry `fb-half-rows=0`, which
-converts every half float row (Kernel), and no other stage takes it. Stages 7n-first and 7n may also carry
-`fb-half-rate=0`, which copies each half float frame on WindowServer's thread (Kernel), and no other stage takes it.
-Stages 7o-first and 7o carry `fb-half-rate=10`, at most 10 held copies a second, stages 7p-first to 7t
-`fb-half-rate=20`, and stages 7u-first to 7w-8bit `fb-half-rate=60` (Kernel). Stages 7o-first to 7w-8bit carry
-`armcpu-spi-ipi=1` and `armcpu-self-ipi=1`, which every other stage refuses: ArmCpu then signals each core through an
-SPI of its own, and each core signals itself once as it starts (Payload). Stages 7p-first to 7w-8bit carry
+less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to 7x only, and the
+storage arguments of its stage, nothing else. The check refuses `smp=1` beside `native-ufs-probe`, `native-ufs-root`,
+`native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first to 7x, where ShengUfs's reads,
+writes and cache syncs wait for the host lock (Kernel). From stage 6a they also carry `disable-watchdogd=1`,
+`sched_preemption_disable_debug_mode=0` and `interrupt-masked-debug-mode=0`, which turn off the development kernel's
+scheduler checks whose default mode panics, and `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1`
+and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7x also carry the display arguments,
+`offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2
+offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-phase=4
+offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at stages 7m-first to 7x
+(Kernel). Stages 7c-first to 7x may also carry `initproc-trace=1` and `crash-trace=1`, the initproc and crash traces
+(Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first levels of the GPU's power ladder
+(Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the GMU's levels of the ladder (Kernel), and their
+GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j carry `tb321fu-gpu=7` or `8`, the ladder's HFI, GX
+and command processor levels (Kernel), and their GPU addon carries the GMU and SQE firmware (Payload). Stages 7k-first
+and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and their GPU addon carries the GMU, SQE and zap firmware
+(Payload). Stages 7l-first to 7x carry `tb321fu-gpu=10`, the ladder's Metal device level (Kernel), and `gpu-addon=1`,
+which every other stage refuses, and their GPU addon carries the three firmware files and the Metal bundle (Payload).
+Stages 7m-first to 7x may also carry `fb-half-rows=0`, which converts every half float row (Kernel), and no other stage
+takes it. Stages 7n-first and 7n may also carry `fb-half-rate=0`, which copies each half float frame on WindowServer's
+thread (Kernel), and no other stage takes it. Stages 7o-first and 7o carry `fb-half-rate=10`, at most 10 held copies a
+second, stages 7p-first to 7t `fb-half-rate=20`, and stages 7u-first to 7x `fb-half-rate=60` (Kernel). Stages 7o-first
+to 7x carry `armcpu-spi-ipi=1` and `armcpu-self-ipi=1`, which every other stage refuses: ArmCpu then signals each core
+through an SPI of its own, and each core signals itself once as it starts (Payload). Stages 7p-first to 7x carry
 `tb321fu-gpu-level=8`, the GPU's performance level 8 at 680 MHz (Kernel), which every other stage refuses, and their GPU
-addon must carry the awake job (USB console). Stages 7q-first to 7w-8bit carry `tb321fu-touch=1`, the touch thread and
-its HID device (Kernel), which every other stage refuses, and their GPU addon carries the touch controller's firmware
-beside the GPU's three files (Payload). Stages 6a to 7w-8bit may also carry `exec-log=1`, and no other stage: the kernel
-then prints every program it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`).
-The check refuses any other value. Stages 7u-first to 7w-8bit also carry `fb-map=1`, `tb321fu-tour=1` and
-`tb321fu-cores`, 124 up to 7w-first and 380 at 7w and 7w-8bit, and may carry `fb-half-checks=1` (Kernel); no other stage
-takes them. Stages 7u and 7w-8bit alone carry `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which
-turns one branch of QuartzCore in macOS 27.3 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the
-half float ones it picks on a virtual machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no
-format for and did not start (2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). All six start from a
-fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and the check refuses a line of more than
-1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and 7m-first to
-7w-8bit also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage takes it;
-their GPU addon must carry the job beside the boot shim (Payload).
+addon must carry the awake job (USB console). Stages 7q-first to 7x carry `tb321fu-touch=1`, the touch thread and its
+HID device (Kernel), which every other stage refuses, and their GPU addon carries the touch controller's firmware beside
+the GPU's three files (Payload). Stages 6a to 7x may also carry `exec-log=1`, and no other stage: the kernel then prints
+every program it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check
+refuses any other value. Stages 7u-first to 7x also carry `fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to
+7w-first and 380 at 7w to 7x, and may carry `fb-half-checks=1` (Kernel); no other stage takes them. Stages 7u and
+7w-8bit alone carry `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of
+QuartzCore in macOS 27.3 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it
+picks on a virtual machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not
+start (2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). Stage 7x alone carries `tb321fu-measure=1`,
+with which the Metal device logs what its threads spend (CI) and the log stream job samples WindowServer and System
+Settings (USB console). All seven start from a fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments,
+and the check refuses a line of more than 1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as
+octal. Stages 7g-first, 7g and 7m-first to 7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB
+console), and no other stage takes it; their GPU addon must carry the job beside the boot shim (Payload).
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1016,6 +1016,7 @@ their GPU addon must carry the job beside the boot shim (Payload).
 | `7w-first` | the same as `7v`, with the clocks and limits read | those of `7u-first` |
 | `7w` | the same, with cores 0, 1 and 7 kept from work they were not woken for | those of `7u-first`, with `tb321fu-cores=380` |
 | `7w-8bit` | the same as `7w` with 8 bit frames | those of `7w`, `text-fixup0` and `tb321fu-xr10=0` |
+| `7x` | the same as `7w`, with the cost of WindowServer's frames measured | those of `7w` and `tb321fu-measure=1` |
 | `routine` | `boot_a`, flashed | those of `7c` |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
@@ -1116,7 +1117,7 @@ The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.t
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
 long as it runs. The port has no way to put a core to sleep and wake it again, and no key reaches macOS: the keys are
 read in UEFI alone. launchd does not start the job again when it ends. Every addon of a package run carries it, and
-stages 7p-first to 7w-8bit require it (Payload).
+stages 7p-first to 7x require it (Payload).
 
 ## Boot image
 

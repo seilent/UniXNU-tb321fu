@@ -357,7 +357,7 @@ jobs:
           for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1),
                                         ('7p', check.CORES, 1), ('7q', check.CORES, 1), ('7r', check.CORES, 1),
                                         ('7t', check.CORES, 1), ('7u', check.CORES, 1), ('7v', check.CORES, 1),
-                                        ('7w', check.CORES, 1)):
+                                        ('7w', check.CORES, 1), ('7x', check.CORES, 1)):
               if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
                   raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
           def window(size):
@@ -367,19 +367,21 @@ jobs:
           for stage, takes, refuses in (('7t', narrow, (wide, None)), ('7u-first', narrow, (wide, None)),
                                         ('7u', narrow, (wide, None)), ('7v', wide, (narrow, None)),
                                         ('7w-first', wide, (narrow, None)), ('7w', wide, (narrow, None)),
-                                        ('7w-8bit', wide, (narrow, None))):
+                                        ('7w-8bit', wide, (narrow, None)), ('7x', wide, (narrow, None))):
               if check.window_failures(window(takes), stage) or not all(check.window_failures(window(size), stage)
                                                                         for size in refuses):
                   raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
           for stage, cores, other, plain in (('7w-first', '124', '380', True), ('7w', '380', '124', True),
-                                             ('7w-8bit', '380', '124', False)):
+                                             ('7w-8bit', '380', '124', False), ('7x', '380', '124', True)):
               needed = {name: wants[0] for name, pairs in check.REQUIRED.items() for wants, stages in pairs
                         if stage in stages and name not in eight}
               given = {**check.expected(stage), **needed, 'tb321fu-cores': cores, **({} if plain else eight)}
               wrong = [{**given, 'tb321fu-cores': other}, {**given, 'tb321fu-xr10': '1'}]
               wrong += [{**given, name: value} if plain else {key: given[key] for key in given if key != name}
                         for name, value in eight.items()]
+              measured = {key: given[key] for key in given if key != 'tb321fu-measure'}
+              wrong.append({**given, 'tb321fu-measure': '1'} if measured == given else measured)
               failures = [check.argument_failures([f'{name}={value}' for name, value in line.items()], stage)
                           for line in (given, *wrong)]
               if failures[0] or not all(failures[1:]):

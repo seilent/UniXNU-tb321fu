@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
-TOUR_STAGES = ('7u-first', '7u', '7v', '7w-first', '7w', '7w-8bit')
+TOUR_STAGES = ('7u-first', '7u', '7v', '7w-first', '7w', '7w-8bit', '7x')
 TEXT_FIXUP = 'dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5'
 WINDOW, WIDE_WINDOW, WIDE_STAGES = 0x180000000, 0x200000000, (*TOUR_STAGES[2:], 'routine')
 ARGUMENT_BYTES = 1000
@@ -67,6 +67,7 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'tb321fu-tour': ((('1',), TOUR_STAGES),),
             'text-fixup0': (((TEXT_FIXUP,), ('7u', '7w-8bit')),),
             'tb321fu-xr10': ((('0',), ('7w-8bit',)),),
+            'tb321fu-measure': ((('1',), ('7x',)),),
             'tb321fu-gpu-level': ((('8',), LEVEL_STAGES),),
             'tb321fu-touch': ((('1',), TOUCH_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
