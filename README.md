@@ -904,8 +904,9 @@ ArmCpu starts it, and with `armcpu-spi-ipi=1` ArmCpu sends IPIs as the software 
 place of SGI 0. Stages 7o-first to 7x carry both. The eight SPIs share their group and trigger words in the GIC
 distributor, and two cores can start at once, so `patches/armcpu/0001-smp-shared-counts.patch` makes ArmCpu change those
 words under one lock taken with interrupts masked. The patch also adds a read of each core's SPI as the distributor
-holds it, and counts ArmCpu's interrupts and IPIs atomically. `0002-ipi-route-halves.patch` adds a read of each core's
-SPI route as its two 32-bit words. The package run applies both, in order, to UniXNU's ArmCpu before the kernel build.
+holds it, counts ArmCpu's interrupts and IPIs atomically, and keeps the start step a core has reached when its helper
+thread runs late. `0002-ipi-route-halves.patch` adds a read of each core's SPI route as its two 32-bit words. The
+package run applies both, in order, to UniXNU's ArmCpu before the kernel build.
 
 `scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
 kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live

@@ -1,10 +1,10 @@
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 diff --git a/ArmCpu.cpp b/ArmCpu.cpp
-index cdb2534..2ff9607 100644
+index 7cc2c3f..bf07193 100644
 --- a/ArmCpu.cpp
 +++ b/ArmCpu.cpp
-@@ -1100,6 +1100,17 @@ extern "C" bool armcpu_ipi_spi_read (uint32_t core, uint32_t *state, uint64_t *r
+@@ -1102,6 +1102,17 @@ extern "C" bool armcpu_ipi_spi_read (uint32_t core, uint32_t *state, uint64_t *r
    return true;
  }
  
