@@ -73,6 +73,7 @@ extern volatile uint64_t native_adreno_hang_watch[4], native_adreno_hung_job[8];
 extern volatile uint32_t native_adreno_stall[2 + NativeAdrenoRingStallWords], native_adreno_stall_ring[10];
 extern volatile uint32_t native_adreno_stall_mem[4 + 3 * 17 + 4], native_adreno_stall_find[14];
 extern volatile uint32_t native_adreno_stall_br_ib2[17];
+extern volatile uint64_t native_adreno_owner_time[4];
 volatile uint32_t native_gpu_dcvs[15];
 }
 
@@ -611,6 +612,11 @@ static void jobsReport(void)
     const volatile uint32_t *times = native_adreno_job_time;
     printf("tb321fu gpu: metal jobs, timed %u stamped %u, over 8 ms %u 16 ms %u 33 ms %u 100 ms %u, longest %u us, "
            "slow %u\n", times[0], times[1], times[2], times[3], times[4], times[5], times[6], times[7]);
+    printf("tb321fu gpu: metal windowserver, jobs %u ms %llu, others %u ms %llu\n",
+           static_cast<uint32_t>(native_adreno_owner_time[0]),
+           static_cast<unsigned long long>(native_adreno_owner_time[1] / 1000),
+           static_cast<uint32_t>(native_adreno_owner_time[2]),
+           static_cast<unsigned long long>(native_adreno_owner_time[3] / 1000));
     uint64_t jobs[8][8];
     uint32_t numbers[8];
     bool whole[8];

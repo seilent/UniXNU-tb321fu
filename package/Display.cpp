@@ -38,6 +38,7 @@ extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" volatile uint64_t native_legacy_half_rows[11];
 extern "C" volatile uint32_t native_legacy_refused[16];
+extern "C" volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_half_first[5];
@@ -45,6 +46,8 @@ extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" int native_tb321fu_tasks_copy_thread(void);
+extern "C" void native_tb321fu_tasks_swap_accepted(void);
+extern "C" void native_tb321fu_tasks_swap_cores(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system, int *cpu);
 extern "C" void native_tb321fu_tasks_copier(int slot);
@@ -327,6 +330,20 @@ static void loadReport(void)
            "last %u to %u\n", (unsigned long long)half[0], (unsigned long long)half[1], (unsigned long long)half[4],
            (unsigned long long)half[2], milliseconds(half[3]), milliseconds(half[5]), (uint32_t)(half[6] >> 32),
            (uint32_t)half[6]);
+    uint64_t waits[5], gaps[8];
+    for (unsigned i = 0; i < 5; i++) {
+        waits[i] = native_legacy_frame_waits[i];
+    }
+    for (unsigned i = 0; i < 8; i++) {
+        gaps[i] = native_legacy_frame_gaps[i];
+    }
+    printf("tb321fu display: gaps, under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u\n", (uint32_t)gaps[0],
+           (uint32_t)gaps[1], (uint32_t)gaps[2], (uint32_t)gaps[3], (uint32_t)gaps[4], (uint32_t)gaps[5],
+           (uint32_t)gaps[6], (uint32_t)gaps[7]);
+    printf("tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n",
+           (unsigned long long)waits[0], (unsigned long long)waits[1], (unsigned long long)waits[2],
+           (unsigned long long)waits[3], (unsigned long long)waits[4]);
+    native_tb321fu_tasks_swap_cores();
     static bool firstShown;
     if (!firstShown && __atomic_load_n(&native_legacy_half_first[0], __ATOMIC_ACQUIRE)) {
         firstShown = true;
@@ -501,7 +518,7 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
         native_legacy_swap_stage(0);
         __atomic_fetch_add(&native_legacy_swap_accepted_count, 1, __ATOMIC_RELAXED);
         lastSwap = mach_absolute_time();
-        native_tb321fu_tasks_copy_thread();
+        native_tb321fu_tasks_swap_accepted();
     } else {
         __atomic_fetch_add(&native_legacy_swap_rejected_count, 1, __ATOMIC_RELAXED);
         native_legacy_swap_rejected_reason = reason;

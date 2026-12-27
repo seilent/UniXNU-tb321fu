@@ -112,47 +112,48 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
   kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, the formats
   of the display's cpu, core, armcpu, swap thread, half rows, first half swap, held copies, held waits, copy parts, copy
-  fences, copy rows, copy band, panel map, refused swap, cores, task, top, threads, wait, shots, scheduler, gic typer,
-  ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot lines, the copier's
-  panic text, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map` and `tb321fu-cores` strings, so the
-  display, its report lines, the core preference, the row compare, the held copies, their checks and the copier's core
-  are compiled in. The kernel also holds the format of the USB console's status line for stages with a storage argument,
-  which ends `smmu not read beside storage`. `_native_software_aes_load` and `_native_software_aes_start` are defined,
-  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and NativeAES's static initializer
-  between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel holds the
-  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
-  `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
-  its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu net: Ethernet controller
-  started, hardware address` string, so the Ethernet controller is compiled in. `_native_tb321fu_gpu_start` is defined,
-  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu
-  gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu: level %u step %u %s, %s` strings, with the
-  fields and the two refusals of level 7's perf vote, so the GPU power ladder is compiled in. `_native_adreno_publish`,
-  `_native_gpu_dcvs` and `_native_gop_handoff_call` are defined and the kernel holds the 27 `tb321fu gpu: metal` line
-  formats, so the Metal device, its report lines and its hang lines are compiled in. The kernel also holds the names and
-  the sha256 of the GMU, SQE and zap firmware that `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each
-  pin's mode and size. `_native_touch_load`, `_native_touch_start` and `_native_gpu_ladder` are defined,
-  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the touch device's static
-  initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel
-  holds the `tb321fu-touch` string, the 38 `tb321fu touch:` line formats and the names of the touch thread's 34
-  refusals, so the touch thread, its beat thread and its HID device are compiled in. `_native_ufs_touch_stream`,
-  `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`,
-  `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds
-  the `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
-  stream route and the touch banks, so ShengUfs's two touch streams are compiled in. `ArmSmmu4KBuild`,
-  `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references
-  the storage build finds in `NativeUfs.o`. `_tb321fu_usb_console_shipped` is defined, so the USB console's wait before
-  the first touch transfer is compiled in. The kernel holds the name and the sha256 of the touch firmware that
-  `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's
-  performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and
-  refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`,
-  `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily,
-  IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds
-  IOGraphicsFamily. The check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice,
-  IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a
-  collection without IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward
-  branch loops over, `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py`
-  expands the stream again and compares it with `kernel.macho` before it writes it.
+  fences, copy rows, copy band, panel map, refused swap, cores, gaps, waits, swap cores, faults, task, top, threads,
+  wait, shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and
+  first shot lines, the copier's panic text, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map` and
+  `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
+  their checks and the copier's core are compiled in. The kernel also holds the format of the USB console's status line
+  for stages with a storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
+  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
+  registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
+  are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
+  controller's static initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the
+  second, and the kernel holds the `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet
+  controller is compiled in. `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and
+  the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s`
+  and `tb321fu gpu: level %u step %u %s, %s` strings, with the fields and the two refusals of level 7's perf vote, so
+  the GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs` and `_native_gop_handoff_call` are
+  defined and the kernel holds the 28 `tb321fu gpu: metal` line formats, so the Metal device, its report lines and its
+  hang lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and zap firmware that
+  `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
+  `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 38 `tb321fu
+  touch:` line formats and the names of the touch thread's 34 refusals, so the touch thread, its beat thread and its HID
+  device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`,
+  `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and
+  `_native_ufs_touch_faults` are defined and the kernel holds the `NativeUfs: touch stream` and `NativeUfs: touch bank`
+  formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the touch banks, so ShengUfs's two touch
+  streams are compiled in. `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are
+  defined, so the link resolves the kit references the storage build finds in `NativeUfs.o`.
+  `_tb321fu_usb_console_shipped` is defined, so the USB console's wait before the first touch transfer is compiled in.
+  The kernel holds the name and the sha256 of the touch firmware that `check-tb321fu-payload.py` pins, and
+  `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's performance levels and the bandwidth
+  table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and refuses a level whose peak bandwidth
+  the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`, `37550105` and `3fff0106`. The kernel
+  collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily, IOTimeSyncFamily,
+  IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds IOGraphicsFamily. The check prints which
+  fileset entry's defined symbols hold the metaclass of IOHIDDevice, IOHIDEventService, IOHIDEventDriver and
+  AppleMultitouchDevice, and the entries with no symbol table, and refuses a collection without IOHIDDevice. For
+  `flush_dcache64` the check prints the operation of the first `dc` that a backward branch loops over, `civac`, `cvac`
+  or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py` expands the stream again and
+  compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
   to 7t and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the
@@ -381,8 +382,10 @@ conversion and the second hashes. `0008-half-rate-60.patch` raises the rate's ca
 refuses a frame that is not 1600x2560. `0009-sizes-that-fit.patch` gives macOS a largest scale of 1 in both directions
 and the panel's width as the widest source, so macOS is told not to offer sizes the display has to stretch. The patch
 also keeps the first refused frame after an accepted one, up to 8 a boot, and the display prints each as `tb321fu
-display: refused swap`, with the reason, both rectangles, the frame's size and the surface's size and format. The
-package run applies all nine, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
+display: refused swap`, with the reason, both rectangles, the frame's size and the surface's size and format.
+`0010-frame-times.patch` counts the times between accepted frames in eight ranges, and sums for each half float frame
+shown the time from its acceptance to the hand over to the copier, to the start of its copy and to its end. The package
+run applies all ten, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
 GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`. With
 `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers
 the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
@@ -397,29 +400,32 @@ whether XNU still refuses to signal it, and the copier's calls and the swap thre
 counters; the swap thread's process, run state, wait, CPU time and last core; the half float rows converted and skipped,
 the full passes and the hash and map times; the held copies by how they ended, the swap timeouts and the rate; the held
 frames' waits for their copy and for the hand back, the kicks refused while a copy was owed and the kicks from outside
-the work loop; the flush, release, conversion and second hash times, the copier thread's CPU time and the swap thread's
-state at the copies; from the first accepted swap, the copies checked against their swap's GPU fence, begun behind it
-and unknown, the largest gap, with `fb-half-checks=1` the rows whose hash moved during their copy, and the copies with a
-moved row by how they began, with the last one's rows, time and kind, or `none` before the first; once, the first half
-float swap's stride, allocation, length and size; the CPU time of WindowServer, loginwindow, Dock, Finder, `log`, `logd`
-and kernel_task; the 3 other processes whose CPU time rose most since the last report; with `tb321fu-cores`, the
-scheduler's preferred and avoided cores; the threads of Dock and Finder by run state, with the first thread's state,
-wait and last core; for each of the two, the first thread's wait and its owner from an in-kernel stackshot of the
-process, with the stackshot's time; and a shots line. A stackshot stops the other cores with an IPI and leaves out a
-core it cannot signal, so while more than one core runs a report takes none if a running core still refuses signals.
-With one core running there is no other core to signal, and the report takes its stackshots. With more than one core the
-two process stackshots come at most once a minute. The shots line gives the stackshots taken, their inner and outer
-times and the longest outer one, whether they waited for the minute, the reports held by a core that refuses signals,
-the stackshots refused while another one held the stackshot lock, and the running cores and those that refuse signals.
-The first report that may take stackshots also takes one of kernel_task and prints its time, its result and its inner
-and outer times. The first report prints the scheduler's name once, and the first report at 60 s or later prints the
-GIC's line count and each core's IPI SPI as the distributor then holds it: set, group, edge, enabled and route. The
-first report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit words. The copier prints
-its start once. While the busy count is above 0, up to 8 of the busy services with no busy child follow, 3 to a line,
-each with its class and its own count. The third report in a row with the same busy services also prints, once, the
-first one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each with its
-class, bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one. Each of
-these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
+the work loop; the time between two accepted frames, counted by range in milliseconds; the summed times of the frames
+shown, each from the frame's acceptance: to the hand over, to the copy's start, to its end and to the next accepted
+frame; the core of WindowServer's swap thread at each accepted frame and its priority; the flush, release, conversion
+and second hash times, the copier thread's CPU time and the swap thread's state at the copies; from the first accepted
+swap, the copies checked against their swap's GPU fence, begun behind it and unknown, the largest gap, with
+`fb-half-checks=1` the rows whose hash moved during their copy, and the copies with a moved row by how they began, with
+the last one's rows, time and kind, or `none` before the first; once, the first half float swap's stride, allocation,
+length and size; the CPU time of WindowServer, loginwindow, Dock, Finder, `log`, `logd` and kernel_task; the page-ins
+and decompressions of the system and WindowServer's own faults and page-ins; the 3 other processes whose CPU time rose
+most since the last report; with `tb321fu-cores`, the scheduler's preferred and avoided cores; the threads of Dock and
+Finder by run state, with the first thread's state, wait and last core; for each of the two, the first thread's wait and
+its owner from an in-kernel stackshot of the process, with the stackshot's time; and a shots line. A stackshot stops the
+other cores with an IPI and leaves out a core it cannot signal, so while more than one core runs a report takes none if
+a running core still refuses signals. With one core running there is no other core to signal, and the report takes its
+stackshots. With more than one core the two process stackshots come at most once a minute. The shots line gives the
+stackshots taken, their inner and outer times and the longest outer one, whether they waited for the minute, the reports
+held by a core that refuses signals, the stackshots refused while another one held the stackshot lock, and the running
+cores and those that refuse signals. The first report that may take stackshots also takes one of kernel_task and prints
+its time, its result and its inner and outer times. The first report prints the scheduler's name once, and the first
+report at 60 s or later prints the GIC's line count and each core's IPI SPI as the distributor then holds it: set,
+group, edge, enabled and route. The first report at 840 s or later prints each core's IPI SPI route once more, as its
+two 32-bit words. The copier prints its start once. While the busy count is above 0, up to 8 of the busy services with
+no busy child follow, 3 to a line, each with its class and its own count. The third report in a row with the same busy
+services also prints, once, the first one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue
+that match it, each with its class, bundle id and probe score, going on in `tb321fu display: candidates+` lines when
+they do not fit on one. Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
@@ -519,10 +525,10 @@ each client holds, each calling process's calls entered and returned with its ol
 their owners, the VM's page counts, the ring's pointers with the GPU's cycle, busy and always on counters, 32 reads of
 `RBBM_STATUS` 1 ms apart while GX is on, each counted by whether a job was pending and which blocks were busy, with bit
 0, the CX AHB master, left out of the idle test, and how many reads had bit 0 clear, the GPU jobs by run time with the 8
-longest, and the near misses, the hang checks that found the next job running 500 ms or more with no job retired in that
-time. A GPU hang prints a `tb321fu gpu: metal fault` line, then the job it hung on, the GPU's live registers when GX is
-on, the command processor's state at the stall and 16 ring words around its read
-pointer, and ends the GPU for the boot, since the port makes no GPU reset.
+longest, the jobs and GPU time of WindowServer and of all other processes, and the near misses, the hang checks that
+found the next job running 500 ms or more with no job retired in that time. A GPU hang prints a `tb321fu gpu: metal
+fault` line, then the job it hung on, the GPU's live registers when GX is on, the command processor's state at the stall
+and 16 ring words around its read pointer, and ends the GPU for the boot, since the port makes no GPU reset.
 
 Before each step that touches the hardware, levels 3 to 10 print a `tb321fu gpu: level <n> step <m> <name>, ...` line
 with the values it starts from, seven of them at level 3. The ladder waits 100 ms after each start and step line, so the

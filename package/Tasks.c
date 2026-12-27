@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <arm/cpu_data_internal.h>
 #include <kern/clock.h>
+#include <kern/counter.h>
 #include <kern/cpu_number.h>
 #include <kern/debug.h>
 #include <kern/kalloc.h>
@@ -31,6 +32,11 @@
 #define TASKS_CPUS 8
 #define TASKS_COPIER_CPU 7
 #define TASKS_SHOT_GAP_NS (60ULL * NSEC_PER_SEC)
+
+SCALABLE_COUNTER_DECLARE(vm_statistics_pageins)
+SCALABLE_COUNTER_DECLARE(vm_statistics_decompressions)
+
+volatile int native_tb321fu_swap_pid;
 
 struct proc;
 extern void proc_iterate(unsigned int flags, int (*callout)(struct proc *, void *), void *arg,
@@ -90,6 +96,8 @@ struct tasks_walk {
 	struct tasks_named named[6];
 	struct tasks_threads threads[2];
 	struct tasks_top top[3];
+	uint64_t faults;
+	uint64_t pageins;
 };
 
 static const char *const tasks_names[6] = {"WindowServer", "loginwindow", "Dock", "Finder", "log", "logd"};
@@ -106,6 +114,7 @@ static int tasks_shot_done;
 static int tasks_sched_done;
 static uint32_t tasks_copier_cpu[TASKS_CPUS];
 static uint32_t tasks_swap_cpu[TASKS_CPUS];
+static uint32_t tasks_accept_cpu[TASKS_CPUS];
 static uint64_t tasks_shots_at;
 static uint32_t tasks_unsignalled;
 static uint32_t tasks_owned;
@@ -156,6 +165,7 @@ native_tb321fu_tasks_copy_thread(void)
 		if (__atomic_compare_exchange_n(&tasks_swap_thread, &none, thread, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 			tasks_swap_tid = thread_tid(thread);
 			tasks_swap_pid = proc_selfpid();
+			native_tb321fu_swap_pid = tasks_swap_pid;
 			__atomic_store_n(&tasks_swap_ready, 1, __ATOMIC_RELEASE);
 			kept = thread;
 		} else {
@@ -164,6 +174,23 @@ native_tb321fu_tasks_copy_thread(void)
 		}
 	}
 	return thread == kept;
+}
+
+void
+native_tb321fu_tasks_swap_accepted(void)
+{
+	if (native_tb321fu_tasks_copy_thread()) {
+		tasks_accept_cpu[cpu_number() & (TASKS_CPUS - 1)]++;
+	}
+}
+
+void
+native_tb321fu_tasks_swap_cores(void)
+{
+	const uint32_t *cores = tasks_accept_cpu;
+	const int priority = __atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE) ? tasks_swap_thread->sched_pri : -1;
+	printf("tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n", cores[0], cores[1], cores[2], cores[3],
+	    cores[4], cores[5], cores[6], cores[7], priority);
 }
 
 static void
@@ -404,6 +431,10 @@ tasks_callout(struct proc *p, void *arg)
 		named->system += system;
 		if (pid > named->pid) {
 			named->pid = pid;
+			if (i == 0) {
+				walk->faults = counter_load(&task->faults);
+				walk->pageins = counter_load(&task->pageins);
+			}
 			if (i == 2 || i == 3) {
 				tasks_threads_of(task, pid, &walk->threads[i - 2]);
 			}
@@ -626,6 +657,9 @@ native_tb321fu_tasks_report(void)
 	struct recount_times_mach kernel = recount_task_times(kernel_task);
 	printf("tb321fu display: task %.16s, count %u pid %d, user %u system %u ms\n", "kernel_task", 1U, 0,
 	    tasks_ms(kernel.rtm_user), tasks_ms(kernel.rtm_system));
+	printf("tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n",
+	    counter_load(&vm_statistics_pageins), counter_load(&vm_statistics_decompressions), tasks_names[0], walk.faults,
+	    walk.pageins);
 	for (unsigned i = 0; i < 3; i++) {
 		if (walk.top[i].pid && walk.top[i].ms) {
 			printf("tb321fu display: top %u %.16s pid %d, %u ms since the last report\n", i + 1, walk.top[i].name,

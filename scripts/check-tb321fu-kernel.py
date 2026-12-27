@@ -64,6 +64,10 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: armcpu %s\n',
            b'tb321fu display: shots %u, inner %u us outer %u us, longest outer %u us, skipped %u, unsignalled %u, '
            b'owned %u, gate running %u disabled %u\n',
+           b'tb321fu display: gaps, under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u\n',
+           b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
+           b'tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n',
+           b'tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n',
            b'tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, '
            b'surface %u by %u format %08x planes %u\n',
            b'tb321fu display: cores preferred %llx avoided %llx, last %d\n',
@@ -126,7 +130,8 @@ GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level 
        b'tb321fu gpu: metal ring, fence %u, rptr %08x wptr %08x shadow %08x, cycles %llu busy %llu always %llu, '
        b'sel %08x\n', b'tb321fu gpu: metal ring, fence %u, shadow %08x, busy %llu, gx off\n',
        b'tb321fu gpu: metal jobs, timed %u stamped %u, over 8 ms %u 16 ms %u 33 ms %u 100 ms %u, longest %u us, '
-       b'slow %u\n', b'tb321fu gpu: metal long jobs, %u %u %u %u %u %u %u %u\n',
+       b'slow %u\n', b'tb321fu gpu: metal windowserver, jobs %u ms %llu, others %u ms %llu\n',
+       b'tb321fu gpu: metal long jobs, %u %u %u %u %u %u %u %u\n',
        b'tb321fu gpu: metal long job %u, number %u fence %u ibs %u ring %u src %u replays %u, %u us, ib %u bytes, '
        b'pid %d level %u, queued to retire %llu us\n',
        b'tb321fu gpu: metal checks, near %u, last %u ms longest %u ms\n',

@@ -149,8 +149,16 @@ VIEWS = {
          '        log(stall_fence,3,pending,r0&0xffff,w0);\n'
          '    }\n',
          '    if(kick_due && !working)stall_stage=1;\n', 1),
+        ('    if(!source)return;\n    const uint32_t n=native_adreno_job_time[0];\n',
+         '    if(!source)return;\n'
+         '    const unsigned whose=job.owner && job.owner==native_tb321fu_swap_pid?0:2;\n'
+         '    native_adreno_owner_time[whose]=native_adreno_owner_time[whose]+1;\n'
+         '    native_adreno_owner_time[whose+1]=native_adreno_owner_time[whose+1]+us;\n'
+         '    const uint32_t n=native_adreno_job_time[0];\n', 1),
         ('extern "C" {volatile uint32_t native_adreno_stall_hang;}\n',
          'extern "C" {volatile uint32_t native_adreno_stall_hang;}\n'
+         'extern "C" {volatile uint64_t native_adreno_owner_time[4];}\n'
+         'extern "C" volatile int native_tb321fu_swap_pid;\n'
          'extern "C" {volatile uint64_t native_adreno_hang_watch[4],native_adreno_hung_job[8];'
          'volatile uint32_t native_adreno_stall_br_ib2[17];}\n', 1),
         ('    if(fence!=hang_fence_) {hang_fence_=fence;progress_retries_=0;return kIOReturnSuccess;}\n'
