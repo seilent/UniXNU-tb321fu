@@ -1,0 +1,38 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 7cf027f..f1ef21e 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -738,7 +738,7 @@ public:
+     }
+     bool startHeld() {
+         unsigned rate=4;PE_parse_boot_argn("fb-half-rate",&rate,sizeof(rate));
+-        if(rate>20)rate=20;
++        if(rate>60)rate=60;
+         native_legacy_half_rate=rate;
+         if(!rate)return true;
+         nanoseconds_to_absolutetime(1000000000ull/rate,&heldInterval);
+diff --git a/Test/request-state.c b/Test/request-state.c
+index c184524..e1e46a2 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -173,5 +173,18 @@ int main(void) {
+     assert(native_legacy_half_slot(1149,900,250)==1150);
+     assert(native_legacy_half_slot(1150,900,250)==1150);
+     assert(native_legacy_half_slot(5000,900,250)==5000);
++    {
++        const uint64_t slot=19200000/60;
++        uint64_t last=1000;
++        assert(slot==320000);
++        for(unsigned i=0;i<60;++i) {
++            const uint64_t at=native_legacy_half_slot(last+slot/2,last,slot);
++            assert(at==last+slot);
++            last=at;
++        }
++        assert(last==1000+19200000);
++        assert(native_legacy_half_slot(last+slot,last,slot)==last+slot);
++        assert(native_legacy_half_slot(last+2*slot,last,slot)==last+2*slot);
++    }
+     return 0;
+ }
