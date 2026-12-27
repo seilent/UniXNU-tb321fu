@@ -5,6 +5,7 @@
 
 using namespace tb321fu;
 
+extern "C" void native_tb321fu_heat_map(void);
 extern "C" void native_tb321fu_heat_report(void);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count);
 extern "C" int native_tb321fu_heat(void);
@@ -70,6 +71,7 @@ static_assert(sensors() == 24, "ten sensors of cores 2 to 6, five of cores 7, 0 
 
 static Window tsens, clocks[kClockDomains];
 static volatile bool mapped, clocked;
+static bool claimed;
 static uint32_t tables[kClockDomains][kRows], plain[kClockDomains];
 
 static uint32_t readHeat(int hottest[kGroups], uint32_t &at)
@@ -199,14 +201,24 @@ static void clocksReport(void)
            busy[2], busy[3], ceiling[0], ceiling[1], ceiling[2], ceiling[3]);
 }
 
+void native_tb321fu_heat_map(void)
+{
+    if (__atomic_exchange_n(&claimed, true, __ATOMIC_ACQ_REL)) {
+        return;
+    }
+    if (mapWindow(tsens, kTsens, kTsensBytes, false)) {
+        __atomic_store_n(&mapped, true, __ATOMIC_RELEASE);
+    } else {
+        __atomic_store_n(&claimed, false, __ATOMIC_RELEASE);
+    }
+}
+
 void native_tb321fu_heat_report(void)
 {
-    if (!mapped) {
-        if (!mapWindow(tsens, kTsens, kTsensBytes, false)) {
-            printf("tb321fu heat: not mapped\n");
-            return;
-        }
-        __atomic_store_n(&mapped, true, __ATOMIC_RELEASE);
+    native_tb321fu_heat_map();
+    if (!__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
+        printf("tb321fu heat: not mapped\n");
+        return;
     }
     int hottest[kGroups];
     uint32_t at = 0;

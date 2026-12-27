@@ -204,12 +204,13 @@ static void writer(void *arg, wait_result_t result) {
     ok &= message;
     if (ok) ++h.slots_written;
     else ++h.write_errors;
-    h.uptime_s = now; h.rounds = ++boot_log_rounds; h.state = boot_log_state;
+    h.uptime_s = now; h.rounds = boot_log_rounds + 1; h.state = boot_log_state;
     if (!(h.rounds % 30)) h.gpt_last = native_ufs_store_gpt_check();
     memset(boot_log_buffer, 0, LogBlock);
     memcpy(boot_log_buffer, &h, sizeof h);
     ok &= native_ufs_log_write(0, 1, boot_log_buffer);
     ok &= native_ufs_log_sync();
+    boot_log_rounds = h.rounds;
     if (!ok) boot_log_errors = ++errors;
     else errors = 0;
     if (errors >= LogMaxErrors) {

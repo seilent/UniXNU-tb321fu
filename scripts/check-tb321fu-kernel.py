@@ -24,7 +24,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
            '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch',
            '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
-           '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts')
+           '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts', '_tb321fu_smc',
+           '_tb321fu_power_returned', '_tb321fu_power_reset_now', '_tb321fu_wdt_beats', '_native_tb321fu_heat_map')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -36,6 +37,15 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
            b'apfs-boot-shim\0', b'NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n',
            b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
            b'%u %u %u, smr %u, %.32s\n', *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
+HOLD = (b'tb321fu-hold\0', b'tb321fu-heat-test\0', b'tb321fu power: %s asked\n',
+        b'tb321fu power: PSCI %x after %u ms\n',
+        b'tb321fu power: returned %lld, the watchdog bites within 30 s\n',
+        b'tb321fu power: PSCI off %d reset %d, handler %s\n', b'tb321fu %s: cpu %d gpu %d',
+        b'tb321fu watchdog: no watchdog, PSCI reset\n',
+        b'tb321fu watchdog: ping %u at %u s, result %d, beats %u, longest gap %u s\n',
+        b'tb321fu watchdog: beats %u, longest gap %u s\n',
+        b'tb321fu watchdog: no pings: %s, at %u s after %u pings, last beat %u s ago of %u, cpu %d gpu %d, the '
+        b'watchdog bites within %u s\n')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0',
              b'AppleKeyStore: selector %u returned %#x for %s pid %d\n',
              b'AppleKeyStore: 64 refused calls printed, later new ones are not\n')
@@ -583,8 +593,8 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + USB + AES + NET + GPU +
-                           TOUCH)
+              for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET +
+                           GPU + TOUCH)
               if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
@@ -728,7 +738,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + USB + AES + NET + GPU + TOUCH:
+    for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET + GPU + TOUCH:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -789,6 +799,7 @@ def main():
     print('text fixup: ' + ', '.join(repr(text) for text in FIXUP) + ' in the kernel; each with a changed byte refused')
     print('pictures and tour: ' + ', '.join(repr(text) for text in PICTURE + TOUR) +
           ' in the kernel; each with a changed byte refused')
+    print('hold: ' + ', '.join(repr(text) for text in HOLD) + ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('usb console: ' + ', '.join(repr(text) for text in USB) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')

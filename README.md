@@ -242,6 +242,18 @@ after the takeover, and the bite 20 to 30 s later lands in fastboot. Without `au
 and masks interrupts in that thread a second later, a hang for the watchdog to end. The takeover, the pings of the first
 minute and one a minute after it, and the deadline or the hang each print a `tb321fu watchdog:` line on the console.
 
+`tb321fu-hold.patch` is for a system that stays on. With `tb321fu-hold=1` the same thread also looks after the tablet
+every 2 s, and `autoreset=0` means no deadline. The pings stop, and the watchdog bites, when a CPU or GPU sensor reads
+110 degrees or more twice in a row, when either group has had no valid sensor for a minute, when a shutdown takes longer
+than 120 s, when XNU begins to stop cores for a sleep, when three pings in a row are refused, or, without a deadline,
+when user space gives no sign of life: no first one within 900 s, or none for 600 s. `osfmk/arm64/tb321fu_hold.h` holds
+these rules, and `scripts/ufs-cases/Hold.cpp` runs them at every build. A `tb321fu watchdog: no pings:` line names the
+reason, and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the kernel resets
+at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
+`osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
+the log on Data, stops the other cores and makes the call. In a panic it does nothing, so the panic text stays until the
+bite.
+
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
 
@@ -1216,7 +1228,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
-  `patches/xnu-12377/tb321fu-avoided-cores.patch`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
+  `patches/xnu-12377/tb321fu-avoided-cores.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
+  `patches/xnu-12377/tb321fu-hold.patch`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
   `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
   from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
   (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of

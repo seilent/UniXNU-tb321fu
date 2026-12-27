@@ -1,0 +1,531 @@
+diff --git a/osfmk/arm64/tb321fu_hold.h b/osfmk/arm64/tb321fu_hold.h
+new file mode 100644
+index 0000000..8424909
+--- /dev/null
++++ b/osfmk/arm64/tb321fu_hold.h
+@@ -0,0 +1,190 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++
++#define TB321FU_HOLD_NO_HEAT	(-9999)
++#define TB321FU_HOLD_HOT	1100
++#define TB321FU_HOLD_HEAT_TEST	1000
++#define TB321FU_HOLD_HOT_READS	2U
++#define TB321FU_HOLD_BLIND_FROM	120U
++#define TB321FU_HOLD_BLIND	60U
++#define TB321FU_HOLD_BEAT_FIRST	900U
++#define TB321FU_HOLD_BEAT_LAST	600U
++#define TB321FU_HOLD_SHUTDOWN	120U
++#define TB321FU_HOLD_LOOK	2U
++#define TB321FU_HOLD_PING	10U
++#define TB321FU_HOLD_REFUSED	3U
++#define TB321FU_HOLD_OFTEN	2400U
++
++#define TB321FU_PSCI_OFF	0x84000008U
++#define TB321FU_PSCI_RESET	0x84000009U
++#define TB321FU_PSCI_FEATURES	0x8400000AU
++#define TB321FU_CLOCK_AHEAD	120ULL
++#define TB321FU_CLOCK_LAST	4102444800ULL
++
++#ifdef KERNEL
++extern volatile uint32_t tb321fu_power_returned, tb321fu_wdt_beats, boot_log_rounds;
++uint64_t tb321fu_smc(uint64_t function, uint64_t argument, uint64_t *second);
++void tb321fu_power_reset_now(void);
++#endif
++
++enum tb321fu_hold_end {
++	TB321FU_HOLD_ON,
++	TB321FU_HOLD_END_DEADLINE,
++	TB321FU_HOLD_END_BEAT_FIRST,
++	TB321FU_HOLD_END_BEAT_LAST,
++	TB321FU_HOLD_END_SHUTDOWN,
++	TB321FU_HOLD_END_SLEEP,
++	TB321FU_HOLD_END_HEAT,
++	TB321FU_HOLD_END_NO_HEAT,
++	TB321FU_HOLD_END_RETURNED,
++	TB321FU_HOLD_END_REFUSED,
++};
++
++struct tb321fu_hold {
++	uint32_t deadline, heat_test;
++	uint32_t beats, beat_at, gap, hot, blind_at, shutdown_at, ping_at, refused;
++	bool blind, shutting;
++};
++
++struct tb321fu_look {
++	uint32_t now, beats;
++	int cpu, gpu;
++	bool shutting, sleeping, returned;
++};
++
++static inline enum tb321fu_hold_end
++tb321fu_hold_heat(struct tb321fu_hold *hold, const struct tb321fu_look *look)
++{
++	const bool raised = hold->heat_test != 0 && look->now >= hold->heat_test;
++	const int limit = TB321FU_HOLD_HOT - (raised ? TB321FU_HOLD_HEAT_TEST : 0);
++
++	if (look->cpu == TB321FU_HOLD_NO_HEAT || look->gpu == TB321FU_HOLD_NO_HEAT) {
++		if (!hold->blind) {
++			hold->blind = true;
++			hold->blind_at = look->now;
++		}
++	} else {
++		hold->blind = false;
++	}
++	hold->hot = look->cpu >= limit || look->gpu >= limit ? hold->hot + 1 : 0;
++	if (hold->hot >= TB321FU_HOLD_HOT_READS) {
++		return TB321FU_HOLD_END_HEAT;
++	}
++	return hold->blind && look->now >= TB321FU_HOLD_BLIND_FROM &&
++	       look->now - hold->blind_at >= TB321FU_HOLD_BLIND ? TB321FU_HOLD_END_NO_HEAT : TB321FU_HOLD_ON;
++}
++
++static inline enum tb321fu_hold_end
++tb321fu_hold_beat(struct tb321fu_hold *hold, const struct tb321fu_look *look)
++{
++	const uint32_t waited = look->now - hold->beat_at;
++
++	if (look->beats != hold->beats) {
++		if (hold->beats != 0 && waited > hold->gap) {
++			hold->gap = waited;
++		}
++		hold->beats = look->beats;
++		hold->beat_at = look->now;
++		return TB321FU_HOLD_ON;
++	}
++	if (hold->deadline != 0) {
++		return TB321FU_HOLD_ON;
++	}
++	if (hold->beats == 0) {
++		return waited >= TB321FU_HOLD_BEAT_FIRST ? TB321FU_HOLD_END_BEAT_FIRST : TB321FU_HOLD_ON;
++	}
++	return waited >= TB321FU_HOLD_BEAT_LAST ? TB321FU_HOLD_END_BEAT_LAST : TB321FU_HOLD_ON;
++}
++
++static inline enum tb321fu_hold_end
++tb321fu_hold_step(struct tb321fu_hold *hold, const struct tb321fu_look *look)
++{
++	const enum tb321fu_hold_end heat = tb321fu_hold_heat(hold, look);
++	const enum tb321fu_hold_end beat = tb321fu_hold_beat(hold, look);
++
++	if (look->shutting && !hold->shutting) {
++		hold->shutting = true;
++		hold->shutdown_at = look->now;
++	}
++	if (hold->refused >= TB321FU_HOLD_REFUSED) {
++		return TB321FU_HOLD_END_REFUSED;
++	}
++	if (look->returned) {
++		return TB321FU_HOLD_END_RETURNED;
++	}
++	if (look->sleeping) {
++		return TB321FU_HOLD_END_SLEEP;
++	}
++	if (heat != TB321FU_HOLD_ON) {
++		return heat;
++	}
++	if (hold->deadline != 0 && look->now >= hold->deadline) {
++		return TB321FU_HOLD_END_DEADLINE;
++	}
++	if (hold->shutting && look->now - hold->shutdown_at >= TB321FU_HOLD_SHUTDOWN) {
++		return TB321FU_HOLD_END_SHUTDOWN;
++	}
++	return hold->shutting ? TB321FU_HOLD_ON : beat;
++}
++
++static inline uint32_t
++tb321fu_hold_gap(const struct tb321fu_hold *hold, uint32_t now)
++{
++	const uint32_t open = hold->beats != 0 ? now - hold->beat_at : 0;
++
++	return open > hold->gap ? open : hold->gap;
++}
++
++static inline uint32_t
++tb321fu_hold_slot(uint32_t now)
++{
++	return now < TB321FU_HOLD_OFTEN ? now / 60 : TB321FU_HOLD_OFTEN / 60 + (now - TB321FU_HOLD_OFTEN) / 600;
++}
++
++static inline void
++tb321fu_hold_answer(struct tb321fu_hold *hold, int32_t result)
++{
++	hold->refused = result != 0 ? hold->refused + 1 : 0;
++}
++
++static inline bool
++tb321fu_hold_ping(struct tb321fu_hold *hold, uint32_t now)
++{
++	if (now < hold->ping_at) {
++		return false;
++	}
++	hold->ping_at = now - now % TB321FU_HOLD_PING + TB321FU_HOLD_PING;
++	return true;
++}
++
++static inline uint32_t
++tb321fu_hold_next(const struct tb321fu_hold *hold, uint32_t now)
++{
++	return now + (hold->hot != 0 ? 1 : TB321FU_HOLD_LOOK);
++}
++
++static inline uint32_t
++tb321fu_power_call(bool panicking, bool halt, bool restart)
++{
++	return panicking || halt == restart ? 0 : halt ? TB321FU_PSCI_OFF : TB321FU_PSCI_RESET;
++}
++
++static inline uint64_t
++tb321fu_clock_next(uint64_t now, const char *text, uint32_t bytes)
++{
++	uint64_t kept = 0;
++
++	if (bytes < 2 || bytes > 12 || text[bytes - 1] != '\n') {
++		return 0;
++	}
++	for (uint32_t at = 0; at + 1 < bytes; at++) {
++		if (text[at] < '0' || text[at] > '9') {
++			return 0;
++		}
++		kept = kept * 10 + (uint64_t)(text[at] - '0');
++	}
++	kept += TB321FU_CLOCK_AHEAD;
++	return kept > now && kept < TB321FU_CLOCK_LAST ? kept : 0;
++}
+diff --git a/osfmk/arm64/tb321fu_power.c b/osfmk/arm64/tb321fu_power.c
+new file mode 100644
+index 0000000..9324f14
+--- /dev/null
++++ b/osfmk/arm64/tb321fu_power.c
+@@ -0,0 +1,89 @@
++// SPDX-License-Identifier: MIT
++#include <arm/cpu_data_internal.h>
++#include <arm64/tb321fu_hold.h>
++#include <kern/clock.h>
++#include <kern/cpu_data.h>
++#include <kern/debug.h>
++#include <kern/misc_protos.h>
++#include <kern/startup.h>
++#include <machine/machine_routines.h>
++#include <pexpert/pexpert.h>
++#include <IOKit/IOPlatformExpert.h>
++
++#define TB321FU_POWER_LOG_MS	5000U
++
++extern void tb321fu_usb_console_panic_drain(void);
++extern int tb321fu_usb_console_shipped(unsigned ms);
++
++volatile uint32_t tb321fu_power_returned;
++
++static void __dead2
++tb321fu_power_park(__unused void *unused)
++{
++	(void)ml_set_interrupts_enabled(FALSE);
++	for (;;) {
++		__asm__ volatile ("wfi");
++	}
++}
++
++static int
++tb321fu_power_halt_restart(unsigned int type)
++{
++	const uint32_t function = tb321fu_power_call(panic_active() != 0, type == kPEHaltCPU, type == kPERestartCPU);
++	const uint32_t rounds = boot_log_rounds;
++	uint32_t waited = 0;
++	int64_t result;
++
++	if (function == 0) {
++		return -1;
++	}
++	printf("tb321fu power: %s asked\n", type == kPEHaltCPU ? "halt" : "restart");
++	for (; waited < TB321FU_POWER_LOG_MS && boot_log_rounds - rounds < 2; waited += 100) {
++		delay_for_interval(100, NSEC_PER_MSEC);
++	}
++	printf("tb321fu power: PSCI %x after %u ms\n", function, waited);
++	(void)tb321fu_usb_console_shipped(500);
++	disable_preemption();
++	for (int cpu = 0; cpu <= ml_get_max_cpu_number(); cpu++) {
++		if (cpu != cpu_number() && CpuDataEntries[cpu].cpu_data_vaddr != NULL) {
++			(void)cpu_xcall(cpu, tb321fu_power_park, (void *)(uintptr_t)&tb321fu_power_returned);
++		}
++	}
++	delay_for_interval(50, NSEC_PER_MSEC);
++	(void)ml_set_interrupts_enabled(FALSE);
++	result = (int32_t)(uint32_t)tb321fu_smc(function, 0, NULL);
++	tb321fu_power_returned = 1;
++	printf("tb321fu power: returned %lld, the watchdog bites within 30 s\n", result);
++	tb321fu_usb_console_panic_drain();
++	for (;;) {
++		__asm__ volatile ("wfi");
++	}
++}
++
++void
++tb321fu_power_reset_now(void)
++{
++	(void)ml_set_interrupts_enabled(FALSE);
++	(void)tb321fu_smc(TB321FU_PSCI_RESET, 0, NULL);
++}
++
++__startup_func
++static void
++tb321fu_power_install(void)
++{
++	uint32_t hold = 0, inherited = 0;
++
++	if (!PE_parse_boot_argn("tb321fu-hold", &hold, sizeof(hold)) || hold != 1 ||
++	    !PE_parse_boot_argn("uefi-watchdog", &inherited, sizeof(inherited)) || inherited != 1) {
++		return;
++	}
++	const int32_t off = (int32_t)(uint32_t)tb321fu_smc(TB321FU_PSCI_FEATURES, TB321FU_PSCI_OFF, NULL);
++	const int32_t reset = (int32_t)(uint32_t)tb321fu_smc(TB321FU_PSCI_FEATURES, TB321FU_PSCI_RESET, NULL);
++	const bool installed = PE_halt_restart == NULL;
++
++	if (installed) {
++		PE_halt_restart = tb321fu_power_halt_restart;
++	}
++	printf("tb321fu power: PSCI off %d reset %d, handler %s\n", off, reset, installed ? "installed" : "not installed");
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_THIRD, tb321fu_power_install);
+diff --git a/osfmk/arm64/tb321fu_watchdog.c b/osfmk/arm64/tb321fu_watchdog.c
+index 354bf11..b249e48 100644
+--- a/osfmk/arm64/tb321fu_watchdog.c
++++ b/osfmk/arm64/tb321fu_watchdog.c
+@@ -1,5 +1,7 @@
+ // SPDX-License-Identifier: MIT
++#include <arm64/tb321fu_hold.h>
+ #include <kern/clock.h>
++#include <kern/debug.h>
+ #include <kern/misc_protos.h>
+ #include <kern/sched.h>
+ #include <kern/startup.h>
+@@ -23,12 +25,20 @@ static bool tb321fu_wdt_early;
+ static int32_t tb321fu_wdt_early_status;
+ static int32_t tb321fu_wdt_early_result;
+ static uint64_t tb321fu_wdt_early_since;
++static bool tb321fu_wdt_held;
++static struct tb321fu_hold tb321fu_wdt_hold;
+ 
+-static int32_t
+-tb321fu_wdt_call(uint64_t function, uint64_t *since_ms)
++volatile uint32_t tb321fu_wdt_beats;
++extern uint32_t system_inshutdown;
++extern void native_tb321fu_heat_map(void);
++extern void native_tb321fu_heat_report(void);
++extern void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count);
++
++uint64_t
++tb321fu_smc(uint64_t function, uint64_t argument, uint64_t *second)
+ {
+ 	register uint64_t x0 __asm__("x0") = function;
+-	register uint64_t x1 __asm__("x1") = 0;
++	register uint64_t x1 __asm__("x1") = argument;
+ 	register uint64_t x2 __asm__("x2") = 0;
+ 	register uint64_t x3 __asm__("x3") = 0;
+ 
+@@ -37,10 +47,22 @@ tb321fu_wdt_call(uint64_t function, uint64_t *since_ms)
+ 	    :
+ 	    : "memory", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16",
+ 	    "x17");
++	if (second != NULL) {
++		*second = x2;
++	}
++	return x0;
++}
++
++static int32_t
++tb321fu_wdt_call(uint64_t function, uint64_t *since_ms)
++{
++	uint64_t second = 0;
++	const int32_t result = (int32_t)(uint32_t)tb321fu_smc(function, 0, &second);
++
+ 	if (since_ms != NULL) {
+-		*since_ms = (uint32_t)x2;
++		*since_ms = (uint32_t)second;
+ 	}
+-	return (int32_t)(uint32_t)x0;
++	return result;
+ }
+ 
+ static bool
+@@ -109,6 +131,106 @@ tb321fu_wdt_thread(__unused void *param, __unused wait_result_t wr)
+ 	    deadline, pings, TB321FU_WDT_TIMEOUT);
+ }
+ 
++static const char *
++tb321fu_wdt_end_name(enum tb321fu_hold_end end)
++{
++	switch (end) {
++	case TB321FU_HOLD_END_DEADLINE:
++		return "deadline";
++	case TB321FU_HOLD_END_BEAT_FIRST:
++		return "beat, first";
++	case TB321FU_HOLD_END_BEAT_LAST:
++		return "beat, last";
++	case TB321FU_HOLD_END_SHUTDOWN:
++		return "shutdown";
++	case TB321FU_HOLD_END_SLEEP:
++		return "sleep";
++	case TB321FU_HOLD_END_HEAT:
++		return "heat";
++	case TB321FU_HOLD_END_NO_HEAT:
++		return "no heat";
++	case TB321FU_HOLD_END_REFUSED:
++		return "pings refused";
++	default:
++		return "PSCI returned";
++	}
++}
++
++static void __dead2
++tb321fu_wdt_heat_stop(enum tb321fu_hold_end end, const struct tb321fu_look *look)
++{
++	const uint32_t rounds = boot_log_rounds;
++
++	native_tb321fu_heat_report();
++	for (uint32_t waited = 0; waited < 6000 && boot_log_rounds - rounds < 2; waited += 100) {
++		delay_for_interval(100, NSEC_PER_MSEC);
++	}
++	panic("tb321fu %s: cpu %d gpu %d", tb321fu_wdt_end_name(end), look->cpu, look->gpu);
++}
++
++static void
++tb321fu_wdt_hold_thread(__unused void *param, __unused wait_result_t wr)
++{
++	struct tb321fu_hold *hold = &tb321fu_wdt_hold;
++	struct tb321fu_look look = {.cpu = TB321FU_HOLD_NO_HEAT, .gpu = TB321FU_HOLD_NO_HEAT};
++	const uint64_t start = tb321fu_wdt_start;
++	uint32_t pings = 0, slot = 0, valid, count;
++	enum tb321fu_hold_end end;
++	int hottest[3];
++
++	thread_set_thread_name(current_thread(), "tb321fu_watchdog");
++	native_tb321fu_heat_map();
++	for (;;) {
++		look.now = tb321fu_wdt_seconds(start);
++		if (tb321fu_wdt_hang != 0 && look.now >= tb321fu_wdt_hang) {
++			printf("tb321fu watchdog: beats %u, longest gap %u s\n", hold->beats, tb321fu_hold_gap(hold, look.now));
++			tb321fu_wdt_hang_now(pings, look.now);
++		}
++		native_tb321fu_heat_read(hottest, &valid, &count);
++		if (valid == 0) {
++			native_tb321fu_heat_map();
++		}
++		look.cpu = hottest[0];
++		look.gpu = hottest[1];
++		look.beats = tb321fu_wdt_beats;
++		look.shutting = system_inshutdown != 0;
++		look.sleeping = ml_is_quiescing();
++		look.returned = tb321fu_power_returned != 0;
++		end = tb321fu_hold_step(hold, &look);
++		if (end != TB321FU_HOLD_ON) {
++			break;
++		}
++		if (tb321fu_hold_ping(hold, look.now)) {
++			const int32_t result = tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
++
++			pings++;
++			tb321fu_hold_answer(hold, result);
++			if (result != 0 || look.now < TB321FU_WDT_QUIET || tb321fu_hold_slot(look.now) != slot) {
++				slot = tb321fu_hold_slot(look.now);
++				printf("tb321fu watchdog: ping %u at %u s, result %d, beats %u, longest gap %u s\n", pings, look.now,
++				    result, hold->beats, tb321fu_hold_gap(hold, look.now));
++			}
++		}
++		clock_delay_until(tb321fu_wdt_at(start, tb321fu_hold_next(hold, look.now)));
++	}
++	printf("tb321fu watchdog: no pings: %s, at %u s after %u pings, last beat %u s ago of %u, cpu %d gpu %d, the "
++	    "watchdog bites within %u s\n", tb321fu_wdt_end_name(end), look.now, pings, look.now - hold->beat_at, hold->beats,
++	    look.cpu, look.gpu, TB321FU_WDT_TIMEOUT);
++	if (end == TB321FU_HOLD_END_HEAT || end == TB321FU_HOLD_END_NO_HEAT) {
++		tb321fu_wdt_heat_stop(end, &look);
++	}
++}
++
++static void
++tb321fu_wdt_unguarded(void)
++{
++	if (tb321fu_wdt_held) {
++		printf("tb321fu watchdog: no watchdog, PSCI reset\n");
++		delay_for_interval(1, NSEC_PER_SEC);
++		tb321fu_power_reset_now();
++	}
++}
++
+ __startup_func
+ static void
+ tb321fu_wdt_early_ping(void)
+@@ -133,10 +255,12 @@ tb321fu_wdt_takeover(void)
+ 	uint64_t since = 0;
+ 	thread_t thread;
+ 	int32_t result;
++	uint32_t hold = 0;
+ 
+ 	if (!tb321fu_wdt_wanted()) {
+ 		return;
+ 	}
++	tb321fu_wdt_held = PE_parse_boot_argn("tb321fu-hold", &hold, sizeof(hold)) && hold == 1;
+ 	if (tb321fu_wdt_early && tb321fu_wdt_early_status != 0) {
+ 		printf("tb321fu watchdog: early status %d, no early ping\n", tb321fu_wdt_early_status);
+ 	} else if (tb321fu_wdt_early) {
+@@ -146,11 +270,13 @@ tb321fu_wdt_takeover(void)
+ 	if (!PE_parse_boot_argn("autoreset", &tb321fu_wdt_deadline, sizeof(tb321fu_wdt_deadline))) {
+ 		printf("tb321fu watchdog: autoreset missing, not taken over, the watchdog bites within %u s\n",
+ 		    TB321FU_WDT_TIMEOUT);
++		tb321fu_wdt_unguarded();
+ 		return;
+ 	}
+-	if (tb321fu_wdt_deadline == 0 || tb321fu_wdt_deadline > TB321FU_WDT_DEADLINE_MAX) {
++	if ((tb321fu_wdt_deadline == 0 && !tb321fu_wdt_held) || tb321fu_wdt_deadline > TB321FU_WDT_DEADLINE_MAX) {
+ 		printf("tb321fu watchdog: autoreset %u outside 1 to %u s, not taken over, the watchdog bites within %u s\n",
+ 		    tb321fu_wdt_deadline, TB321FU_WDT_DEADLINE_MAX, TB321FU_WDT_TIMEOUT);
++		tb321fu_wdt_unguarded();
+ 		return;
+ 	}
+ 	PE_parse_boot_argn("uefi-watchdog-hang", &tb321fu_wdt_hang, sizeof(tb321fu_wdt_hang));
+@@ -158,17 +284,23 @@ tb321fu_wdt_takeover(void)
+ 	if (result != 0) {
+ 		printf("tb321fu watchdog: status %d, not taken over, the watchdog bites within %u s\n",
+ 		    result, TB321FU_WDT_TIMEOUT);
++		tb321fu_wdt_unguarded();
+ 		return;
+ 	}
+ 	result = tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
+ 	if (result != 0) {
+ 		printf("tb321fu watchdog: ping %d, not taken over, the watchdog bites within %u s\n",
+ 		    result, TB321FU_WDT_TIMEOUT);
++		tb321fu_wdt_unguarded();
+ 		return;
+ 	}
+ 	tb321fu_wdt_start = mach_absolute_time();
+-	if (kernel_thread_start_priority(tb321fu_wdt_thread, NULL, MAXPRI_KERNEL, &thread) != KERN_SUCCESS) {
++	tb321fu_wdt_hold.deadline = tb321fu_wdt_deadline;
++	PE_parse_boot_argn("tb321fu-heat-test", &tb321fu_wdt_hold.heat_test, sizeof(tb321fu_wdt_hold.heat_test));
++	if (kernel_thread_start_priority(tb321fu_wdt_held ? tb321fu_wdt_hold_thread : tb321fu_wdt_thread, NULL,
++	    MAXPRI_KERNEL, &thread) != KERN_SUCCESS) {
+ 		printf("tb321fu watchdog: no service thread, the watchdog bites within %u s\n", TB321FU_WDT_TIMEOUT);
++		tb321fu_wdt_unguarded();
+ 		return;
+ 	}
+ 	thread_deallocate(thread);
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index e4e953a..c596245 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -1,5 +1,6 @@
+ # Changed by UniXNU-tb321fu on 2026-12-07: osfmk/arm64/tb321fu_watchdog.c is listed.
+ # Changed by UniXNU-tb321fu on 2026-12-08: osfmk/arm64/tb321fu_usb_console.c is listed.
++# Changed by UniXNU-tb321fu on 2026-12-28: osfmk/arm64/tb321fu_power.c is listed.
+ OPTIONS/config_ecc_logging	optional config_ecc_logging
+ OPTIONS/fb			optional fb
+ 
+@@ -125,6 +126,7 @@ osfmk/arm64/corecrypto/sha256_compress_arm64.s	standard
+ osfmk/arm64/x86_64_compat.c	standard
+ osfmk/arm64/tb321fu_watchdog.c	standard
+ osfmk/arm64/tb321fu_usb_console.c	standard
++osfmk/arm64/tb321fu_power.c	standard
+ 
+ osfmk/arm/counter.c	standard
+ 

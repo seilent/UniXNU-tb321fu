@@ -16,3 +16,4 @@ tb321fu-heat-sysctl.patch
 tb321fu-text-fixup-skip.patch
 tb321fu-bootstrap-8g.patch
 tb321fu-avoided-cores.patch
+tb321fu-hold.patch
