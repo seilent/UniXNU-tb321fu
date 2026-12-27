@@ -919,6 +919,7 @@ void native_legacy_display_late_probe(void)
             }
         }
         native_legacy_stage = 6;
+        __atomic_store_n(&native_tb321fu_panel[0], 0, __ATOMIC_RELEASE);
         finishUnitScalePolicy(false);
         if (attached) {
             display->detach(nub);

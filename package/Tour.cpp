@@ -25,7 +25,7 @@ static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000
 static const int kHot = 900, kNoHeat = -9999;
 
 struct Counts {
-    uint64_t frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8];
+    uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8];
     uint32_t rejected, cores[8];
     int priority;
 };
@@ -50,6 +50,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     uint64_t ticks = 0, longest = 0;
     native_tb321fu_copy_time(&ticks, &longest, restart);
     peak = milliseconds(longest);
+    counts.time = mach_absolute_time();
     counts.frames = native_legacy_copy_count;
     counts.rows = native_legacy_half_rows[0];
     counts.copier = native_legacy_half_rows[5] + ticks + native_legacy_half_rows[8];
@@ -66,9 +67,9 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
 
 static void markLines(const char *name, const Counts &from, const Counts &to, uint32_t peak)
 {
-    printf("tb321fu mark: %.24s, frames %u rows %llu copier %u convert %u flush %u waited %u ms, longest %u, "
-           "swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n", name,
-           static_cast<uint32_t>(to.frames - from.frames),
+    printf("tb321fu mark: %.24s, over %u ms, frames %u rows %llu copier %u convert %u flush %u waited %u ms, "
+           "longest copy %u, swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n", name,
+           milliseconds(to.time - from.time), static_cast<uint32_t>(to.frames - from.frames),
            static_cast<unsigned long long>(to.rows - from.rows), milliseconds(to.copier - from.copier),
            milliseconds(to.convert - from.convert), milliseconds(to.flush - from.flush),
            milliseconds(to.waited - from.waited), peak, milliseconds(to.thread - from.thread),
@@ -117,10 +118,15 @@ static void touchStep(const tour::Step &step)
 {
     char name[tour::kNameBytes];
     snprintf(name, sizeof(name), "%s-%u", step.kind == tour::kTap ? "tap" : "drag", step.at);
-    if (coolEnough(name)) {
-        __atomic_store_n(&touching, &step, __ATOMIC_RELEASE);
-        printf("tb321fu tour: %.24s at %u ms\n", name, uptimeMs());
+    if (!coolEnough(name)) {
+        return;
     }
+    if (uptimeMs() - step.at >= step.length / 2) {
+        printf("tb321fu tour: skipped %.24s, late\n", name);
+        return;
+    }
+    __atomic_store_n(&touching, &step, __ATOMIC_RELEASE);
+    printf("tb321fu tour: %.24s at %u ms\n", name, uptimeMs());
 }
 
 static bool scriptRead(void)

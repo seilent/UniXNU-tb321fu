@@ -313,6 +313,9 @@ cannot be written says why and does not stop the log. `scripts/read-tb321fu-pict
 pictures of the last boot as PNG files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with a
 wrong CRC. The pictures show what was copied to the framebuffer and not the light of the panel.
 
+`log.bin` holds these pictures unencrypted, those of earlier boots included, until later ones overwrite them. They show
+the desktop and the account's name, so do not publish `log.bin` or the PNG files.
+
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's
 `disabled.plist` and prints a `tb321fu watchdogd:` line. A failure is printed and the boot goes on. The kernel's own
@@ -473,10 +476,10 @@ one finger, and `drag <x> <y> <x> <y> <pass ms> <total ms>` moves one finger to 
 script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less
 than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the controller's own
 contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints three `tb321fu
-mark:` lines at its end: the frames, rows and times of the copier, WindowServer and the GPU, then the gaps between
-accepted frames with the cores of WindowServer's swap thread, then the temperatures. Before each touch the kernel reads
-the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu
-tour: skipped`.
+mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU,
+then the gaps between accepted frames with the cores of WindowServer's swap thread, then the temperatures. Before each
+touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the
+touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1197,3 +1200,7 @@ rate of `drivers/clk/qcom/clk-rcg2.c`, the clock and pin words of `drivers/clk/q
 `drivers/pinctrl/qcom/pinctrl-sm8650.c`, the paths' BCMs and their words of `drivers/interconnect/qcom/sm8650.c`,
 `icc-rpmh.c` and `bcm-voter.c`, the banks' words, reset and fault reads of `drivers/iommu/arm/arm-smmu/arm-smmu.c` and
 `arm-smmu-impl.c`, and the page attributes of `drivers/iommu/io-pgtable-arm.c` and `drivers/iommu/dma-iommu.c`.
+
+`package/Heat.cpp` takes facts from two files of Linux v6.12 and no line of either: the TSENS addresses and the place of
+each sensor from `arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names BSD-3-Clause, and the status word's place
+and format from `drivers/thermal/qcom/tsens-v2.c`, whose SPDX line names GPL-2.0.

@@ -43,9 +43,10 @@ PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pa
 TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
         b'tb321fu tour: not started (%.32s)\n', b'tb321fu tour: not started (line %u, %.40s)\n',
         b'tb321fu tour: skipped %.24s, cpu %d gpu %d\n', b'tb321fu tour: skipped %.24s, no heat\n',
-        b'tb321fu tour: %.24s at %u ms\n', b'tb321fu tour: done at %u ms\n',
-        b'tb321fu mark: %.24s, frames %u rows %llu copier %u convert %u flush %u waited %u ms, longest %u, '
-        b'swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n',
+        b'tb321fu tour: skipped %.24s, late\n', b'tb321fu tour: %.24s at %u ms\n',
+        b'tb321fu tour: done at %u ms\n',
+        b'tb321fu mark: %.24s, over %u ms, frames %u rows %llu copier %u convert %u flush %u waited %u ms, '
+        b'longest copy %u, swap thread %u windowserver %u ms, gpu %llu ms, rejected %u\n',
         b'tb321fu mark: %.24s, gaps under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u, '
         b'swap cores %u %u %u %u %u %u %u %u, priority %d\n',
         b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u\n')

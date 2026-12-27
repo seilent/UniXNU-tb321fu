@@ -49,7 +49,8 @@ def pixels(blob, record):
         return None, 'its data ends past the window'
     if zlib.crc32(data) != crc:
         return None, f'its data has the CRC {zlib.crc32(data):08x}, the record {crc:08x}'
-    if form != FORMAT_565 or packing not in (STORED, DEFLATED) or not width or not height or raw != width * height * 2:
+    if (form != FORMAT_565 or packing not in (STORED, DEFLATED) or not 0 < width <= 4096 or not 0 < height <= 4096 or
+            raw != width * height * 2):
         return None, f'format {form}, packing {packing}, {width} by {height}, {raw} bytes'
     if packing == DEFLATED:
         try:
