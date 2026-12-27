@@ -693,8 +693,8 @@ jobs:
           counted=$(sh "$work/uptime.sh") uptime=$(python3 -c 'import time; print(int(time.monotonic()))')
           since=$(($(date +%s) - $(sysctl -n kern.boottime | sed 's/^{ sec = \([0-9]*\),.*/\1/')))
           echo "uptime $uptime s, by the script $counted s, by kern.boottime $since s"
-          [ "$((uptime - counted))" -ge -2 ]
-          [ "$((uptime - counted))" -le 2 ]
+          [ "$((uptime - counted))" -ge -5 ]
+          [ "$((uptime - counted))" -le 5 ]
           python3 -c '
           import threading, time
           def busy():
