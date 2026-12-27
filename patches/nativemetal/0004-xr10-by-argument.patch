@@ -1,0 +1,71 @@
+SPDX-License-Identifier: MIT
+
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+index 79cc011..0aac376 100644
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -1110,6 +1110,41 @@ static void nm_v2_oslog_err(const char *fmt, ...) {
+     os_log(nm_v2_os_log(), "nmv2-err #%u: %{public}s", seq, msg);
+ }
+ 
++struct NMV2Xr10Answer {
++    BOOL formats;
++    char argument[24];
++};
++
++static const NMV2Xr10Answer &nm_v2_xr10_answer(void) {
++    static NMV2Xr10Answer sAnswer = {YES, "absent"};
++    static dispatch_once_t sOnce;
++    dispatch_once(&sOnce, ^{
++        char args[1024] = {};
++        size_t length = sizeof(args);
++        if (sysctlbyname("kern.bootargs", args, &length, nullptr, 0) != 0) {
++            snprintf(sAnswer.argument, sizeof(sAnswer.argument), "unreadable %d", errno);
++            return;
++        }
++        args[sizeof(args) - 1u] = '\0';
++        char *rest = args;
++        for (char *word = strsep(&rest, " "); word; word = strsep(&rest, " ")) {
++            if (strcmp(word, "tb321fu-xr10=0") == 0) {
++                sAnswer.formats = NO;
++                strlcpy(sAnswer.argument, "0", sizeof(sAnswer.argument));
++            }
++        }
++    });
++    return sAnswer;
++}
++
++static void nm_v2_log_xr10(void) {
++    const char *prog = getprogname();
++    if (!prog || strcmp(prog, "WindowServer") != 0) return;
++    const NMV2Xr10Answer &answer = nm_v2_xr10_answer();
++    os_log(nm_v2_os_log(), "nmv2-xr10 formats %{public}s, argument %{public}s", answer.formats ? "yes" : "no",
++           answer.argument);
++}
++
+ // Log each distinct (code, message) error once per process, so a refusal is visible even when the
+ // client swallows the NSError (RenderBox, IconRendering, WebKit). Remembers up to 256 messages.
+ static void nm_v2_note_error_once(const char *domain, NSInteger code, NSString *msg) {
+@@ -6721,6 +6756,7 @@ nmv2_ios_root_unlocked:
+     auto logPassEmitPeriodic = [self]() {
+         const uint32_t n = sPassEmitLogSubmits.fetch_add(1u, std::memory_order_relaxed) + 1u;
+         if (n == 16u || n == 64u || (n & 255u) == 0u) {
++            nm_v2_log_xr10();
+             NmPm4PassEmitStats ps{};
+             NmPm4FbGuardStats fb{};
+             nm_pm4_a740_get_pass_emit_stats(&ps);
+@@ -29909,7 +29945,13 @@ static inline Class nm_v2_device_superclass(void) {
+ - (BOOL)supportsTextureSwizzle { return YES; }
+ - (BOOL)supportsSRGBwrites { return YES; }
+ - (BOOL)supportsBGR10A2 { return YES; }
+-- (BOOL)supportsExtendedXR10Formats { return YES; }
++- (BOOL)supportsExtendedXR10Formats {
++    static dispatch_once_t sOnce;
++    dispatch_once(&sOnce, ^{
++        nm_v2_log_xr10();
++    });
++    return nm_v2_xr10_answer().formats;
++}
+ - (BOOL)supportsExtendedYUVFormats { return YES; }
+ - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
+ - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }

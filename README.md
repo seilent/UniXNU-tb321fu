@@ -199,13 +199,13 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   without the property lists, with the log stream job's at mode 755, without the awake job's, or with the awake job's at
   mode 755. `boot-shims.json` holds both CDHashes, the tool's size and the sha256 of the tool, the addon and both
   bundles. `metal-bundle.tar` holds `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its
-  `upstream.toml` pin with the three patches of `patches/nativemetal`. The run builds Mesa's shader compiler at UniXNU's
-  pin with UniXNU's patches, the driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and links
-  them against the SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes with
-  IOGPU's install name and the names the link needs, and the run stops when one of those names is not IOGPU's. The
-  bundle is signed ad hoc with 4 KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and
-  the IOGPU stub the link
-  took.
+  `upstream.toml` pin with the four patches of `patches/nativemetal`. The fourth makes the driver answer that it has no
+  10 bit XR formats when the kernel's arguments hold `tb321fu-xr10=0`, and logs that answer in WindowServer with its
+  regular counters. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's patches, the driver's Rust part
+  with Rust 1.98.0 for arm64e and its Objective-C++ part, and links them against the SDK's frameworks. IOGPU is linked
+  weakly, from the SDK's stub, or from a stub the run writes with IOGPU's install name and the names the link needs, and
+  the run stops when one of those names is not IOGPU's. The bundle is signed ad hoc with 4 KiB pages.
+  `metal-bundle.json` holds its CDHash, the executable's size and sha256, and the IOGPU stub the link took.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -1176,14 +1176,13 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` of that copy and compiles with the kit's headers
   alone, and `scripts/ufs-cases/SmmuTranslate.cpp` compiles `ArmSmmu4K.c` and `ArmSmmu4KContext.c` for the host. The
   display archive's Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them through
-  that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno
-  contributors, whose `LICENSE` is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the
-  same commit, Copyright (c) 2026 NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links
-  `AdrenoPM4.c` of `kits/AdrenoPM4`, Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache
-  artifact's `apfs_boot_util` is built from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX
-  line names MIT. The trustcache artifact's Metal bundle is UniXNU/NativeMetal@72721e42, whose SPDX lines and Cargo
-  workspace name MIT, with the patches
-  in `patches/nativemetal` (MIT), which take out the three pieces NativeMetal adapted from
+  that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose `LICENSE`
+  is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit, Copyright (c) 2026
+  NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links `AdrenoPM4.c` of `kits/AdrenoPM4`,
+  Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache artifact's `apfs_boot_util` is built
+  from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names MIT. The trustcache
+  artifact's Metal bundle is UniXNU/NativeMetal@72721e42, whose SPDX lines and Cargo workspace name MIT, with the
+  patches in `patches/nativemetal` (MIT). The first three take out the pieces NativeMetal adapted from
   brunostjohn/ios-on-switch-lmao; the bundle carries no code of that project. The bundle links Mesa@85fda3b3's compiler
   archives of `src/freedreno`, `src/compiler`, `src/util` and `src/c11` (MIT, The Mesa Project), with NativeMetal's copy
   of Mesa's register headers under Mesa's freedreno copyright (Rob Clark, Ilia Mirkin and others, MIT), and Rust
