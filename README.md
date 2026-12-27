@@ -252,7 +252,11 @@ reason, and a heat stop then panics, which stops every core. When the watchdog c
 at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
 `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
 the log on Data, stops the other cores and makes the call. In a panic it does nothing, so the panic text stays until the
-bite.
+bite. The sign of life is a write of 1 to the sysctl `kern.tb321fu_beat`, by root. The kernel first writes the time into
+`/private/var/db/tb321fu-time` on Data and waits for the medium, then counts it. A write of 2 keeps the time alone.
+macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it,
+right after the Data mount, to 120 s after the time in that file when that is later. A missing or odd file changes
+nothing.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -1154,8 +1158,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
   `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
   `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
-  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch` and
-  `tb321fu-avoided-cores.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
+  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`,
+  `tb321fu-avoided-cores.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
+  `tb321fu-hold.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
   `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice,
   and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
@@ -1229,13 +1234,13 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
   `patches/xnu-12377/tb321fu-avoided-cores.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
-  `patches/xnu-12377/tb321fu-hold.patch`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
-  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
-  from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
-  (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of
-  UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
-  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row, with
-  its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
+  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, written for this port, and
+  `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control
+  transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from
+  `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`,
+  from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to
+  the watchdogd policy, and `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message
+  buffer and Data row, with its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
   `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
   `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
   `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
