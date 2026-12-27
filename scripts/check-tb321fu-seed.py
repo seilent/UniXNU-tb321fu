@@ -29,6 +29,8 @@ REGION = {'AppleLanguages': ['en-JP'], 'AppleLocale': 'en_JP'}
 TIME_ZONE = '/var/db/timezone/zoneinfo/Asia/Tokyo'
 SCALE_FILES = ('Library/LaunchAgents/org.unixnu.tb321fu.scale.plist',
                'Library/LaunchAgents/org.unixnu.tb321fu.scale.js')
+TOUR_FILES = ('Library/LaunchAgents/org.unixnu.tb321fu.tour.plist',
+              'Library/LaunchAgents/org.unixnu.tb321fu.tour.js')
 
 
 def plist_of(command):
@@ -128,7 +130,7 @@ def root_only(folder):
     return found.st_uid == 0 and not found.st_mode & 0o022
 
 
-def scale_file(volume, name):
+def agent_file(volume, name):
     source = ROOT / 'package/LaunchAgents' / Path(name).name
     folder = (volume / name).parent
     return (root_only(folder) and owned(volume / name, stat.S_ISREG, 0, 0, 0o644) and
@@ -147,7 +149,7 @@ def places(volume, account):
     home = f'Users/{account}'
     return {name: place(volume / name) for name in (
         KCPASSWORD, SETUP_DONE, SETUP_SKIP, LOGINWINDOW, GLOBAL_PREFS, LOCALTIME, str(Path(SCALE_FILES[0]).parent),
-        *SCALE_FILES, home, f'{home}/.skipbuddy', f'{home}/Library', f'{home}/Library/Preferences',
+        *SCALE_FILES, *TOUR_FILES, home, f'{home}/.skipbuddy', f'{home}/Library', f'{home}/Library/Preferences',
         f'{home}/{GLOBAL_PREFS}')}
 
 
@@ -174,7 +176,8 @@ def account_facts(volume, account, build):
         'region': region_set(volume / GLOBAL_PREFS, 0, 0) and
         region_set(home / GLOBAL_PREFS, ACCOUNT_UID, STAFF_GID) and
         zone.is_symlink() and os.readlink(zone) == TIME_ZONE,
-        'scale_files': all(scale_file(volume, name) for name in SCALE_FILES),
+        'scale_files': all(agent_file(volume, name) for name in SCALE_FILES),
+        'tour_files': all(agent_file(volume, name) for name in TOUR_FILES),
         'setup_skip_symlink': any((volume / path).is_symlink() for path in (SETUP_SKIP, Path(SETUP_SKIP).parent)),
     }
 
@@ -210,6 +213,7 @@ def failures(report, account=None):
             ('home', not held['home_folders']),
             ('region', not held['region']),
             ('scale_files', not held['scale_files']),
+            ('tour_files', not held['tour_files']),
             ('links', report['loginwindow_symlink'] or held['setup_skip_symlink']),
         )
     else:

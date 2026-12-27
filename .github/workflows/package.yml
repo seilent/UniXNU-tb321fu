@@ -617,8 +617,23 @@ jobs:
           sed 1d "$listed" | grep -E -v '^[1-9][0-9]*x[1-9][0-9]* at [1-9][0-9]*x[1-9][0-9]*$' && exit 1
           echo "modes listed: $(sed 1d "$listed" | wc -l | tr -d ' ')"
           echo "display settings copied: $(awk '/^== / { n++ } END { print n + 0 }' "$copied") files"
-      - name: Seed cases
+      - name: Tour job
+        id: tour
         if: ${{ success() || steps.scale.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          job=$GITHUB_WORKSPACE/device/package/LaunchAgents/org.unixnu.tb321fu.tour session=$(sysctl -n kern.bootsessionuuid)
+          plutil -lint "$job.plist"
+          osascript -l JavaScript "$job.js" windows
+          case " $(sysctl -n kern.bootargs) " in *' tb321fu-tour=1 '*) echo 'the runner has the argument'; exit 1 ;; esac
+          started=$(perl -MTime::HiRes=time -e 'printf "%d", 1000 * time')
+          osascript -l JavaScript "$job.js"
+          took=$(($(perl -MTime::HiRes=time -e 'printf "%d", 1000 * time') - started))
+          echo "without the argument: $(cat "$HOME/Library/Logs/tb321fu-tour.log"), $took ms"
+          [ "$(cat "$HOME/Library/Logs/tb321fu-tour.log")" = "$session off" ]
+          [ "$took" -lt 2000 ]
+      - name: Seed cases
+        if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' }}
         working-directory: UniXNU
         run: sudo "$(command -v python3)" ../device/scripts/seed-cases/run.py --unixnu .
       - name: Account
@@ -641,7 +656,7 @@ jobs:
           out=../out/data-seed
           account=$RUNNER_TEMP/account.json shadow=$RUNNER_TEMP/account-shadow log=$RUNNER_TEMP/seed.log
           trap 'sudo rm -f "$account" "$shadow" "$log" "$out/data.dbr"' EXIT
-          agents=Library/LaunchAgents/org.unixnu.tb321fu.scale
+          agents=Library/LaunchAgents/org.unixnu.tb321fu.scale tour=Library/LaunchAgents/org.unixnu.tb321fu.tour
           mkdir -p build "$out"
           build() { sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$@" --volume-uuid "$uuid"; }
           check() { sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$@"; }
@@ -654,7 +669,9 @@ jobs:
             build "$out/data.dbr" --gib "$DATA_GIB" --skip-setup --user-stdin --real-name seilent --auto-login \
               --language en-JP --locale en_JP --time-zone Asia/Tokyo \
               --file "$agents.plist=../device/package/LaunchAgents/${agents##*/}.plist" \
-              --file "$agents.js=../device/package/LaunchAgents/${agents##*/}.js" < "$account" &&
+              --file "$agents.js=../device/package/LaunchAgents/${agents##*/}.js" \
+              --file "$tour.plist=../device/package/LaunchAgents/${tour##*/}.plist" \
+              --file "$tour.js=../device/package/LaunchAgents/${tour##*/}.js" < "$account" &&
             build "$out/data-ram.dbr" --gib "$RAM_DATA_GIB" || failed=1
             if [ "$failed" = 0 ]; then
               check --account seilent --shadow-out "$shadow" "$out/data.dbr" > "$out/seed-check.json" || failed=1

@@ -49,7 +49,7 @@ def seeded(build, check, source, volume, password):
     build.add_home(source, volume, ACCOUNT, preferences=preferences)
     build.add_preferences(volume / build.GLOBAL_PREFS, preferences, 0o644)
     build.add_time_zone(volume, 'Asia/Tokyo')
-    for name in check.SCALE_FILES:
+    for name in (*check.SCALE_FILES, *check.TOUR_FILES):
         build.add_file(volume, name, check.ROOT / 'package/LaunchAgents' / Path(name).name)
     build.add_auto_login(volume, ACCOUNT, password)
 
@@ -102,9 +102,12 @@ def cases(build, check):
         ('no region in the home', {'region'}, lambda v: (v / 'Users' / ACCOUNT / check.GLOBAL_PREFS).unlink()),
         ('no time zone', {'region'}, lambda v: (v / check.LOCALTIME).unlink()),
         ('another scale script', {'scale_files'}, lambda v: (v / check.SCALE_FILES[1]).write_bytes(b'')),
-        ('a scale folder of the account', {'scale_files'},
+        ('another tour script', {'tour_files'}, lambda v: (v / check.TOUR_FILES[1]).write_bytes(b'')),
+        ('no tour job', {'tour_files'}, lambda v: (v / check.TOUR_FILES[0]).unlink()),
+        ('an agents folder of the account', {'scale_files', 'tour_files'},
          lambda v: os.chown((v / check.SCALE_FILES[0]).parent, 501, 20)),
-        ('a scale folder open to all', {'scale_files'}, lambda v: (v / check.SCALE_FILES[0]).parent.chmod(0o777)),
+        ('an agents folder open to all', {'scale_files', 'tour_files'},
+         lambda v: (v / check.SCALE_FILES[0]).parent.chmod(0o777)),
         ('no scale job', {'scale_files'}, lambda v: (v / check.SCALE_FILES[0]).unlink()),
         ('a linked login window file', {'auto_login', 'links'}, lambda v: link(v / check.LOGINWINDOW)),
         ('a linked managed folder', {'links'}, lambda v: link((v / check.SETUP_SKIP).parent)),
@@ -155,7 +158,7 @@ def main():
         plain(build, check, empty)
         seeded(build, check, source, good, password)
         everything = {'account', 'groups', 'auto_login', 'password_agrees', 'setup_done', 'setup_skip', 'home',
-                      'region', 'scale_files'}
+                      'region', 'scale_files', 'tour_files'}
         plainly = {'accounts', 'homes', 'auto_login_user', 'kcpassword', 'setup_done', 'setup_skip'}
         runs = [('the account seed', good, ACCOUNT, set()), ('the plain seed', empty, None, set()),
                 ('the plain seed, account asked', empty, ACCOUNT, everything),

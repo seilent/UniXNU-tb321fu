@@ -34,7 +34,7 @@ const NAMES = ['CGMainDisplayID', 'CGDisplayCopyDisplayMode', 'CGDisplayCopyAllD
     'CGDisplayModeGetHeight', 'CGDisplayModeGetPixelWidth', 'CGDisplayModeGetPixelHeight',
     'CGDisplayModeIsUsableForDesktopGUI', 'CGBeginDisplayConfiguration', 'CGConfigureDisplayWithDisplayMode',
     'CGCancelDisplayConfiguration', 'CGCompleteDisplayConfiguration', 'kCGDisplayShowDuplicateLowResolutionModes',
-    'kCGConfigurePermanently']
+    'kCGConfigurePermanently', 'kCGConfigureForSession']
 let step = 'start'
 
 function sizes(mode) {
@@ -80,25 +80,25 @@ function configure(mode, finish) {
     finish(config[0])
 }
 
-function permanentOption() {
-    step = 'permanent option'
-    const option = Number($.kCGConfigurePermanently)
+function optionOf(name) {
+    step = 'option'
+    const option = Number($[name])
     if (!(option > 0)) {
-        throw new Error(`kCGConfigurePermanently reads ${option}`)
+        throw new Error(`${name} reads ${option}`)
     }
     return option
 }
 
-function setWanted() {
-    const permanently = permanentOption()
-    const sized = modes().filter((candidate) => sizes(candidate) === WANTED)
+function choose(wanted, name) {
+    const option = optionOf(name)
+    const sized = modes().filter((candidate) => sizes(candidate) === wanted)
     const mode = sized.find((candidate) => $.CGDisplayModeIsUsableForDesktopGUI(candidate)) || sized[0]
     if (!mode) {
         throw new Error('no such mode')
     }
     configure(mode, (config) => {
         step = 'complete'
-        call($.CGCompleteDisplayConfiguration(config, permanently))
+        call($.CGCompleteDisplayConfiguration(config, option))
     })
     return 'set'
 }
@@ -115,7 +115,8 @@ function check() {
     if (missing.length) {
         throw new Error(`missing: ${missing.join(', ')}`)
     }
-    const permanently = permanentOption()
+    const permanently = optionOf('kCGConfigurePermanently')
+    const session = optionOf('kCGConfigureForSession')
     const listed = modes()
     const usable = listed.filter((mode) => $.CGDisplayModeIsUsableForDesktopGUI(mode)).length
     const now = current()
@@ -129,7 +130,7 @@ function check() {
     })
     return [...types.map((pair) => pair.join(' ')), `now ${now}, ${listed.length} modes, ${usable} usable`,
         ...listed.map(sizes),
-        `begin, configure and cancel returned 0, permanent option ${permanently}`].join('\n')
+        `begin, configure and cancel returned 0, permanent option ${permanently}, session option ${session}`].join('\n')
 }
 
 function child(action) {
@@ -211,7 +212,15 @@ function list() {
 function run(argv) {
     if (argv.length) {
         try {
-            return { mode: current, set: setWanted, list, copy, check, save: () => save(argv[1]) }[argv[0]]()
+            return {
+                mode: current,
+                set: () => choose(WANTED, 'kCGConfigurePermanently'),
+                session: () => choose(argv[1], 'kCGConfigureForSession'),
+                list,
+                copy,
+                check,
+                save: () => save(argv[1]),
+            }[argv[0]]()
         } catch (error) {
             throw new Error(`${step}: ${error.message}`)
         }

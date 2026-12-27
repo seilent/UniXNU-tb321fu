@@ -168,21 +168,20 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   takes writes only through the store. The kernel runs in 6 GiB, and swap lands on Data too, so the RAM seed is 1 GiB, a
   sixth of that: a full Data volume reads as out of space rather than out of memory. UniXNU's `make-macos-data-seed.py`
   and `seed-data-grow.py` take 3 GiB at least, and `patches/unixnu/seed-floor-1gib.patch` lowers both to 1 GiB for the
-  run.
-  `data.dbr` holds one administrator account, `seilent`, with automatic login, Setup Assistant marked done, English as
-  the language, Japan as the region, the Asia/Tokyo time zone and the display scale job (USB console).
-  `patches/unixnu/seed-desktop.patch` adds the language, region, time zone and file options to
+  run. `data.dbr` holds one administrator account, `seilent`, with automatic login, Setup Assistant marked done, English
+  as the language, Japan as the region, the Asia/Tokyo time zone, the display scale job and the test script's job (USB
+  console). `patches/unixnu/seed-desktop.patch` adds the language, region, time zone and file options to
   `make-macos-data-seed.py`. The run makes a new random password each time and passes it to the builder on standard
   input. The password is only in `account.json.age`, encrypted like the seeds, and, as macOS stores it for automatic
-  login, in `data.dbr`. `data-ram.dbr` holds no account and no automatic login.
-  `scripts/check-tb321fu-seed.py` mounts each seed read only. Without `--account` the check refuses an account, a home,
-  automatic login, `kcpassword`, `.AppleSetupDone` and `com.apple.SetupAssistant.managed.plist`. With `--account` the
-  check requires exactly that account with its groups, home, password hash, automatic login, region and scale job. The
-  report then also gives the mode, owner and link target of each path checked. `scripts/seed-cases/run.py` runs the
-  check over seeds with one fault each, and `scripts/scan-tb321fu-seed.py` stops the run before the builder's output or
-  a report with the password or its hash is printed. The run refuses a seed of any other size. `system-tools.json`
-  records `/usr/bin/caffeinate` of the IPSW's OS image, which the awake job runs (USB console): its mode, size, sha256
-  and slices, and the size, sha256 and CDHash of its arm64e slice. The run stops when the file is no executable with an
+  login, in `data.dbr`. `data-ram.dbr` holds no account and no automatic login. `scripts/check-tb321fu-seed.py` mounts
+  each seed read only. Without `--account` the check refuses an account, a home, automatic login, `kcpassword`,
+  `.AppleSetupDone` and `com.apple.SetupAssistant.managed.plist`. With `--account` the check requires exactly that
+  account with its groups, home, password hash, automatic login, region, scale job and test script job. The report then
+  also gives the mode, owner and link target of each path checked. `scripts/seed-cases/run.py` runs the check over seeds
+  with one fault each, and `scripts/scan-tb321fu-seed.py` stops the run before the builder's output or a report with the
+  password or its hash is printed. The run refuses a seed of any other size. `system-tools.json` records
+  `/usr/bin/caffeinate` of the IPSW's OS image, which the awake job runs (USB console): its mode, size, sha256 and
+  slices, and the size, sha256 and CDHash of its arm64e slice. The run stops when the file is no executable with an
   arm64e slice, or when that slice has no one SHA-256 CodeDirectory.
 - `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of its
   Mach-O file with the segment, section, file offset and sha256 of each, and `launchd-extra.tar`,
@@ -1010,9 +1009,10 @@ scale:` line gives the display scale job's result, or `no result` about 240 s af
 lines give the number of display modes macOS lists and up to 64 of them, each with its points and pixels. `tb321fu
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
-most 8 files of each are printed, and every cut has a line of its own. The job reads three files of the user's, the
-scale result, the mode list and that copy, up to 512, 8192 and 65536 bytes: each must be a plain file of uid 501 that
-starts with this boot's session id. The report prints printable ASCII only.
+most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
+test script's job, `off` without `tb321fu-tour=1`, or `no result` 700 s after boot. The job reads four files of the
+user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must
+be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1025,6 +1025,16 @@ display settings to `tb321fu-displays.log` beside it and writes every display mo
 The package run runs the same script on the runner's display: the script lists the modes, begins a display change and
 cancels it, writes the mode list, copies the display settings and writes a result file. A missing or failed call stops
 the run.
+
+The test script's job, `package/LaunchAgents/org.unixnu.tb321fu.tour.plist`, is in the store's Data seed too. Its script
+first reads the kernel arguments and without `tb321fu-tour=1` writes `off` and ends. With the argument it draws the
+movement the kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide
+600 pixels a second, so every row changes in every frame, and twice a clear window with a striped band 200 pixels high
+that moves up and down by 40. Each window opens 3 s before its mark and closes 1 s after. After the last mark the job
+sets the display to 1600x2560 points for 15 s and back, for the session only. Before each of the five steps the job
+reads `kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The result, one word or error for
+each step, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for
+a second on its runner, and runs the job there as at login, where it has to write `off` within 2 s.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

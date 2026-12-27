@@ -93,6 +93,25 @@ listed_modes() {
         }'
 }
 
+tour_result() {
+    case " $(/usr/sbin/sysctl -n kern.bootargs) " in
+    *" tb321fu-tour=1 "*) ;;
+    *)
+        printf 'tb321fu tour: off\n'
+        return
+        ;;
+    esac
+    until user_file tb321fu-tour.log 1024; do
+        if [ "$(($(/bin/date +%s) - boot))" -ge 700 ]; then
+            printf 'tb321fu tour: no result\n'
+            return
+        fi
+        /bin/sleep 5
+    done
+    text=${text%%"$newline"*}
+    printf 'tb321fu tour: %.240s\n' "${text# }"
+}
+
 system_displays() {
     /usr/bin/find /Library/Preferences -type f -name 'com.apple.windowserver*' ! -path '*[![:print:]]*' |
     while IFS= read -r file; do
@@ -148,6 +167,7 @@ waited=60
     scale_result
     listed_modes
     saved_displays
+    tour_result
     printf '%s\n' "$session" >"$reported"
 } 2>&1 | LC_ALL=C /usr/bin/sed -l 's/[^ -~]//g' >/dev/console 2>&1 &
 exec /usr/bin/log stream --style compact \
