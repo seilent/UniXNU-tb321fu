@@ -3,6 +3,7 @@
 #include <sys/systm.h>
 #include <sys/fcntl.h>
 #include <sys/kauth.h>
+#include <sys/mount.h>
 #include <sys/vnode.h>
 #include <sys/vnode_if.h>
 #include <kern/clock.h>
