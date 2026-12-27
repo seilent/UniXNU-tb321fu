@@ -52,8 +52,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'timeouts %llu, rate %u\n',
            b'tb321fu display: held waited %u ms longest %u ms, back %u ms longest %u ms, refused %llu '
            b'ungated %llu\n',
-           b'tb321fu display: copy parts, flush %u ms release %u ms, copier tid %llu user %u system %u ms, '
-           b'at the slots running %u set %u port %u other %u, at hand overs %u\n',
+           b'tb321fu display: copy parts, flush %u ms release %u ms, convert %u ms checks %u ms, copier '
+           b'tid %llu user %u system %u ms, at the slots running %u set %u port %u other %u, at hand overs %u\n',
            b'tb321fu display: wait %.16s pid %d tid %llu, type %u flags %x owner %llu, turnstile %x hops %u to %llu '
            b'pid %d, shot %u us rc %d\n',
            b'tb321fu display: copier start %d, rate %u\n',
@@ -71,6 +71,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
            b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
+           b'tb321fu display: copy rows, off\n', b'tb321fu display: copy band, off\n', b'fb-half-checks\0',
+           b'tb321fu display: panel map, par %llx, attribute %02x\n', b'fb-map\0',
            b'tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu '
            b'ms, %.7s\n',
            b'tb321fu display: first half swap, stride %llu allocation %llu, length %llu, %u by %u\n')

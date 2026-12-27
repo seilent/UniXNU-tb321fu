@@ -36,7 +36,7 @@ extern "C" void native_touch_start(uint32_t widthMm, uint32_t heightMm);
 extern "C" void native_tb321fu_gpu_start(void);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
-extern "C" volatile uint64_t native_legacy_half_rows[9];
+extern "C" volatile uint64_t native_legacy_half_rows[11];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_half_first[5];
@@ -318,8 +318,8 @@ static void loadReport(void)
     printf("tb321fu display: swap thread pid %d tid %llu, state %d hint %u, user %u system %u ms, conversions %u "
            "other %u, cpu %d\n", pid, (unsigned long long)tid, state, hint, user, system, copyConversions, copyOthers,
            swapCpu);
-    uint64_t half[9];
-    for (unsigned i = 0; i < 9; i++) {
+    uint64_t half[11];
+    for (unsigned i = 0; i < 11; i++) {
         half[i] = native_legacy_half_rows[i];
     }
     printf("tb321fu display: half rows converted %llu skipped %llu, frames %llu full %llu, hash %u ms map %u ms, "
@@ -348,10 +348,10 @@ static void loadReport(void)
     uint64_t copier = 0;
     uint32_t copierUser = 0, copierSystem = 0, classes[4] = {};
     native_tb321fu_tasks_copier_report(&copier, &copierUser, &copierSystem, classes);
-    printf("tb321fu display: copy parts, flush %u ms release %u ms, copier tid %llu user %u system %u ms, at the slots "
-           "running %u set %u port %u other %u, at hand overs %u\n", milliseconds(half[7]), milliseconds(half[8]),
-           (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
-           (uint32_t)held[11]);
+    printf("tb321fu display: copy parts, flush %u ms release %u ms, convert %u ms checks %u ms, copier tid %llu user %u "
+           "system %u ms, at the slots running %u set %u port %u other %u, at hand overs %u\n", milliseconds(half[7]),
+           milliseconds(half[8]), milliseconds(half[9]), milliseconds(half[10]), (unsigned long long)copier, copierUser,
+           copierSystem, classes[0], classes[1], classes[2], classes[3], (uint32_t)held[11]);
     if (native_legacy_swap_accepted_count) {
         uint64_t checks[13];
         checks[6] = native_legacy_half_checks[6];
@@ -363,15 +363,22 @@ static void loadReport(void)
         printf("tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n",
                (unsigned long long)checks[0], (unsigned long long)checks[1], (unsigned long long)checks[2],
                (unsigned long long)checks[3]);
-        printf("tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n",
-               (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
-               (unsigned long long)checks[8], (unsigned long long)checks[7]);
-        static const char *const kinds[4] = {"none", "behind", "not", "unknown"};
-        const uint64_t band = checks[12];
-        printf("tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu "
-               "ms, %.7s\n", (unsigned long long)checks[9], (unsigned long long)checks[10],
-               (unsigned long long)checks[11], (uint32_t)((band >> 13) & 0x1fff), (uint32_t)(band & 0x1fff),
-               (unsigned long long)(band >> 28), kinds[(band >> 26) & 3]);
+        unsigned rowChecks = 0;
+        PE_parse_boot_argn("fb-half-checks", &rowChecks, sizeof(rowChecks));
+        if (rowChecks != 1) {
+            printf("tb321fu display: copy rows, off\n");
+            printf("tb321fu display: copy band, off\n");
+        } else {
+            printf("tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n",
+                   (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
+                   (unsigned long long)checks[8], (unsigned long long)checks[7]);
+            static const char *const kinds[4] = {"none", "behind", "not", "unknown"};
+            const uint64_t band = checks[12];
+            printf("tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at "
+                   "%llu ms, %.7s\n", (unsigned long long)checks[9], (unsigned long long)checks[10],
+                   (unsigned long long)checks[11], (uint32_t)((band >> 13) & 0x1fff), (uint32_t)(band & 0x1fff),
+                   (unsigned long long)(band >> 28), kinds[(band >> 26) & 3]);
+        }
     }
     native_tb321fu_tasks_report();
 }
@@ -575,6 +582,16 @@ void native_legacy_client_observed(IOReturn status, IOUserClient *client)
     }
 }
 
+static void panelMapReport(IOMemoryMap *mapping)
+{
+    const uintptr_t address = (uintptr_t)mapping->getVirtualAddress();
+    (void)*(const volatile uint32_t *)address;
+    uint64_t masks, par;
+    __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3\n\tat s1e1r, %2\n\tisb\n\tmrs %1, par_el1\n\tmsr daif, %0"
+                     : "=&r"(masks), "=&r"(par) : "r"(address) : "memory");
+    printf("tb321fu display: panel map, par %llx, attribute %02x\n", (unsigned long long)par, (uint32_t)(par >> 56));
+}
+
 __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *object, IOMemoryMap *mapping,
                                                                   uint32_t width, uint32_t height)
 {
@@ -585,6 +602,7 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     native_legacy_gop_bytes = mapping->getLength();
     native_legacy_gop_width = width;
     native_legacy_gop_height = height;
+    panelMapReport(mapping);
     unsigned enabled = 0;
     PE_parse_boot_argn("offline-legacy-unit-scale", &enabled, sizeof(enabled));
     if (!enabled) {
