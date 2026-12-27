@@ -1,8 +1,5 @@
 400000 picture desk
 410000 tap 400 240 100
 413000 picture apple-menu
-416000 tap 2000 4220 100
-440000 picture slept
-480000 tap 400 240 100
-483000 tap 2000 5180 100
-486000 picture asked
+416000 tap 2000 6840 100
+419000 picture asked
