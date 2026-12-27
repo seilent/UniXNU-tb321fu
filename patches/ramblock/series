@@ -2,3 +2,4 @@
 0001-tb321fu-store-write-through.patch
 0002-tb321fu-store-stops-the-boot.patch
 0003-tb321fu-store-counters.patch
+0004-tb321fu-store-reset-header.patch

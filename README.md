@@ -790,7 +790,7 @@ added inside `hostStopQueue`, a change to the store write at `NativeUfs.cpp` lin
   103 and bank 67, and `scripts/ufs-cases/SmmuTranslate.cpp` checks each bank's writes in their order, the refusals, the
   readback rule and the walk over the kit's tables.
 
-The archive also holds UniXNU's NativeRamBlock with the three patches of `patches/ramblock`:
+The archive also holds UniXNU's NativeRamBlock with the four patches of `patches/ramblock`:
 
 - `0001-tb321fu-store-write-through.patch`: ShengUfs at its pin has no cached store write, so the patch takes out that
   import and the write back path, and the Data store always writes through. The build also compiles the file without
@@ -810,6 +810,10 @@ The archive also holds UniXNU's NativeRamBlock with the three patches of `patche
   of `scripts/ufs-cases/bootlog-plain-loads.txt`, the two loads swapped and a row that prints the counters in place of
   the loads. `scripts/ufs-cases/PersistCount.cpp` checks the counts over two interleaved requests, a rewrite, a partial
   page across a page edge and a failed bitmap write.
+- `0004-tb321fu-store-reset-header.patch`: a reset of the Data store first writes an empty header, then clears the
+  bitmap and writes the new header. A reset that is cut no longer leaves a store that starts with some of its pages
+  gone. `scripts/ufs-cases/PersistReset.cpp` cuts a reset at each of its writes, starts a store three times and starts
+  it with another seed.
 
 The build then runs ShengUfs's host checks and its own (`scripts/ufs-cases`) with AddressSanitizer and
 UndefinedBehaviorSanitizer, plans the UFS stream's SMMU route and the touch streams' after it from the stage 5a-smmu

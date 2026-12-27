@@ -301,6 +301,7 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/TouchPlace.cpp', ['-I', str(device / 'package/touch')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
+              (device / 'scripts/ufs-cases/PersistReset.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],
                [str(device / 'scripts/ufs-cases/smmu-5a-smmu.txt')]),
               (device / 'scripts/ufs-cases/SmmuTranslate.cpp', ['-I', str(staged), '-I', str(kit)], []),
