@@ -33,7 +33,9 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
            b'apfs-boot-shim\0', b'NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n',
            b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
            b'%u %u %u, smr %u, %.32s\n', *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
-KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0')
+KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0',
+             b'AppleKeyStore: selector %u returned %#x for %s pid %d\n',
+             b'AppleKeyStore: 64 refused calls printed, later new ones are not\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '

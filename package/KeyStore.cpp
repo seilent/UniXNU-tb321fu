@@ -8,12 +8,37 @@
 #include <mach/kmod.h>
 #include <pexpert/pexpert.h>
 #include <kern/debug.h>
+#include <sys/param.h>
+#include <sys/proc.h>
 
 extern kmod_info_t g_kernel_kmod_info;
 extern "C" void key_store_events_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
 extern "C" IOService *native_keyevents_allocate(void);
 
-static volatile uint8_t failedSelectors[256];
+static uint64_t failedCalls[64];
+static uint32_t failedCallsFull;
+
+static bool failedCallFirst(uint32_t selector, const char *name)
+{
+    uint64_t key = (0xcbf29ce484222325ull ^ selector) * 0x100000001b3ull;
+    for (; *name; name++) {
+        key = (key ^ static_cast<uint8_t>(*name)) * 0x100000001b3ull;
+    }
+    key |= 1;
+    for (uint64_t &slot : failedCalls) {
+        uint64_t seen = 0;
+        if (__atomic_compare_exchange_n(&slot, &seen, key, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            return true;
+        }
+        if (seen == key) {
+            return false;
+        }
+    }
+    if (!__atomic_exchange_n(&failedCallsFull, 1, __ATOMIC_RELAXED)) {
+        printf("AppleKeyStore: 64 refused calls printed, later new ones are not\n");
+    }
+    return false;
+}
 
 extern "C" {
 volatile uint32_t native_aks_opens, native_aks_calls, native_keyevents_refused_opens;
@@ -47,9 +72,14 @@ void native_aks_opened(void)
 void native_aks_call(uint32_t selector, int32_t result)
 {
     native_aks_calls = native_aks_calls + 1;
-    if (result && selector < sizeof(failedSelectors) && !failedSelectors[selector]) {
-        failedSelectors[selector] = 1;
-        printf("AppleKeyStore: selector %u returned %#x\n", selector, static_cast<unsigned>(result));
+    if (!result) {
+        return;
+    }
+    char name[MAXCOMLEN + 1] = {};
+    proc_selfname(name, sizeof(name));
+    if (failedCallFirst(selector, name)) {
+        printf("AppleKeyStore: selector %u returned %#x for %s pid %d\n", selector, static_cast<unsigned>(result), name,
+               proc_selfpid());
     }
 }
 
