@@ -1,0 +1,6 @@
+400000 picture desk
+410000 tap 400 240 100
+413000 picture apple-menu
+420000 tap 8000 14000 100
+424000 picture closed
+500000 picture awake

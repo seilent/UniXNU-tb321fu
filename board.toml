@@ -85,6 +85,11 @@ size_mib = 56
 kernel_args = ["-v", "vc-text=1", "uefi-watchdog=1", "autoreset=2400", "usb-console=1"]
 root_policies = "{tree}/build/tb321fu-source-storage/root-policies.bin"
 
+[payload.system]
+arguments = ["tb321fu-hold=1"]
+title = "MicroOS"
+timeout = 5
+
 [payload.adt]
 chip_id = "0x6050"
 owned_memory_size = "0x200000000"
@@ -96,4 +101,5 @@ kernel-ctrr-to-be-enabled = 0
 
 [adt.defaults.u32]
 vmm-present = 1
+sleep-disabled = 1
 "kern.maxvnodes" = 32768

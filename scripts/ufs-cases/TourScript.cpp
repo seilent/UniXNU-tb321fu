@@ -23,7 +23,12 @@ static bool refused (const std::string &text, unsigned line)
 
 int main (int argc, char **argv)
 {
-  assert (argc == 2);
+  assert (argc >= 2);
+  for (int other = 2; other < argc; other++) {
+    std::ifstream more (argv[other], std::ios::binary);
+    const std::string lines ((std::istreambuf_iterator<char> (more)), std::istreambuf_iterator<char> ());
+    assert (!lines.empty () && !parse (lines) && script.steps[0].at == 400000);
+  }
   std::ifstream file (argv[1], std::ios::binary);
   const std::string text ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());
   assert (!text.empty () && !parse (text));

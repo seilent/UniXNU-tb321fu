@@ -94,10 +94,15 @@ listed_modes() {
 }
 
 tour_result() {
-    case " $(/usr/sbin/sysctl -n kern.bootargs) " in
-    *" tb321fu-tour=1 "*) ;;
-    *)
+    script=$(/usr/sbin/sysctl -n kern.bootargs | /usr/bin/tr ' ' '\n' | /usr/bin/sed -n 's/^tb321fu-tour=//p')
+    case $script in
+    1) ;;
+    '')
         printf 'tb321fu tour: off\n'
+        return
+        ;;
+    *)
+        printf 'tb321fu tour: script %.2s\n' "$script"
         return
         ;;
     esac

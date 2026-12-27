@@ -26,7 +26,8 @@ extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
 }
 
-static const char kScriptName[] = "tour/tour.txt";
+static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt"};
+static const char *scriptName;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
@@ -183,7 +184,7 @@ static bool scriptRead(void)
     uint8_t *text = nullptr;
     uint32_t bytes = 0;
     const char *fault = nullptr;
-    while ((fault = tb321fu::addonText(kScriptName, sizeof(kScriptName), kScriptMode, kScriptBytes, text, bytes)) &&
+    while ((fault = tb321fu::addonText(scriptName, strlen(scriptName) + 1, kScriptMode, kScriptBytes, text, bytes)) &&
            strcmp(fault, "no addon") == 0 && uptimeMs() < kAddonMs) {
         IOSleep(1000);
     }
@@ -270,9 +271,10 @@ int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
 void native_tb321fu_tour_start(void)
 {
     unsigned enabled = 0;
-    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled != 1) {
+    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled < 1 || enabled > 4) {
         return;
     }
+    scriptName = kScripts[enabled - 1];
     thread_t thread = nullptr;
     const kern_return_t status = kernel_thread_start(tourMain, nullptr, &thread);
     if (status != KERN_SUCCESS) {

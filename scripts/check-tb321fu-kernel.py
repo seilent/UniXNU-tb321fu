@@ -55,7 +55,8 @@ KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n',
 PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pack %u ms, crc %08x, torn %u, block %u, '
            b'%.32s\n', b'tb321fu picture: %u %.31s not taken, no panel mapping of even size\n',
            b'tb321fu picture: %u %.31s not taken, no memory\n', b'no room in the log window\0')
-TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
+TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restart.txt\0',
+        b'tour/shutdown.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
         b'tb321fu tour: not started (%.32s)\n', b'tb321fu tour: not started (line %u, %.40s)\n',
         b'tb321fu tour: skipped %.24s, cpu %d gpu %d\n', b'tb321fu tour: skipped %.24s, no heat\n',
         b'tb321fu tour: skipped %.24s, late\n', b'tb321fu tour: %.24s at %u ms\n',

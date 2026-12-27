@@ -517,27 +517,28 @@ hardware: in three boots that began at about 92 degrees, was there in 32 of 34 r
 hottest sensor under 98 (2026-12-28). The kernel sets no clock.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
-`tour/tour.txt` from the payload's GPU addon, a line for each step with its time in milliseconds since boot: `picture
-<name>` takes a picture of the panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds
-one finger, and `drag <x> <y> <x> <y> <pass ms> <total ms>` moves one finger to a place and back without lifting. A
-script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less
-than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the controller's own
-contacts as contact 10, 125 times a second, so the rest of the path is that of a finger. A mark prints seven `tb321fu
-mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU,
-then the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on
-the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10
-ms, then the temperatures, then the display's vsync ticks and its restarts after a late one, with the accepted frames
-that came 0, 1, 2 or more ticks after the last one, and for each of the four the swap thread's CPU time and the GPU
-submits a frame, and the frames whose submits could not be read, which go to the next one. The `top` line names the 8
-processes still running at the mark's end that used the most CPU time from a second before the mark, and the `crowd`
-line those that ran on a preferred core each time a foreground thread went to a core to avoid because no preferred one
-was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only woken, and `rest` for all
-others. During a mark the kernel reads the temperatures and the clocks once a second: the fourth line also gives the
-hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each
-domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line
-names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Before each
-touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the
-touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+`tour/tour.txt` from the payload's GPU addon, or with 2, 3 and 4 `kept.txt`, `restart.txt` and `shutdown.txt` of the
+same directory, a line for each step with its time in milliseconds since boot: `picture <name>` takes a picture of the
+panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one finger, and `drag <x> <y>
+<x> <y> <pass ms> <total ms>` moves one finger to a place and back without lifting. A script with an unknown form, a
+step out of order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before one is refused
+with its line number. The touch thread adds the scripted finger to the controller's own contacts as contact 10, 125
+times a second, so the rest of the path is that of a finger. A mark prints seven `tb321fu mark:` lines at its end: its
+measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the gaps between accepted
+frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core the scheduler chose,
+that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then
+the display's vsync ticks and its restarts after a late one, with the accepted frames that came 0, 1, 2 or more ticks
+after the last one, and for each of the four the swap thread's CPU time and the GPU submits a frame, and the frames
+whose submits could not be read, which go to the next one. The `top` line names the 8 processes still running at the
+mark's end that used the most CPU time from a second before the mark, and the `crowd` line those that ran on a preferred
+core each time a foreground thread went to a core to avoid because no preferred one was free: 8 of them by name, `gone`
+for a process that ended, `coming` for the cores only woken, and `rest` for all others. During a mark the kernel reads
+the temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its
+sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90
+percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is
+lifted and the mark ends early, so its lines cover a shorter time. Before each touch the kernel reads the temperature,
+and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A
+touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -824,7 +825,8 @@ its profile volume's UUID and image sha256 and cover the size its verification r
 
 From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with `age -d
 -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built from them
-fits stages 4 to 7x (Stages); a `--kernel-arg` replaces the board argument of the same name.
+fits stages 4 to 7x (Stages); a `--kernel-arg` replaces the board argument of the same name and removes none, so
+`routine` takes a copy of `board.toml` whose `kernel_args` have no `usb-console=1`.
 
 The kernel of stages 3 to 7x carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right
 before the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
@@ -879,18 +881,20 @@ than the committed public key, a device tree without the `RootPolicies` record, 
 
 From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. At stages 7i-first
-to 7x the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at
-7j-first to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x the Metal bundle
-of the trustcache artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty
-`GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first to 7x the touch controller's firmware, with UniXNU's
-`scripts/addon-add-dir.py`; the CI addon carries no firmware and no bundle. DarwinBoot hands the addon to the kernel.
-`check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check refuses a payload whose addon is no
-NGPUADD2 file of the size its header gives, or holds another set of files than these: `bootshim/apfs_boot_util` with
-mode 755, alone or with the log stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
-`logstream/logstream.sh`, which stages 7g-first, 7g and 7m-first to 7x require; either of them with or without the
-awake job, `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job
-file with mode 644 and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those
-with `firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which
+to 7x the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at 7j-first
+to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x the Metal bundle of the trustcache
+artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first
+to 7x the touch controller's firmware, with UniXNU's `scripts/addon-add-dir.py`; the CI addon carries no firmware, no
+bundle and no test script, and of the launchd jobs the log stream and the awake job alone. At 7y-first to `routine` the
+same machine also adds the heartbeat job and the login jobs, and at 7y-first to 7y-off the job of a kept store and its
+three test scripts, from `package`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same
+file with `--gpu-addon`. The check refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or
+holds another set of files than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
+`Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages 7g-first, 7g and
+7m-first to 7x require; either of them with or without the awake job,
+`Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with mode 644
+and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
+`firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which
 require both, any of those with that file and `firmware/gen70900_sqe.fw`, also mode 644 at its pinned size and sha256;
 at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`, also
 mode 644 at its pinned size and sha256; and at stages 7q-first to 7x, which require all four, any of those with the
@@ -901,8 +905,8 @@ and `small` marks with the times in `package/LaunchAgents/org.unixnu.tb321fu.tou
 require `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` that names `NativeAdrenoMetalDevice` and a
 `Contents/MacOS/NativeAdrenoMetal` whose one SHA-256 CodeDirectory the trust cache holds, and
 `GPUBundles/NativeAdrenoMetal.publish`, empty, with mode 644. A stage refuses a pinned file it does not take, every
-other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7x refuses one with
-a `GPUBundles/` entry. The check also refuses a device tree without the `GpuAddon` record, and a trust cache with no
+other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7x refuses one with a
+`GPUBundles/` entry. The check also refuses a device tree without the `GpuAddon` record, and a trust cache with no
 SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of
 the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it. The check
 reads the trust cache as DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past the offset table on 4
@@ -948,48 +952,59 @@ device tree, so the same firmware and kernel serve both.
 Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. The entry's arguments are `-v`, `vc-text=1`, the dead man arguments
-`uefi-watchdog=1` and `autoreset=` (1 to 2400 s) on every stage but `routine`, `uefi-watchdog-hang=` (1 to the autoreset
-less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to 7x only, and the
-storage arguments of its stage, nothing else. The check refuses `smp=1` beside `native-ufs-probe`, `native-ufs-root`,
-`native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first to 7x, where ShengUfs's reads,
-writes and cache syncs wait for the host lock (Kernel). From stage 6a they also carry `disable-watchdogd=1`,
-`sched_preemption_disable_debug_mode=0` and `interrupt-masked-debug-mode=0`, which turn off the development kernel's
-scheduler checks whose default mode panics, and `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1`
-and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7x also carry the display arguments,
-`offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2
-offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-phase=4
-offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at stages 7m-first to 7x
-(Kernel). Stages 7c-first to 7x may also carry `initproc-trace=1` and `crash-trace=1`, the initproc and crash traces
-(Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first levels of the GPU's power ladder
-(Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the GMU's levels of the ladder (Kernel), and their
-GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j carry `tb321fu-gpu=7` or `8`, the ladder's HFI, GX
-and command processor levels (Kernel), and their GPU addon carries the GMU and SQE firmware (Payload). Stages 7k-first
-and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and their GPU addon carries the GMU, SQE and zap firmware
-(Payload). Stages 7l-first to 7x carry `tb321fu-gpu=10`, the ladder's Metal device level (Kernel), and `gpu-addon=1`,
-which every other stage refuses, and their GPU addon carries the three firmware files and the Metal bundle (Payload).
-Stages 7m-first to 7x may also carry `fb-half-rows=0`, which converts every half float row (Kernel), and no other stage
-takes it. Stages 7n-first and 7n may also carry `fb-half-rate=0`, which copies each half float frame on WindowServer's
-thread (Kernel), and no other stage takes it. Stages 7o-first and 7o carry `fb-half-rate=10`, at most 10 held copies a
-second, stages 7p-first to 7t `fb-half-rate=20`, and stages 7u-first to 7x `fb-half-rate=60` (Kernel). Stages 7o-first
-to 7x carry `armcpu-spi-ipi=1` and `armcpu-self-ipi=1`, which every other stage refuses: ArmCpu then signals each core
-through an SPI of its own, and each core signals itself once as it starts (Payload). Stages 7p-first to 7x carry
-`tb321fu-gpu-level=8`, the GPU's performance level 8 at 680 MHz (Kernel), which every other stage refuses, and their GPU
-addon must carry the awake job (USB console). Stages 7q-first to 7x carry `tb321fu-touch=1`, the touch thread and its
-HID device (Kernel), which every other stage refuses, and their GPU addon carries the touch controller's firmware beside
-the GPU's three files (Payload). Stages 6a to 7x may also carry `exec-log=1`, and no other stage: the kernel then prints
-every program it starts and every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check
-refuses any other value. Stages 7u-first to 7x also carry `fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to
-7w-first and 380 at 7w to 7x, and may carry `fb-half-checks=1` (Kernel); no other stage takes them. Stages 7u and
-7w-8bit alone carry `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of
-QuartzCore in macOS 27.3 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it
-picks on a virtual machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not
-start (2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). WindowServer asked for the same texture there
-and did not start either (2026-12-28). Stage 7x alone carries `tb321fu-measure=1`, with which the Metal device logs what
-its threads spend (CI) and the log stream job samples WindowServer and System Settings (USB console). All seven start
-from a fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and the check refuses a line of more
-than 1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and
-7m-first to 7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage
-takes it; their GPU addon must carry the job beside the boot shim (Payload).
+`uefi-watchdog=1` and `autoreset=` (1 to 2400 s, 0 at 7y-first and `routine`) on every stage, `uefi-watchdog-hang=` (1
+to the autoreset less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to
+7x only, and the storage arguments of its stage, nothing else. The check refuses `smp=1` beside `native-ufs-probe`,
+`native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first to 7x, where
+ShengUfs's reads, writes and cache syncs wait for the host lock (Kernel). From stage 6a they also carry
+`disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and `interrupt-masked-debug-mode=0`, which turn off the
+development kernel's scheduler checks whose default mode panics, and `apfs-boot-shim=1` (Kernel). From stage 7c-first
+they also carry `aks=1` and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7x also carry the
+display arguments, `offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1
+offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1
+offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at
+stages 7m-first to 7x (Kernel). Stages 7c-first to 7x may also carry `initproc-trace=1` and `crash-trace=1`, the
+initproc and crash traces (Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first levels
+of the GPU's power ladder (Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the GMU's levels of the
+ladder (Kernel), and their GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j carry `tb321fu-gpu=7` or
+`8`, the ladder's HFI, GX and command processor levels (Kernel), and their GPU addon carries the GMU and SQE firmware
+(Payload). Stages 7k-first and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and their GPU addon carries
+the GMU, SQE and zap firmware (Payload). Stages 7l-first to 7x carry `tb321fu-gpu=10`, the ladder's Metal device level
+(Kernel), and `gpu-addon=1`, which every other stage refuses, and their GPU addon carries the three firmware files and
+the Metal bundle (Payload). Stages 7m-first to 7x may also carry `fb-half-rows=0`, which converts every half float row
+(Kernel), and no other stage takes it. Stages 7n-first and 7n may also carry `fb-half-rate=0`, which copies each half
+float frame on WindowServer's thread (Kernel), and no other stage takes it. Stages 7o-first and 7o carry
+`fb-half-rate=10`, at most 10 held copies a second, stages 7p-first to 7t `fb-half-rate=20`, and stages 7u-first to 7x
+`fb-half-rate=60` (Kernel). Stages 7o-first to 7x carry `armcpu-spi-ipi=1` and `armcpu-self-ipi=1`, which every other
+stage refuses: ArmCpu then signals each core through an SPI of its own, and each core signals itself once as it starts
+(Payload). Stages 7p-first to 7x carry `tb321fu-gpu-level=8`, the GPU's performance level 8 at 680 MHz (Kernel), which
+every other stage refuses, and their GPU addon must carry the awake job (USB console). Stages 7q-first to 7x carry
+`tb321fu-touch=1`, the touch thread and its HID device (Kernel), which every other stage refuses, and their GPU addon
+carries the touch controller's firmware beside the GPU's three files (Payload). Stages 6a to 7x may also carry
+`exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait status and
+reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. Stages 7u-first to 7x also carry
+`fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to 7w-first and 380 at 7w to 7x, and may carry
+`fb-half-checks=1` (Kernel); no other stage takes them. Stages 7u and 7w-8bit alone carry
+`text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of QuartzCore in macOS 27.3
+(26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it picks on a virtual
+machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not start
+(2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). WindowServer asked for the same texture there and did
+not start either (2026-12-28). Stage 7x alone carries `tb321fu-measure=1`, with which the Metal device logs what its
+threads spend (CI) and the log stream job samples WindowServer and System Settings (USB console). All seven start from a
+fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and the check refuses a line of more than
+1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and 7m-first to
+7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage takes it; their
+GPU addon must carry the job beside the boot shim (Payload).
+
+Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
+stage of a rule, the rule holds for them too, `routine` without the console, the log stream and the trace arguments. All
+five carry `tb321fu-hold=1` (Kernel), their device tree has `/defaults` `sleep-disabled` 1, so XNU refuses every sleep,
+which this port could not wake from, their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is
+built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from
+the Data store it leaves, which takes an image with the same Data seed. Their GPU addon also holds the heartbeat job and
+the two login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and
+`tour/shutdown.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
+builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1042,7 +1057,11 @@ takes it; their GPU addon must carry the job beside the boot shim (Payload).
 | `7w` | the same, with cores 0, 1 and 7 kept from work they were not woken for | those of `7u-first`, with `tb321fu-cores=380` |
 | `7w-8bit` | the same as `7w` with 8 bit frames | those of `7w`, `text-fixup0` and `tb321fu-xr10=0` |
 | `7x` | the same as `7w`, with the cost of WindowServer's frames measured | those of `7w` and `tb321fu-measure=1` |
-| `routine` | `boot_a`, flashed | those of `7c` |
+| `7y-first` | the kept Data store, first boot, to a hang | those of `7w`, with `tb321fu-hold=1 autoreset=0 uefi-watchdog-hang=2460 tb321fu-tour=2` |
+| `7y-heat` | the kept Data store, to the heat stop | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200 tb321fu-heat-test=600` |
+| `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
+| `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
+| `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream and `usb-console` |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
 (2026-12-07). It takes the watchdog over 492 ms after its first ping and pings it every 10 s. With `autoreset=120` the
@@ -1100,25 +1119,27 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=1`, or `no result` at 870 s of uptime. With `tb321fu-measure=1` the
-report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s of uptime on, the clock
-of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the two, the call tree of
-WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen in 7 of 700 or more,
-up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a driver, or worked. When the swap
-thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that still runs at 800 s is
-stopped. The job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to
-512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The
-report prints printable ASCII only.
+test script's job, `off` without `tb321fu-tour=`, the script's number with 2 to 4, or `no result` at 870 s of uptime.
+With `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from
+721 s of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each
+of the two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each
+call seen in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a
+driver, or worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A
+sampler that still runs at 800 s is stopped. The job reads four files of the user's, the scale result, the mode list,
+that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts
+with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
 the job's script saves 800x1280 points at 1600x2560 pixels as the user's display setting, also when the display is
 already in that mode. The script then reads the mode every 5 s until it has held for 60 s, and stops after 180 s. The
 script sets the mode a second time when the mode changed, or after 60 s when the first try failed. Each read and each
-try runs in a process of its own. The script writes one line to `~/Library/Logs/tb321fu-scale.log`, with the boot's
-session id, the first and the last mode and the result of each try. Before that the script copies the user's saved
-display settings to `tb321fu-displays.log` beside it and writes every display mode macOS lists to `tb321fu-modes.log`.
-The package run runs the same script on the runner's display: the script lists the modes, begins a display change and
+try runs in a process of its own. After the first login where the mode held, the script leaves
+`~/Library/Preferences/org.unixnu.tb321fu.scaled` and at each later login on the same Data only reads the mode, so a
+size picked in Settings stays. The script writes one line to `~/Library/Logs/tb321fu-scale.log`, with the boot's session
+id, the first and the last mode and the result of each try. Before that the script copies the user's saved display
+settings to `tb321fu-displays.log` beside it and writes every display mode macOS lists to `tb321fu-modes.log`. The
+package run runs the same script on the runner's display: the script lists the modes, begins a display change and
 cancels it, writes the mode list, copies the display settings and writes a result file. A missing or failed call stops
 the run.
 
@@ -1138,6 +1159,15 @@ the last one also `tap 399 219`, `tap none in 1598x998` with the touch events se
 `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for a second on its
 runner, reads a click of its own at 399, 219, and runs the job there as at login, where it has to write `off` within 2
 s.
+
+Two more jobs are for a kept Data store. `package/beat/beat.sh` runs with `uefi-watchdog=1` and writes
+`kern.tb321fu_beat` once a minute (Kernel): 1 when WindowServer has the process id of a minute ago, and 2 when it is
+gone or new. A missing or restarting WindowServer therefore ends the pings after 10 minutes, and one that hangs does
+not. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line with the boot's number and session id
+to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files and the local snapshots as `tb321fu kept:` lines.
+With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400
+s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3 or 4 it restarts or shuts down at 780 s when
+the menu of the test script did not. The package run runs the heartbeat job with a made up WindowServer.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1179,19 +1209,19 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
   kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under
-  its license, and `patches/unixnu/seed-floor-1gib.patch` and `patches/unixnu/seed-desktop.patch`, changes to UniXNU's
-  `make-macos-data-seed.py` and `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in
-  `scripts/ufs-cases`, changes to `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h`
-  of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to
-  `drivers/RamBlock/NativeRamBlock.cpp` of UniXNU@0c1bac3d with the new `PersistStop.h` and `PersistCount.h`, the
-  patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`, `NativeLegacyDisplay.cpp` and
-  `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in `patches/armcpu`, changes to `ArmCpu.cpp` of
-  UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose `LICENSE` is BSD-2-Clause-Patent,
-  `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and `SourceStorageGate.h`, from
-  `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, `package/KeyStore.cpp`, written
-  after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written after
-  `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation, after
-  the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
+  its license, and `patches/unixnu/payload-system-title.patch`, `seed-floor-1gib.patch` and `seed-desktop.patch`,
+  changes to UniXNU's `make-macos-data-seed.py` and `seed-data-grow.py`. Also the patches in `patches/ufs` and the
+  fixture patches in `scripts/ufs-cases`, changes to `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h`
+  and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name BSD-2-Clause-Patent, the patches in
+  `patches/ramblock`, changes to `drivers/RamBlock/NativeRamBlock.cpp` of UniXNU@0c1bac3d with the new `PersistStop.h`
+  and `PersistCount.h`, the patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`,
+  `NativeLegacyDisplay.cpp` and `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in
+  `patches/armcpu`, changes to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose
+  `LICENSE` is BSD-2-Clause-Patent, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
+  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
+  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
+  after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
+  after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
   `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES and Ethernet
   parts, after those parts of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`,
   from UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of

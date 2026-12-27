@@ -156,9 +156,16 @@ function tried(action) {
     }
 }
 
+function mark() {
+    return $('~/Library/Preferences/org.unixnu.tb321fu.scaled').stringByExpandingTildeInPath
+}
+
 function job() {
     const started = uptime()
     const first = tried('mode')
+    if ($.NSFileManager.defaultManager.fileExistsAtPath(mark())) {
+        return `saved before, mode ${first.error ? `unread (${first.error})` : first.value}`
+    }
     const tries = [tried('set')]
     let since = uptime()
     let last = first
@@ -179,6 +186,11 @@ function job() {
             result = moved ? 'not held' : tries.some((one) => !one.error) ? 'held' : 'held, not saved'
             break
         }
+    }
+    const marked = result === 'held' &&
+        $('held\n').writeToFileAtomicallyEncodingError(mark(), true, $.NSUTF8StringEncoding, $())
+    if (result === 'held' && !marked) {
+        result = 'held, not marked'
     }
     const told = (one) => one.error ? `unread (${one.error})` : one.value
     const parts = [result, `first ${told(first)}`, `last ${told(last)} at +${uptime()} s`,

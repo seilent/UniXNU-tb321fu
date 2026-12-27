@@ -357,7 +357,8 @@ jobs:
           for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1),
                                         ('7p', check.CORES, 1), ('7q', check.CORES, 1), ('7r', check.CORES, 1),
                                         ('7t', check.CORES, 1), ('7u', check.CORES, 1), ('7v', check.CORES, 1),
-                                        ('7w', check.CORES, 1), ('7x', check.CORES, 1)):
+                                        ('7w', check.CORES, 1), ('7x', check.CORES, 1),
+                                        *((stage, check.CORES, 1) for stage in check.HOLD_STAGES)):
               if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
                   raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
           def window(size):
@@ -367,13 +368,15 @@ jobs:
           for stage, takes, refuses in (('7t', narrow, (wide, None)), ('7u-first', narrow, (wide, None)),
                                         ('7u', narrow, (wide, None)), ('7v', wide, (narrow, None)),
                                         ('7w-first', wide, (narrow, None)), ('7w', wide, (narrow, None)),
-                                        ('7w-8bit', wide, (narrow, None)), ('7x', wide, (narrow, None))):
+                                        ('7w-8bit', wide, (narrow, None)), ('7x', wide, (narrow, None)),
+                                        *((stage, wide, (narrow, None)) for stage in check.HOLD_STAGES)):
               if check.window_failures(window(takes), stage) or not all(check.window_failures(window(size), stage)
                                                                         for size in refuses):
                   raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
           for stage, cores, other, plain in (('7w-first', '124', '380', True), ('7w', '380', '124', True),
-                                             ('7w-8bit', '380', '124', False), ('7x', '380', '124', True)):
+                                             ('7w-8bit', '380', '124', False), ('7x', '380', '124', True),
+                                             *((stage, '380', '124', True) for stage in check.HOLD_STAGES)):
               needed = {name: wants[0] for name, pairs in check.REQUIRED.items() for wants, stages in pairs
                         if stage in stages and name not in eight}
               given = {**check.expected(stage), **needed, 'tb321fu-cores': cores, **({} if plain else eight)}
@@ -382,6 +385,12 @@ jobs:
                         for name, value in eight.items()]
               measured = {key: given[key] for key in given if key != 'tb321fu-measure'}
               wrong.append({**given, 'tb321fu-measure': '1'} if measured == given else measured)
+              held = {key: given[key] for key in given if key != 'tb321fu-hold'}
+              wrong.append({**given, 'tb321fu-hold': '1'} if held == given else held)
+              wrong += [{**given, 'autoreset': '2401'}, {**given, 'data-reset': '2'}]
+              if stage in check.HOLD_STAGES:
+                  wrong += [{**given, 'autoreset': '900'}, {**given, 'tb321fu-tour': '1'}]
+                  wrong += [{**given, 'data-reset': '1'}] if stage != '7y-first' else []
               failures = [check.argument_failures([f'{name}={value}' for name, value in line.items()], stage)
                           for line in (given, *wrong)]
               if failures[0] or not all(failures[1:]):
@@ -390,6 +399,36 @@ jobs:
           moved = check.script_marks(script.replace('490000 mark', '491000 mark'), job)
           if check.tour_failures() or moved[0] == moved[1]:
               raise SystemExit(f'the test script and its job move at other times: {check.tour_failures()}, {moved}')
+          def sleeps(*value):
+              return node(b'device-tree', children=[node(b'defaults', [(b'sleep-disabled', struct.pack('<I', v))
+                                                                       for v in value])])
+          def menu(*titles):
+              return {'entry': [{'title': 'macOS', 'action': 'xnu'},
+                                *({'title': title, 'action': 'reset'} for title in titles)]}
+          for stage in ('7x', *check.HOLD_STAGES):
+              hold = stage in check.HOLD_STAGES
+              titles = ('MicroOS', 'Restart') if hold else ('Restart', 'MicroOS')
+              found = [check.sleep_failures(sleeps(1), stage), check.menu_failures(menu(titles[0]), stage)]
+              wrong = [check.menu_failures(menu(*given), stage) for given in ((titles[1],), (), titles)]
+              asleep = [check.sleep_failures(sleeps(*given), stage) for given in ((), (0,))]
+              if any(found) or not all(wrong) or [bool(line) for line in asleep] != [hold, hold]:
+                  raise SystemExit(f'the menu and sleep checks at stage {stage}: {found}, {wrong}, {asleep}')
+          image = module('image', Path(sys.argv[2]).with_name('build-tb321fu-bootimg.py'))
+          for ramdisk, takes in ((b'', ('bootloader', 'system')), (b'usb-console=1', ('bootloader',)),
+                                 (b'x tb321fu-hold=1 y', ('system',)), (b'title = "MicroOS"', ('system',))):
+              taken = tuple(way for way in ('bootloader', 'system') if image.landing_failure(ramdisk, way) is None)
+              if taken != takes:
+                  raise SystemExit(f'the boot image builder lands {ramdisk} in {taken}, not {takes}')
+          volume = module('volume', Path(sys.argv[2]).with_name('check-tb321fu-fv.py'))
+          modules = {'dead': {'relative': 'Drivers' + volume.DEAD_MAN}, 'other': {'relative': 'Drivers/Other.inf'}}
+          word = lambda way: b'MZ tb321fu-landing=' + way + b'\0'
+          for guid, body, lands in (('dead', word(b'system'), 'system'), ('dead', word(b'bootloader'), 'bootloader'),
+                                    ('dead', word(b'system') + word(b'bootloader'), None), ('dead', b'MZ', None),
+                                    ('other', word(b'system'), None)):
+              for wanted in ('system', 'bootloader'):
+                  got = volume.landing([{'guid': guid, 'code': [body]}], modules, wanted)
+                  if got[0] != lands or (not got[1]) != (lands == wanted):
+                      raise SystemExit(f'the firmware check reads {body} in {guid} as {got}, {wanted} asked')
           adt = module('adt', Path(sys.argv[2]).with_name('check-tb321fu-adt.py'))
           cores = [(0, b'running', 'E', 0x400), (0x100, b'waiting', 'E', 0x400)]
           cores += [(index << 8, b'waiting', 'P', 0x766 if index == 7 else 0x700) for index in range(2, 8)]
@@ -418,8 +457,18 @@ jobs:
           work.mkdir()
           addon, device = out / 'boot-shims.bin', Path(sys.argv[2]).resolve().parents[1]
           shims, logs = runtime.build_boot_shims(work), ('logstream', device / 'package/logstream')
-          runtime.script('addon-add-dir.py', shims, addon, 'Library/LaunchDaemons', device / 'package/LaunchDaemons',
-                         *logs)
+          stream, awake, beat, kept = (f'org.unixnu.tb321fu.{job}.plist' for job in ('logstream', 'awake', 'beat', 'kept'))
+          def picked(name, source, modes):
+              folder = work / name
+              folder.mkdir()
+              for file, mode in modes.items():
+                  (folder / file).write_bytes((device / 'package' / source / file).read_bytes())
+                  (folder / file).chmod(mode)
+              return folder
+          def daemons(name, modes):
+              return ('Library/LaunchDaemons', picked(name, 'LaunchDaemons', modes), *logs)
+          jobs = daemons('daemons', {stream: 0o644, awake: 0o644})
+          runtime.script('addon-add-dir.py', shims, addon, *jobs)
           shim = work / 'boot-shims/bootshim/apfs_boot_util'
           cdhash = runtime.verified_cdhash(shim)
           computed = check.cdhash(shim.read_bytes())
@@ -434,14 +483,6 @@ jobs:
               raise SystemExit(f'the payload check refuses the shim: {failures}')
           if check.trust_entries(trust).get(bytes.fromhex(metal['cdhash'])) != check.SHA256:
               raise SystemExit(f'the trust cache holds no SHA-256 entry for the Metal bundle CDHash {metal["cdhash"]}')
-          stream, awake = 'org.unixnu.tb321fu.logstream.plist', 'org.unixnu.tb321fu.awake.plist'
-          def daemons(name, modes):
-              folder = work / name
-              folder.mkdir()
-              for plist, mode in modes.items():
-                  (folder / plist).write_bytes((device / 'package/LaunchDaemons' / plist).read_bytes())
-                  (folder / plist).chmod(mode)
-              return ('Library/LaunchDaemons', folder, *logs)
           for why, text, pairs in (('without the plist', 'with the log stream job', logs),
                                    ('with the plist at mode 755', f'{stream} has mode 755',
                                     daemons('daemons-755', {stream: 0o755, awake: 0o644})),
@@ -453,14 +494,35 @@ jobs:
               red = check.shim_failures((work / 'red.bin').read_bytes(), trust, True, awake=True)[0]
               if not any(text in line for line in red):
                   raise SystemExit(f'the payload check takes a GPU addon {why}')
-          pairs = ('Library/LaunchDaemons', device / 'package/LaunchDaemons', *logs, 'tour', device / 'package/tour')
-          runtime.script('addon-add-dir.py', shims, work / 'tour.bin', *pairs)
+          runtime.script('addon-add-dir.py', shims, work / 'tour.bin', *jobs, 'tour',
+                         picked('tour', 'tour', {'tour.txt': 0o644}))
           tour = (work / 'tour.bin').read_bytes()
           for blob, scripted, takes in ((tour, True, True), (tour, False, False), (addon.read_bytes(), True, False)):
               if (not check.shim_failures(blob, trust, True, awake=True, tour=scripted)[0]) != takes:
                   raise SystemExit(f'the payload check {"refuses" if takes else "takes"} a GPU addon '
                                    f'{"with" if blob == tour else "without"} the test script at a stage '
                                    f'{"with" if scripted else "without"} it')
+          always = {awake: 0o644, beat: 0o644}
+          beats = ('beat', device / 'package/beat', 'Library/LaunchAgents', device / 'package/LaunchAgents')
+          scripts = picked('tours', 'tour', {f'{name}.txt': 0o644 for name in ('kept', 'restart', 'shutdown')})
+          stays = (*daemons('daemons-kept', {stream: 0o644, kept: 0o644, **always}), *beats, 'kept',
+                   device / 'package/kept', 'tour', scripts)
+          plain = ('Library/LaunchDaemons', picked('daemons-routine', 'LaunchDaemons', always), *beats)
+          blobs = {'kept': stays, 'routine': plain, 'kept without its tour scripts': stays[:-2],
+                   'routine without the login jobs': plain[:-2]}
+          for name, pairs in blobs.items():
+              runtime.script('addon-add-dir.py', shims, work / 'hold.bin', *pairs)
+              blobs[name] = (work / 'hold.bin').read_bytes()
+          for stage in check.HOLD_STAGES:
+              own = 'routine' if stage == 'routine' else 'kept'
+              for name, blob in {**blobs, 'test': tour}.items():
+                  refused = check.shim_failures(blob, trust, stage in check.LOG_STAGES, awake=True,
+                                                hold=check.HOLD_FILES[stage])[0]
+                  if (not refused) != (name == own):
+                      raise SystemExit(f'stage {stage} with the addon "{name}": {refused}')
+          if any(not check.shim_failures(blobs[name], trust, True, awake=True, tour=scripted)[0]
+                 for name in ('kept', 'routine') for scripted in (False, True)):
+              raise SystemExit('the payload check takes the jobs of a kept store at another stage')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
           report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'apfs_boot_util_sha256': digest(shim),
                     'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
@@ -679,9 +741,36 @@ jobs:
           echo "without the argument: $(cat "$HOME/Library/Logs/tb321fu-tour.log"), $took ms"
           [ "$(cat "$HOME/Library/Logs/tb321fu-tour.log")" = "$session off" ]
           [ "$took" -lt 2000 ]
+      - name: Heartbeat job
+        id: beat
+        if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          work=$RUNNER_TEMP/beat
+          mkdir -p "$work"
+          for script in beat/beat.sh kept/kept.sh logstream/logstream.sh; do sh -n "device/package/$script"; done
+          for job in beat kept; do plutil -lint "device/package/LaunchDaemons/org.unixnu.tb321fu.$job.plist"; done
+          printf '%s\n' 11 11 '' 12 13 13 13 >"$work/pids"
+          cat >"$work/pgrep" <<'SH'
+          sed -n 1p "$WORK/pids"
+          sed -i '' 1d "$WORK/pids"
+          SH
+          cat >"$work/sysctl" <<'SH'
+          case $1 in -n) echo "$BOOTARGS" ;; *) echo "$1" >>"$WORK/said" ;; esac
+          SH
+          printf '[ -s "$WORK/pids" ] || kill "$PPID"\n' >"$work/sleep"
+          sed -e "s#/usr/bin/pgrep#sh $work/pgrep#; s#/usr/sbin/sysctl#sh $work/sysctl#; s#/bin/sleep#sh $work/sleep#" \
+            -e 's#>/dev/null 2>&1##' device/package/beat/beat.sh >"$work/beat.sh"
+          WORK=$work BOOTARGS='-v uefi-watchdog=1' sh "$work/beat.sh" || true
+          sed 's/.*=//' "$work/said" | tr '\n' ' ' | tee "$work/beats"
+          [ "$(cat "$work/beats")" = '2 1 2 2 2 1 1 ' ]
+          printf '1\n1\n' >"$work/pids"
+          WORK=$work BOOTARGS='-v' sh "$work/beat.sh"
+          [ "$(wc -l <"$work/said")" -eq 7 ]
       - name: Sample lines
         id: sample
-        if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' }}
+        if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||
+          steps.beat.outcome == 'failure' }}
         run: |
           set -euo pipefail
           work=$RUNNER_TEMP/sample
@@ -723,7 +812,7 @@ jobs:
               END { exit !(work > 100 && idle < 20) }' "$work/own"
       - name: Seed cases
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||
-          steps.sample.outcome == 'failure' }}
+          steps.beat.outcome == 'failure' || steps.sample.outcome == 'failure' }}
         working-directory: UniXNU
         run: sudo "$(command -v python3)" ../device/scripts/seed-cases/run.py --unixnu .
       - name: Account
