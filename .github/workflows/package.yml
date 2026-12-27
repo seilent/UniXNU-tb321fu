@@ -356,7 +356,8 @@ jobs:
                                f'{check.MAXVNODES}')
           for stage, takes, refuses in (('7f', 1, check.CORES), ('4-smp', check.CORES, 1), ('7o', check.CORES, 1),
                                         ('7p', check.CORES, 1), ('7q', check.CORES, 1), ('7r', check.CORES, 1),
-                                        ('7t', check.CORES, 1), ('7u', check.CORES, 1), ('7v', check.CORES, 1)):
+                                        ('7t', check.CORES, 1), ('7u', check.CORES, 1), ('7v', check.CORES, 1),
+                                        ('7w', check.CORES, 1)):
               if check.cpu_failures(cpus(takes), stage) or not check.cpu_failures(cpus(refuses), stage):
                   raise SystemExit(f'the payload check refuses {takes} cores or takes {refuses} at stage {stage}')
           def window(size):
@@ -364,7 +365,9 @@ jobs:
               return node(b'device-tree', children=[node(b'chosen', pairs)])
           narrow, wide = check.WINDOW, check.WIDE_WINDOW
           for stage, takes, refuses in (('7t', narrow, (wide, None)), ('7u-first', narrow, (wide, None)),
-                                        ('7u', narrow, (wide, None)), ('7v', wide, (narrow, None))):
+                                        ('7u', narrow, (wide, None)), ('7v', wide, (narrow, None)),
+                                        ('7w-first', wide, (narrow, None)), ('7w', wide, (narrow, None)),
+                                        ('7w-8bit', wide, (narrow, None))):
               if check.window_failures(window(takes), stage) or not all(check.window_failures(window(size), stage)
                                                                         for size in refuses):
                   raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')

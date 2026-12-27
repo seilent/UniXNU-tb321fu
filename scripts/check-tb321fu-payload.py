@@ -17,9 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE = ['--no-reset']
-TOUR_STAGES = ('7u-first', '7u', '7v')
+TOUR_STAGES = ('7u-first', '7u', '7v', '7w-first', '7w', '7w-8bit')
 TEXT_FIXUP = 'dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5'
-WINDOW, WIDE_WINDOW, WIDE_STAGES = 0x180000000, 0x200000000, ('7v',)
+WINDOW, WIDE_WINDOW, WIDE_STAGES = 0x180000000, 0x200000000, (*TOUR_STAGES[2:], 'routine')
 ARGUMENT_BYTES = 1000
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
@@ -63,9 +63,10 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'fb-half-rate': ((('10',), ('7o-first', '7o')), (('20',), LEVEL_STAGES[:-len(TOUR_STAGES)]),
                              (('60',), TOUR_STAGES)),
             'fb-map': ((('1',), TOUR_STAGES),),
-            'tb321fu-cores': ((('124',), TOUR_STAGES),),
+            'tb321fu-cores': ((('124',), TOUR_STAGES[:4]), (('380',), TOUR_STAGES[4:])),
             'tb321fu-tour': ((('1',), TOUR_STAGES),),
-            'text-fixup0': (((TEXT_FIXUP,), ('7u',)),),
+            'text-fixup0': (((TEXT_FIXUP,), ('7u', '7w-8bit')),),
+            'tb321fu-xr10': ((('0',), ('7w-8bit',)),),
             'tb321fu-gpu-level': ((('8',), LEVEL_STAGES),),
             'tb321fu-touch': ((('1',), TOUCH_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
