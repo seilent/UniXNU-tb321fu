@@ -531,18 +531,18 @@ times a second, so the rest of the path is that of a finger. A mark prints seven
 measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the gaps between accepted
 frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core the scheduler chose,
 that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then
-the display's vsync ticks and its restarts after a late one, with the accepted frames that came 0, 1, 2 or more ticks
-after the last one, and for each of the four the swap thread's CPU time and the GPU submits a frame, and the frames
-whose submits could not be read, which go to the next one. The `top` line names the 8 processes still running at the
-mark's end that used the most CPU time from a second before the mark, and the `crowd` line those that ran on a preferred
-core each time a foreground thread went to a core to avoid because no preferred one was free: 8 of them by name, `gone`
-for a process that ended, `coming` for the cores only woken, and `rest` for all others. During a mark the kernel reads
-the temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its
-sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90
-percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is
-lifted and the mark ends early, so its lines cover a shorter time. Before each touch the kernel reads the temperature,
-and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A
-touch that starts later than half its length is skipped the same way.
+the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and for each of the four the
+swap thread's CPU time and the GPU submits a frame, and the frames whose submits could not be read, which go to the next
+one. The `top` line names the 8 processes still running at the mark's end that used the most CPU time from a second
+before the mark, and the `crowd` line those that ran on a preferred core each time a foreground thread went to a core to
+avoid because no preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only
+woken, and `rest` for all others. During a mark the kernel reads the temperatures and the clocks once a second: the
+fourth line also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and
+the lowest clock of each domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a
+`tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a
+shorter time. Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU
+sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped
+the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -701,15 +701,13 @@ At the first accepted swap the thread waits up to 5 s for `IOHIDResource`, then 
 to it, starts it and registers it. A device that does not read registered within 5 s stays registered for IOKit's
 matching, and the thread refuses `hid device`. The device is a built in touch screen of ten fingers, each with tip, in
 range, confidence, contact id, X and Y, in the controller's raw range of 16000 by 25600 over 118 x 190 mm. A read of its
-feature report 2 gives the maximum of 10 contacts. A frame smaller than the panel (Kernel) gets the whole range, since
-macOS is expected to spread it over the display's size, which no boot has shown yet: the thread takes the place of the
-frame the copier showed last and turns each contact into that frame's part of the range, rounded up so that no contact
-moves to another pixel. A finger that comes down beside the frame is dropped until it lifts, one that slides out stays
-at the frame's edge, and one that is down when the place changes is lifted there and counts again after it has lifted.
-The device's `displayUUID` and `kUSBContainerID` are the display's `IOMFBUUID`. A thread of its own then sets
-`Built-In`, `DisplayIntegrated`, `displayUUID` and the Digitizer usage pair on the first IOHIDEventDriver below the
-device and on that driver's provider, as UniXNU-sheng's HID probe does, until that service has been registered for 10 s,
-180 s at most, and then names the classes below the device.
+feature report 2 gives the maximum of 10 contacts. Every contact goes to macOS at its place on the whole panel, also
+when the display shows a frame smaller than the panel (Kernel): macOS knows where that frame lies and drops a finger
+that comes down beside it (`[Letterbox]` lines of WindowServer, 2026-12-28). The device's `displayUUID` and
+`kUSBContainerID` are the display's `IOMFBUUID`. A thread of its own then sets `Built-In`, `DisplayIntegrated`,
+`displayUUID` and the Digitizer usage pair on the first IOHIDEventDriver below the device and on that driver's provider,
+as UniXNU-sheng's HID probe does, until that service has been registered for 10 s, 180 s at most, and then names the
+classes below the device.
 
 Each step prints a `tb321fu touch:` line, and a refusal prints `tb321fu touch: not started (<step>)`. A GPI command or
 transfer that fails prints a `tb321fu touch: gpi fault` line first, with the SMMU's global fault status and both touch
@@ -720,13 +718,12 @@ how many tap lines were left out. Places and distances are in the device's range
 boot are printed. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host cases: the frame
 parse, the DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback, the TREs and
 their ring positions, the IOVAs, the event walk, Linux's values for the two paths and the words written for them, the
-beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the place of a smaller frame, the
-reports, the tap records and the descriptor. `Tasks.c` binds both threads to their cores, as it binds the display
-copier. `scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at
-commit e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers
-the SDK lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code
-and binds `Tb321fuTouch` to macOS 27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet
-controller.
+beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the reports, the tap records and
+the descriptor. `Tasks.c` binds both threads to their cores, as it binds the display copier.
+`scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at commit
+e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers the SDK
+lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code and binds
+`Tb321fuTouch` to macOS 27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -1128,7 +1125,7 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=`, the script's number with 2 to 4, or `no result` at 870 s of uptime.
+test script's job, `off` without `tb321fu-tour=`, the script's number with 3 or 4, or `no result` at 870 s of uptime.
 With `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from
 721 s of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each
 of the two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each
@@ -1153,21 +1150,21 @@ cancels it, writes the mode list, copies the display settings and writes a resul
 the run.
 
 The test script's job, `package/LaunchAgents/org.unixnu.tb321fu.tour.plist`, is in the store's Data seed too. Its script
-first reads the kernel arguments and without `tb321fu-tour=1` writes `off` and ends. With the argument it draws the
-movement the kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide
-600 pixels a second, so every row changes in every frame, and six times a clear window with a striped band 200 pixels
-high that moves up and down by 40: before the first of three swipes that send macOS's notices away, after each, and
-twice later. Each window opens 3 s before its mark and closes 1 s after. After the last mark the job sets the display to
-1600x2560 points for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back, a size smaller than
-the panel, which the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an
-almost clear window over the whole display and writes down where it was clicked, from the top left in points: the
-kernel's script taps the panel at pixel 400, 1000, which is 399, 219 in that frame. Before each of the ten steps the job
-reads `kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second
-while a window is open too, and closes the window at 100 degrees. The result, one word or error for each step and for
-the last one also `tap 399 219`, `tap none in 1598x998` with the touch events seen, or the error, goes to
-`~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for a second on its
-runner, reads a click of its own at 399, 219, and runs the job there as at login, where it has to write `off` within 2
-s.
+first reads the kernel arguments and without `tb321fu-tour=1` or `2` writes `off` and ends. With 1 it draws the movement
+the kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide 600 pixels
+a second, so every row changes in every frame, and six times a clear window with a striped band 200 pixels high that
+moves up and down by 40: before the first of three swipes that send macOS's notices away, after each, and twice later.
+Each window opens 3 s before its mark and closes 1 s after. After the last mark the job sets the display to 1600x2560
+points for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back, a size smaller than the panel,
+which the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an almost clear
+window over the whole display and writes down where it was clicked, from the top left in points: the kernel's script
+taps the panel at pixel 400, 1000, which is 399, 219 in that frame. With `tb321fu-tour=2` the job takes this last step
+alone, at 695 s of uptime. Before each step the job reads `kern.tb321fu_heat` and skips the step at 90 degrees or more
+or with no value. The job reads it once a second while a window is open too, and closes the window at 100 degrees. The
+result, one word or error for each step and for the last one also `tap 399 219`, `tap none in 1598x998` with the touch
+events seen, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens
+both windows for a second on its runner, reads a click of its own at 399, 219, and runs the job there as at login, where
+it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
 with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local

@@ -96,7 +96,7 @@ listed_modes() {
 tour_result() {
     script=$(/usr/sbin/sysctl -n kern.bootargs | /usr/bin/tr ' ' '\n' | /usr/bin/sed -n 's/^tb321fu-tour=//p')
     case $script in
-    1) ;;
+    1 | 2) ;;
     '')
         printf 'tb321fu tour: off\n'
         return

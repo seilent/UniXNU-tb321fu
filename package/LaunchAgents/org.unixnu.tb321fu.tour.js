@@ -17,6 +17,7 @@ const RESIZES = {
     size: ['1600x2560 at 1600x2560', 755000, 15000],
     border: ['1598x998 at 1598x998', 795000, 10000],
 }
+const KEPT = { border: [RESIZES.border[0], 695000, 10000] }
 const USUAL = '800x1280 at 1600x2560'
 const BEFORE = 3000
 const AFTER = 1000
@@ -242,8 +243,8 @@ function tapped(held) {
     return shell.doShellScript(`/usr/bin/osascript -l JavaScript '${TOUR}' click ${held}`)
 }
 
-function resized(name) {
-    const [wanted, at, held] = RESIZES[name]
+function resized(name, plan) {
+    const [wanted, at, held] = plan[name]
     if (uptime() > at + 500) {
         return 'late'
     }
@@ -301,10 +302,13 @@ function run(argv) {
         }
         return ['full', 'small'].map((kind) => `${kind} ${show(kind, uptime() + 1000)}`).join('\n')
     }
-    if (!sysctl('kern.bootargs').split(/\s+/).includes('tb321fu-tour=1')) {
+    const words = sysctl('kern.bootargs').split(/\s+/)
+    const kept = words.includes('tb321fu-tour=2')
+    if (!kept && !words.includes('tb321fu-tour=1')) {
         return save('off')
     }
-    const marks = PLAN.map(([name, at, length]) => told(name, () => step(name, at, length)))
-    const sizes = Object.keys(RESIZES).map((name) => told(name, () => resized(name)))
+    const plan = kept ? KEPT : RESIZES
+    const marks = kept ? [] : PLAN.map(([name, at, length]) => told(name, () => step(name, at, length)))
+    const sizes = Object.keys(plan).map((name) => told(name, () => resized(name, plan)))
     return save([...marks, ...sizes].join(', '))
 }

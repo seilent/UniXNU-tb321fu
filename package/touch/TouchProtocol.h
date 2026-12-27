@@ -220,56 +220,6 @@ static inline bool frameSum(const uint8_t *frame)
     return !sum;
 }
 
-static const uint64_t kWholePanel = 1600ull << 32 | 2560ull << 48;
-
-struct Placing {
-    uint64_t place;
-    uint16_t down, barred;
-};
-
-static inline uint16_t placeAxis(int32_t at, int32_t size, int32_t range)
-{
-    const int32_t cut = at < 0 ? 0 : at < 10 * size ? at : 10 * size - 1, ends = 10 * size;
-    const int32_t value = (cut * range + ends - 1) / ends;
-    return (uint16_t)(value < range ? value : range - 1);
-}
-
-static inline bool contactPlace(uint64_t place, Contact &contact)
-{
-    const int32_t x = contact.x - 10 * (int32_t)(place & 0xffff), y = contact.y - 10 * (int32_t)(place >> 16 & 0xffff);
-    const int32_t width = (int32_t)(place >> 32 & 0xffff), height = (int32_t)(place >> 48);
-    contact.x = placeAxis(x, width, kMaxX + 1);
-    contact.y = placeAxis(y, height, kMaxY + 1);
-    return x >= 0 && x < 10 * width && y >= 0 && y < 10 * height;
-}
-
-static inline Frame framePlace(Placing &state, const Frame &frame, uint64_t shown)
-{
-    const uint64_t place = shown ? shown : kWholePanel;
-    if (place != (state.place ? state.place : kWholePanel)) {
-        state.barred |= state.down;
-    }
-    state.place = place;
-    Frame out = frame;
-    out.count = 0;
-    uint16_t down = 0;
-    for (unsigned index = 0; index < frame.count; index++) {
-        Contact contact = frame.contacts[index];
-        const uint16_t bit = (uint16_t)(1u << contact.id);
-        const bool inside = contactPlace(place, contact);
-        if (!inside && !(state.down & bit)) {
-            state.barred |= bit;
-        }
-        down |= bit;
-        if (!(state.barred & bit)) {
-            out.contacts[out.count++] = contact;
-        }
-    }
-    state.down = down;
-    state.barred &= down;
-    return out;
-}
-
 static inline void slotFill(uint8_t *report, unsigned slot, uint8_t flags, uint8_t id, uint16_t x, uint16_t y)
 {
     uint8_t *at = report + 1 + slot * kContactBytes;

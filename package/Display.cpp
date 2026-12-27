@@ -112,7 +112,6 @@ volatile uint64_t native_legacy_copy_count, native_legacy_copy_bytes;
 volatile uint64_t native_tb321fu_panel[4], native_tb321fu_copies_started;
 volatile uint32_t native_legacy_retirement_calls, native_legacy_registration_calls;
 volatile uint32_t native_legacy_frame_count, native_legacy_vsync_events, native_legacy_vsync_hz;
-volatile uint32_t native_tb321fu_ticks[2];
 volatile uint32_t native_legacy_gpu_fallbacks;
 volatile uint64_t native_legacy_rejected_surface[7];
 volatile uint32_t native_legacy_client_calls, native_legacy_client_opens;
@@ -518,11 +517,6 @@ void native_legacy_vsync_observed(unsigned event, unsigned hz)
 {
     __atomic_fetch_add(&native_legacy_vsync_events, 1, __ATOMIC_RELAXED);
     native_legacy_vsync_hz = hz;
-    if (event == 1) {
-        __atomic_fetch_add(&native_tb321fu_ticks[0], 1, __ATOMIC_RELAXED);
-    } else if (event == 3) {
-        __atomic_fetch_add(&native_tb321fu_ticks[1], 1, __ATOMIC_RELAXED);
-    }
 }
 
 void native_legacy_swap_validation_observed(bool accepted, unsigned reason, const void *request, const void *surface)

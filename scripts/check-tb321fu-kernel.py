@@ -69,7 +69,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'tb321fu mark: %.24s, on chosen %u, wake %u us longest %u us, signals over 1 ms %u 10 ms %u longest %u us\n',
         b'tb321fu mark: %.24s, heat cpu %d gpu %d ddr %d, valid %u of %u, most cpu %d gpu %d at %u.%u, reads %u over '
         b'%d %u, lowest running %u %u %u %u MHz\n',
-        b'tb321fu mark: %.24s, ticks %u restarts %u, frames of 0 %u 1 %u 2 %u more %u ticks, swap thread %u %u %u %u '
+        b'tb321fu mark: %.24s, frames 0 %u 1 %u 2 %u more %u periods of 60 Hz after the last, swap thread %u %u %u %u '
         b'us, submits %u %u %u %u tenths, unread %u\n', b'tb321fu mark: %.24s, top%s ms\n',
         b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',

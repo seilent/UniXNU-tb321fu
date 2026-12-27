@@ -150,7 +150,6 @@ extern volatile uint32_t tb321fu_sched_rule;
 extern volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
 extern volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD + 1];
 extern volatile uint64_t tb321fu_crowd_tasks[TB321FU_CROWD];
-extern volatile uint32_t native_tb321fu_ticks[2];
 enum {
 	TASKS_DECLINED, TASKS_SENT, TASKS_TOOK, TASKS_PRESSED, TASKS_SIGNALS, TASKS_OVER_1_MS, TASKS_OVER_10_MS
 };
@@ -220,30 +219,29 @@ native_tb321fu_tasks_copy_thread(void)
 static void
 tasks_bin(uint32_t submitted, int known)
 {
-	static uint32_t tick, submits;
-	static uint64_t spent;
+	static uint32_t submits;
+	static uint64_t spent, last;
 	const boolean_t enabled = ml_set_interrupts_enabled(FALSE);
 	const uint64_t now = recount_current_thread_time_mach();
 	ml_set_interrupts_enabled(enabled);
-	const uint32_t ticks = __atomic_load_n(&native_tb321fu_ticks[0], __ATOMIC_RELAXED);
-	const uint32_t bin = ticks - tick < 3 ? ticks - tick : 3;
+	const uint64_t accepted = mach_absolute_time();
+	const uint64_t periods = (tasks_us(accepted - last) * 60ULL + 500000) / 1000000;
+	const uint32_t bin = periods < 3 ? (uint32_t)periods : 3;
 	tasks_bins[bin]++;
 	tasks_bins[4 + bin] += now > spent ? now - spent : 0;
 	tasks_bins[8 + bin] += known ? submitted - submits : 0;
 	tasks_bins[12] += !known;
-	tick = ticks;
+	last = accepted;
 	spent = now;
 	submits = known ? submitted : submits;
 }
 
 void
-native_tb321fu_tasks_bins(uint64_t bins[15])
+native_tb321fu_tasks_bins(uint64_t bins[13])
 {
 	for (unsigned i = 0; i < 13; i++) {
 		bins[i] = tasks_bins[i];
 	}
-	bins[13] = __atomic_load_n(&native_tb321fu_ticks[0], __ATOMIC_RELAXED);
-	bins[14] = __atomic_load_n(&native_tb321fu_ticks[1], __ATOMIC_RELAXED);
 }
 
 void

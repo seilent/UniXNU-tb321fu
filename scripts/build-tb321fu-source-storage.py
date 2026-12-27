@@ -298,7 +298,6 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
                [str(device / f'package/tour/{name}.txt') for name in ('tour', 'kept', 'restart', 'shutdown')]),
               (device / 'scripts/ufs-cases/AvoidedCores.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/Hold.cpp', ['-iquote', str(xnu)], []),
-              (device / 'scripts/ufs-cases/TouchPlace.cpp', ['-I', str(device / 'package/touch')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistReset.cpp', ['-I', str(ram)], []),

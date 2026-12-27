@@ -14,7 +14,7 @@ extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" void native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[8], int *priority);
 extern "C" void native_tb321fu_tasks_placed(uint64_t placed[6], int restart);
-extern "C" void native_tb321fu_tasks_bins(uint64_t bins[15]);
+extern "C" void native_tb321fu_tasks_bins(uint64_t bins[13]);
 extern "C" void native_tb321fu_tasks_mark_ahead(void);
 extern "C" void native_tb321fu_tasks_crowd(int open);
 extern "C" void native_tb321fu_tasks_mark_lines(const char *name);
@@ -33,7 +33,7 @@ static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
-        bins[15];
+        bins[13];
     uint32_t rejected, cores[8];
     int priority;
 };
@@ -120,9 +120,8 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
         spent[index] = microseconds(to.bins[4 + index] - from.bins[4 + index]) / share;
         submits[index] = static_cast<uint32_t>((to.bins[8 + index] - from.bins[8 + index]) * 10 / share);
     }
-    printf("tb321fu mark: %.24s, ticks %u restarts %u, frames of 0 %u 1 %u 2 %u more %u ticks, swap thread %u %u %u %u "
-           "us, submits %u %u %u %u tenths, unread %u\n", name, static_cast<uint32_t>(to.bins[13] - from.bins[13]),
-           static_cast<uint32_t>(to.bins[14] - from.bins[14]), frames[0], frames[1], frames[2], frames[3], spent[0],
+    printf("tb321fu mark: %.24s, frames 0 %u 1 %u 2 %u more %u periods of 60 Hz after the last, swap thread %u %u %u "
+           "%u us, submits %u %u %u %u tenths, unread %u\n", name, frames[0], frames[1], frames[2], frames[3], spent[0],
            spent[1], spent[2], spent[3], submits[0], submits[1], submits[2], submits[3],
            static_cast<uint32_t>(to.bins[12] - from.bins[12]));
 }

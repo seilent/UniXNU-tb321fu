@@ -4,3 +4,6 @@
 420000 tap 8000 14000 100
 424000 picture closed
 500000 picture awake
+703000 picture letterbox
+705000 tap 4000 10000 100
+725000 picture border
