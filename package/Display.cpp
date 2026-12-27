@@ -39,7 +39,7 @@ extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int re
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
 extern "C" volatile uint64_t native_legacy_half_rows[11];
-extern "C" volatile uint32_t native_legacy_refused[16];
+extern "C" volatile uint32_t native_legacy_refused[19];
 extern "C" volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
@@ -530,15 +530,15 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
         native_legacy_swap_rejected_reason = reason;
         static uint32_t refusedShown;
         if (native_legacy_refused[0] != refusedShown) {
-            uint32_t kept[16];
-            for (unsigned i = 0; i < 16; i++) {
+            uint32_t kept[19];
+            for (unsigned i = 0; i < 19; i++) {
                 kept[i] = native_legacy_refused[i];
             }
             refusedShown = kept[0];
             printf("tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, "
-                   "surface %u by %u format %08x planes %u\n", native_legacy_swap_rejected_count, kept[1], kept[2],
-                   kept[3], kept[4], kept[5], kept[6], kept[7], kept[8], kept[9], kept[10], kept[11], kept[12],
-                   kept[13], kept[14], kept[15]);
+                   "surface %u by %u format %08x planes %u, options %x %x %x\n", native_legacy_swap_rejected_count,
+                   kept[1], kept[2], kept[3], kept[4], kept[5], kept[6], kept[7], kept[8], kept[9], kept[10], kept[11],
+                   kept[12], kept[13], kept[14], kept[15], kept[16], kept[17], kept[18]);
         }
     }
 }

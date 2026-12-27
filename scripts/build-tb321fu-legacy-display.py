@@ -45,7 +45,8 @@ GOP_INIT = '__GLOBAL__sub_I_NativeGOPPresenter.cpp'
 ACCELERATOR_INIT = '__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp'
 DEFINED = ('_native_legacy_display_probe', '_native_legacy_display_late_probe', '_native_legacy_display_allocate',
            '_native_legacy_backend_guard', '_native_legacy_gop_mapping_observed', '_native_legacy_half_rows',
-           '_native_legacy_half_copies', '_native_legacy_half_checks', '_native_legacy_half_first', INIT,
+           '_native_legacy_half_copies', '_native_legacy_half_checks', '_native_legacy_half_first',
+           '_native_legacy_shown_place', INIT,
            '_native_software_aes_load', '_native_software_aes_start', AES_INIT, '_native_ethernet_load',
            '_native_ethernet_start', NET_INIT, '_native_touch_load', '_native_touch_start', TOUCH_INIT, GOP_INIT,
            ACCELERATOR_INIT)

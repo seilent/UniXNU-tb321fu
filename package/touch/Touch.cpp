@@ -25,6 +25,7 @@ static_assert(sizeof(IOHIDDevice) == TB321FU_HID_DEVICE_SIZE, "IOHIDDevice as th
 extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
 extern "C" int native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" volatile uint64_t native_legacy_shown_place;
 extern "C" volatile uint32_t native_ufs_touch_stream __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_stream_a3 __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_iova __attribute__((weak_import));
@@ -885,6 +886,7 @@ static void touchLoop(uint32_t started, uint32_t product)
     touch::Slots slots = {};
     touch::Taps taps = {};
     touch::Frame held = {}, whole = {};
+    touch::Placing placing = {};
     uint16_t tourX = 0, tourY = 0;
     uint32_t tourAt = 0;
     bool toured = false;
@@ -950,7 +952,8 @@ static void touchLoop(uint32_t started, uint32_t product)
             if (touring && whole.count < touch::kContacts) {
                 whole.contacts[whole.count++] = {(uint8_t)touch::kContacts, tourX, tourY};
             }
-            contactsUse(whole, slots, taps, device, report, lines);
+            const uint64_t place = __atomic_load_n(&native_legacy_shown_place, __ATOMIC_ACQUIRE);
+            contactsUse(touch::framePlace(placing, whole, place), slots, taps, device, report, lines);
             toured = touring;
             tourAt = now;
         }

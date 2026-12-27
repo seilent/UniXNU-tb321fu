@@ -374,9 +374,9 @@ its two probes, which `package/Display.cpp` holds. The driver's GPU fence calls 
 Adreno740 driver in the same archive (level 10 below). Until the Metal device is published the fence calls answer that
 nothing is known, and the display holds each swap and asks again every 200 us, so no swap shows before then. A half
 float frame is converted to the framebuffer one row at a time, and a row whose 64-bit hash equals the one of the row
-already there is skipped. Every 60th frame, the first frame of a new size or stride and the first after another write to
-the framebuffer convert every row. `fb-half-rows=0` converts every row of every frame. A thread of the driver's own
-copies each half float frame, at most 4 frames a second, and the swap retires after its copy. WindowServer's swap
+already there is skipped. Every 60th frame, the first frame of a new size, place or stride and the first after another
+write to the framebuffer convert every row. `fb-half-rows=0` converts every row of every frame. A thread of the driver's
+own copies each half float frame, at most 4 frames a second, and the swap retires after its copy. WindowServer's swap
 returns before the copy while the frame waits for its turn. A frame that comes a quarter second or more after the last
 copy is copied at once, and its swap returns after the copy. `fb-half-rate=<n>` sets the rate from 1 to 60 frames a
 second, and a higher value is taken as 60. Only the eight core stages carry a rate: on one core the copies would run
@@ -410,22 +410,26 @@ Device-nGnRnE and writes two pixels with each store. The display does not start 
 base, row bytes or width in bytes is no multiple of 8, and prints the three. At its start the display prints `tb321fu
 display: panel map` with the translation of the mapping's first address and the memory attribute, 0c for Device-GRE and
 00 for Device-nGnRnE. The patch also puts the second hash of each row behind `fb-half-checks=1` and measures the
-conversion and the second hashes. `0008-half-rate-60.patch` raises the rate's cap to 60. The driver scales nothing and
-refuses a frame that is not 1600x2560. `0009-sizes-that-fit.patch` gives macOS a largest scale of 1 in both directions
-and the panel's width as the widest source, so macOS is told not to offer sizes the display has to stretch. The patch
-also keeps the first refused frame after an accepted one, up to 8 a boot, and the display prints each as `tb321fu
-display: refused swap`, with the reason, both rectangles, the frame's size and the surface's size and format.
+conversion and the second hashes. `0008-half-rate-60.patch` raises the rate's cap to 60. The driver scales nothing.
+`0009-sizes-that-fit.patch` gives macOS a largest scale of 1 in both directions and the panel's width as the widest
+source, so macOS is told not to offer sizes the display has to stretch. The patch also keeps the first refused frame
+after an accepted one, up to 8 a boot, and the display prints each as `tb321fu display: refused swap`, with the reason,
+both rectangles, the frame's size, the surface's size and format and the request's three option words.
 `0010-frame-times.patch` counts the times between accepted frames in eight ranges, and sums for each half float frame
 shown the time from its acceptance to the hand over to the copier, to the start of its copy and to its end.
 `0011-bgra-held.patch` sends 8 bit BGRA frames the same way as half float ones while a rate is set: the copier thread
-copies them, at most `fb-half-rate` a second, and skips a row whose red, green and blue did not change. The package run
-applies all eleven, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
-GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`. With
-`offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers
-the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
-display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service
-carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a
-display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
+copies them, at most `fb-half-rate` a second, and skips a row whose red, green and blue did not change.
+`0012-place-on-the-panel.patch` takes a frame that is smaller than the panel. For the size 1598x998 of its list macOS
+sends one with its place in the middle of the panel (2026-12-28), and it lists 1600x1200 too. The copier writes the rows
+there, with 4 byte stores where the first pixel's address is no multiple of 8, and fills the rest of the panel black
+when the place changes or something else wrote to the panel. A frame that reaches past the panel or would have to be
+scaled is refused. The package run applies all twelve, in order, to UniXNU's checkout before the kernel build.
+`Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
+With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
+registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts
+the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The
+service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes
+a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
 registered, a line every 10 s counts the swaps by format and path, whether or not the display started, and the next line
 gives IOKit's busy count, which is 0 once every service has finished matching. Then come cpu 0's idle, user and system
 ticks, its idle thread's time and idle entries, with the times of the report and of the last swap and the copies' time;
@@ -658,26 +662,32 @@ At the first accepted swap the thread waits up to 5 s for `IOHIDResource`, then 
 to it, starts it and registers it. A device that does not read registered within 5 s stays registered for IOKit's
 matching, and the thread refuses `hid device`. The device is a built in touch screen of ten fingers, each with tip, in
 range, confidence, contact id, X and Y, in the controller's raw range of 16000 by 25600 over 118 x 190 mm. A read of its
-feature report 2 gives the maximum of 10 contacts. Its `displayUUID` and `kUSBContainerID` are the display's
-`IOMFBUUID`. A thread of its own then sets `Built-In`, `DisplayIntegrated`, `displayUUID` and the Digitizer usage pair
-on the first IOHIDEventDriver below the device and on that driver's provider, as UniXNU-sheng's HID probe does, until
-that service has been registered for 10 s, 180 s at most, and then names the classes below the device.
+feature report 2 gives the maximum of 10 contacts. A frame smaller than the panel (Kernel) gets the whole range, since
+macOS is expected to spread it over the display's size, which no boot has shown yet: the thread takes the place of the
+frame the copier showed last and turns each contact into that frame's part of the range, rounded up so that no contact
+moves to another pixel. A finger that comes down beside the frame is dropped until it lifts, one that slides out stays
+at the frame's edge, and one that is down when the place changes is lifted there and counts again after it has lifted.
+The device's `displayUUID` and `kUSBContainerID` are the display's `IOMFBUUID`. A thread of its own then sets
+`Built-In`, `DisplayIntegrated`, `displayUUID` and the Digitizer usage pair on the first IOHIDEventDriver below the
+device and on that driver's provider, as UniXNU-sheng's HID probe does, until that service has been registered for 10 s,
+180 s at most, and then names the classes below the device.
 
 Each step prints a `tb321fu touch:` line, and a refusal prints `tb321fu touch: not started (<step>)`. A GPI command or
 transfer that fails prints a `tb321fu touch: gpi fault` line first, with the SMMU's global fault status and both touch
 banks' fault words, which ShengUfs reads under its host lock, and the return of that read. Once armed the thread prints
 its frame and report counts every 10 s, the first 64 contacts down and up, and a tap line for each finger that lifts:
 where the finger went down, how long it stayed, the longest distance from that place, the most fingers down at once and
-how many tap lines were left out. Places and distances are in the controller's units. At most 5 tap lines a second and
-400 a boot are printed. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host cases: the
-frame parse, the DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback, the TREs
-and their ring positions, the IOVAs, the event walk, Linux's values for the two paths and the words written for them,
-the beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the reports, the tap records
-and the descriptor. `Tasks.c` binds both threads to their cores, as it binds the display copier.
-`scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at commit
-e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers the SDK
-lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code and binds
-`Tb321fuTouch` to macOS 27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
+how many tap lines were left out. Places and distances are in the device's range. At most 5 tap lines a second and 400 a
+boot are printed. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host cases: the frame
+parse, the DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback, the TREs and
+their ring positions, the IOVAs, the event walk, Linux's values for the two paths and the words written for them, the
+beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the place of a smaller frame, the
+reports, the tap records and the descriptor. `Tasks.c` binds both threads to their cores, as it binds the display
+copier. `scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at
+commit e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers
+the SDK lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code
+and binds `Tb321fuTouch` to macOS 27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet
+controller.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
@@ -1075,12 +1085,11 @@ movement the kernel's script measures (Kernel): twice a window over the whole sc
 600 pixels a second, so every row changes in every frame, and twice a clear window with a striped band 200 pixels high
 that moves up and down by 40. Each window opens 3 s before its mark and closes 1 s after. After the last mark the job
 sets the display to 1600x2560 points for 15 s and back, for the session only. Last it sets 1598x998 for 5 s and back, a
-size macOS lists and the driver refuses, so the driver's `refused swap` lines give the geometry macOS sends for it; the
-panel keeps its last picture for that time. Before each of the six steps the job reads `kern.tb321fu_heat` and skips the
-step at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and closes the
-window at 100 degrees. The result, one word or error for each step, goes to `~/Library/Logs/tb321fu-tour.log` with the
-boot's session id. The package run opens both windows for a second on its runner, and runs the job there as at login,
-where it has to write `off` within 2 s.
+size smaller than the panel, which the driver shows in the middle of it (Kernel). Before each of the six steps the job
+reads `kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second
+while a window is open too, and closes the window at 100 degrees. The result, one word or error for each step, goes to
+`~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for a second on its
+runner, and runs the job there as at login, where it has to write `off` within 2 s.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

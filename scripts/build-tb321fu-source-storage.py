@@ -297,6 +297,7 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/TourScript.cpp', ['-I', str(device / 'package')],
                [str(device / 'package/tour/tour.txt')]),
               (device / 'scripts/ufs-cases/AvoidedCores.cpp', ['-iquote', str(xnu)], []),
+              (device / 'scripts/ufs-cases/TouchPlace.cpp', ['-I', str(device / 'package/touch')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/SmmuPlan.cpp', ['-I', str(staged)],

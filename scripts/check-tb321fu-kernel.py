@@ -95,7 +95,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: core mhz %u %u %u %u %u %u %u %u\n',
            b'tb321fu display: core mhz thread refused, %d\n',
            b'tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, '
-           b'surface %u by %u format %08x planes %u\n',
+           b'surface %u by %u format %08x planes %u, options %x %x %x\n',
            b'tb321fu display: cores preferred %llx avoided %llx, last %d, rule %u, declined %llu sent %llu took %llu '
            b'pressed %llu\n',
            b'tb321fu display: core signals %llu, over 1 ms %llu 10 ms %llu, longest since the last report %u us\n',

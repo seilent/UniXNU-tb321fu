@@ -1,0 +1,503 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 48bd1fe..0d27ef3 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -78,7 +78,7 @@ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t
+ // cannot fetch: every such frame costs one more full-screen pass.
+ extern "C" {volatile uint32_t native_legacy_formats[10];}
+ extern "C" {volatile uint64_t native_legacy_half_rows[11];}
+-extern "C" {volatile uint32_t native_legacy_refused[16];}
++extern "C" {volatile uint32_t native_legacy_refused[19];volatile uint64_t native_legacy_shown_place;}
+ extern "C" {volatile uint64_t native_legacy_frame_waits[5],native_legacy_frame_gaps[8];}
+ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t native_legacy_half_rate;}
+ extern "C" {volatile uint64_t native_legacy_half_checks[13];volatile uint64_t native_legacy_half_first[5];}
+@@ -196,13 +196,12 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     OSDeclareDefaultStructors(NativeLegacyDisplay)
+     IOMemoryMap *bootMapping=nullptr;
+     void *shadow=nullptr;uint64_t shadowBytes=0;bool shadowValid=false;
+-    uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfWidth=0,halfHeight=0,halfSince=0;
+-    uint32_t halfPixel=0;
+-    uint64_t halfStride=0,halfRowBytes=0,halfTransfers=0;IOMemoryMap *halfMapping=nullptr;bool halfValid=false;
++    uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfSince=0;
++    native_legacy_half_key halfKey={};bool halfValid=false;
+     struct HeldFrame {
+         const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
+         uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
+-        uint32_t fence;bool known;uint64_t accepted;uint32_t pixel;
++        uint32_t fence;bool known;uint64_t accepted;uint32_t pixel,x,y;
+     };
+     IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval,heldStarted,acceptedLast;bool heldEnding,heldEnded,heldBacking,heldBehind,heldKnown;
+     const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
+@@ -648,11 +647,21 @@ public:
+         if(on<0){unsigned v=0;PE_parse_boot_argn("fb-half-checks",&v,sizeof v);on=(v==1);}
+         return on;
+     }
+-    bool convertHalf(IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,uint32_t width,uint32_t height,uint32_t pixel,
++    bool paintBorder(volatile void *panel,uint64_t length,uint64_t rowBytes,const native_legacy_place &place) {
++        uint32_t panelWidth=0,panelHeight=0;getDisplayDimensions(&panelWidth,&panelHeight);
++        native_legacy_place border[4];
++        const unsigned count=native_legacy_place_border(&place,panelWidth,panelHeight,border);
++        for(unsigned i=0;i<count;++i)if(!native_legacy_place_fill(panel,length,rowBytes,&border[i],0xff000000U))return false;
++        return true;
++    }
++    bool convertHalf(IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,const native_legacy_place &place,uint32_t pixel,
+                      uint64_t mapTicks) {
+         static int rowsOff=-1;
+         if(rowsOff<0){unsigned v=1;PE_parse_boot_argn("fb-half-rows",&v,sizeof v);rowsOff=(v==0);}
+-        volatile void *dst=reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress());
++        const uint32_t width=place.width,height=place.height;
++        volatile void *panel=reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress());
++        native_legacy_target target={};
++        if(!native_legacy_place_target(panel,bootMapping->getLength(),rowBytes,&place,panelWide(),&target))return false;
+         const void *src=reinterpret_cast<const void *>(source->getVirtualAddress());
+         if(!rowsOff && height>halfRows) {
+             if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*8);
+@@ -667,25 +676,25 @@ public:
+             halfValid=false;
+         }
+         uint64_t counts[4]={height,0,0,(uint64_t(1)<<32)|height};
+-        bool full=true;
++        const uint64_t transfers=&native_gop_transfers?native_gop_transfers:0;
++        const native_legacy_half_key key={place,pixel,sourceStride,rowBytes,uint64_t(reinterpret_cast<uintptr_t>(bootMapping)),transfers};
++        const unsigned reasons=native_legacy_half_reasons(&halfKey,&key,halfValid,halfSince);
++        const bool full=rowsOff || !halfRows || (reasons&1);
++        if((reasons&2) && !paintBorder(panel,bootMapping->getLength(),rowBytes,place))return false;
+         if(rowsOff || !halfRows) {
+             halfValid=false;
+             const uint64_t rowsStart=halfClock();
+-            if(!convertHalfRows(dst,bootMapping->getLength(),rowBytes,src,source->getLength(),sourceStride,width,height,pixel,panelWide()))return false;
++            if(!convertHalfRows(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,target.wide))return false;
+             native_legacy_half_rows[9]=native_legacy_half_rows[9]+(halfClock()-rowsStart);
+         } else {
+-            const uint64_t transfers=&native_gop_transfers?native_gop_transfers:0;
+-            full=!halfValid || pixel!=halfPixel || width!=halfWidth || height!=halfHeight || sourceStride!=halfStride || rowBytes!=halfRowBytes ||
+-                bootMapping!=halfMapping || transfers!=halfTransfers || halfSince+1>=60;
+             halfValid=false;
+             const uint64_t passStart=halfClock();
+-            if(!native_legacy_rows_pass(dst,bootMapping->getLength(),rowBytes,src,source->getLength(),sourceStride,width,height,pixel,
++            if(!native_legacy_rows_pass(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,
+                 pixel==8?halfTable():nullptr,
+-                halfHashes,halfChanged,!full,panelWide(),halfClock,counts))return false;
++                halfHashes,halfChanged,!full,target.wide,halfClock,counts))return false;
+             const uint64_t passEnd=halfClock();
+             native_legacy_half_rows[9]=native_legacy_half_rows[9]+(passEnd-passStart-counts[2]);
+-            halfValid=true;halfPixel=pixel;halfSince=full?0:halfSince+1;halfWidth=width;halfHeight=height;halfStride=sourceStride;halfRowBytes=rowBytes;
+-            halfMapping=bootMapping;halfTransfers=transfers;
++            halfValid=true;halfKey=key;halfSince=full?0:halfSince+1;
+             bool moved=false;
+             uint32_t skipped=0,first=0,last=0;
+             for(uint32_t y=0;y<height && rowChecks();++y) {
+@@ -725,8 +734,8 @@ public:
+         IOWorkLoop *loop=getWorkLoop();
+         if(!loop || !loop->inGate())__atomic_fetch_add(&native_legacy_half_copies[10],1,__ATOMIC_RELAXED);
+     }
+-    IOReturn copyHalf(IOMemoryDescriptor *memory,uint64_t allocation,uint64_t sourceStride,uint64_t rowBytes,uint32_t width,
+-                      uint32_t height,uint32_t pixel,uint64_t length) {
++    IOReturn copyHalf(IOMemoryDescriptor *memory,uint64_t allocation,uint64_t sourceStride,uint64_t rowBytes,
++                      const native_legacy_place &place,uint32_t pixel,uint64_t length) {
+         const uint64_t mapStart=halfClock();
+         IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);
+         if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {
+@@ -735,10 +744,11 @@ public:
+         const uint64_t flushStart=halfClock();
+         flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+         const uint64_t mapEnd=halfClock(),copyStart=halfClock();
+-        if(!convertHalf(source,sourceStride,rowBytes,width,height,pixel,mapEnd-mapStart)) {
++        if(!convertHalf(source,sourceStride,rowBytes,place,pixel,mapEnd-mapStart)) {
+             OSSafeReleaseNULL(source);halfValid=false;return kIOReturnBadArgument;
+         }
+         __asm__ volatile("dsb sy" ::: "memory");
++        __atomic_store_n(&native_legacy_shown_place,native_legacy_place_word(&place),__ATOMIC_RELEASE);
+         native_legacy_copy_timing_observed(halfClock()-copyStart,length);
+         const uint64_t releaseStart=halfClock();
+         OSSafeReleaseNULL(source);
+@@ -817,7 +827,7 @@ public:
+         if(waited>native_legacy_half_copies[6])native_legacy_half_copies[6]=waited;
+         if(!slotted)native_legacy_half_copies[11]=native_legacy_half_copies[11]+1;
+         native_legacy_held_observed(slotted?1:2,0);
+-        IOReturn result=copyHalf(frame.memory,frame.allocation,frame.sourceStride,frame.rowBytes,frame.width,frame.height,
++        IOReturn result=copyHalf(frame.memory,frame.allocation,frame.sourceStride,frame.rowBytes,{frame.x,frame.y,frame.width,frame.height},
+                                  frame.pixel,frame.length);
+         heldBehind=false;heldKnown=false;heldStarted=start;
+         uint64_t end=mach_absolute_time();
+@@ -937,11 +947,14 @@ public:
+         IOMemoryDescriptor *memory=native_legacy_surface_descriptor(surface);
+         PE_Video video={};
+         uint32_t width=0,height=0;getDisplayDimensions(&width,&height);
+-        uint64_t length=(uint64_t)width*height*4;
++        native_legacy_place place={};
++        const bool placed=requestPlace(request,width,height,&place),whole=native_legacy_place_whole(&place,width,height);
++        uint64_t length=(uint64_t)place.width*place.height*4;
+         uint64_t sourceStride=native_legacy_surface_stride(surface);
+         uint64_t allocation=native_legacy_surface_allocation(surface);
+-        if(!memory || !memory->metaCast("IOMemoryDescriptor") || !native_legacy_surface_bounds(width,height,sourceStride,allocation,memory->getLength()) ||
+-           native_legacy_surface_width(surface)<width || native_legacy_surface_height(surface)<height ||
++        if(!placed || !memory || !memory->metaCast("IOMemoryDescriptor") ||
++           !native_legacy_surface_bounds(place.width,place.height,sourceStride,allocation,memory->getLength()) ||
++           !native_legacy_place_covered(&place,native_legacy_surface_width(surface),native_legacy_surface_height(surface)) ||
+            !nativeScanoutFormat(native_legacy_surface_format(surface),native_legacy_surface_planes(surface)) ||
+            PE_current_console(&video) || video.v_baseAddr!=bootMapping->getPhysicalAddress() ||
+            video.v_width!=width || video.v_height!=height || video.v_depth!=32 || video.v_rotate ||
+@@ -962,15 +975,15 @@ public:
+             if((tick++&31)==0) {
+                 uint16_t pixel[4]={};
+                 IOMemoryDescriptor *descriptor=OSDynamicCast(IOMemoryDescriptor,memory);
+-                const uint64_t offset=(uint64_t)(height/2)*sourceStride+(uint64_t)(width/2)*8;
++                const uint64_t offset=(uint64_t)(place.height/2)*sourceStride+(uint64_t)(place.width/2)*8;
+                 if(descriptor && offset+8<=descriptor->getLength() && descriptor->readBytes(offset,pixel,8)==8) {
+                     native_legacy_center_half[0]=(uint64_t)pixel[0]|(uint64_t)pixel[1]<<16|(uint64_t)pixel[2]<<32|(uint64_t)pixel[3]<<48;
+                     native_legacy_center_half[1]=native_legacy_center_half[1]+1;
+                 }
+             }
+         }
+-        if(directOn && !half && !gpuBypass && latchRequest)stat(5);
+-        if(directOn && !half && !gpuBypass && !latchRequest) {
++        if(directOn && whole && !half && !gpuBypass && latchRequest)stat(5);
++        if(directOn && whole && !half && !gpuBypass && !latchRequest) {
+             if(!gpuWrote(request)) {transferred=true;return;}
+             const int slot=directSlot(surface,memory);
+             if(slot>=0) {
+@@ -986,7 +999,7 @@ public:
+         }
+         directToBoot();
+         stat(7);note(7,-1,request);
+-        if(!gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {
++        if(whole && !gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {
+             // The GPU writes the scanout memory behind the CPU's back: the differential copy's picture of it is stale from now on.
+             native_legacy_swap_stage(1);countFormat(half?7:6);
+             shadowValid=false;halfValid=false;gpuRequest=request;gpuTraceRequest=traceId(request);gpuLength=length;transferred=true;
+@@ -1000,20 +1013,21 @@ public:
+             }
+             return;
+         }
+-        if(half || heldLock) {
++        if(half || heldLock || !whole) {
+             if(!native_legacy_prepare_scanout()) {halfValid=false;native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
+             if(heldLock) {
+                 if(half && !native_legacy_half_first[0]) {
+                     native_legacy_half_first[1]=allocation;native_legacy_half_first[2]=memory->getLength();
+-                    native_legacy_half_first[3]=width;native_legacy_half_first[4]=height;
++                    native_legacy_half_first[3]=place.width;native_legacy_half_first[4]=place.height;
+                     __atomic_store_n(&native_legacy_half_first[0],sourceStride,__ATOMIC_RELEASE);
+                 }
+-                handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,width,height,false,0,false,0,half?8u:4u});
++                handOver({request,surface,memory,sourceStride,allocation,video.v_rowBytes,length,0,place.width,place.height,false,0,false,0,half?8u:4u,
++                    place.x,place.y});
+                 return;
+             }
+-            const IOReturn result=copyHalf(memory,allocation,sourceStride,video.v_rowBytes,width,height,8,length);
++            const IOReturn result=copyHalf(memory,allocation,sourceStride,video.v_rowBytes,place,half?8u:4u,length);
+             if(result!=kIOReturnSuccess){native_legacy_transfer_observed(result,request,0);return;}
+-            shadowValid=false;transferred=true;countFormat(9);
++            shadowValid=false;transferred=true;countFormat(half?9:8);
+             native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+             finishTransfer(request);
+             return;
+@@ -1061,6 +1075,7 @@ public:
+             stored=length;
+         }
+         __asm__ volatile("dsb sy" ::: "memory");
++        __atomic_store_n(&native_legacy_shown_place,native_legacy_place_word(&place),__ATOMIC_RELEASE);
+         {uint64_t copyEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyEnd));native_legacy_copy_timing_observed(copyEnd-copyStart,stored);}
+         OSSafeReleaseNULL(source);transferred=true;countFormat(8);
+         native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+@@ -1211,24 +1226,27 @@ public:
+ #endif
+     int refusalArmed=0;
+     uint32_t refusalsKept=0;
++    static bool requestPlace(const OriginalLegacySwapRequest *request,uint32_t width,uint32_t height,native_legacy_place *place) {
++        auto bytes=reinterpret_cast<const unsigned char *>(request);
++        uint32_t source[4],destination[4],size[2];
++        memcpy(source,bytes+kRequestRect0,sizeof(source));memcpy(destination,bytes+kRequestRect1,sizeof(destination));
++        memcpy(size,bytes+kRequestDims,sizeof(size));
++        return native_legacy_place_take(source,destination,size,width,height,place);
++    }
+     void keepRefused(const OriginalLegacySwapRequest *request,OSObject *surface,unsigned reason) {
+-        uint32_t kept[15]={reason};
++        uint32_t kept[18]={reason};
+         if(request) {
+             auto bytes=reinterpret_cast<const unsigned char *>(request);
+-            memcpy(kept+1,bytes+kRequestRect0,16);memcpy(kept+5,bytes+kRequestRect1,16);memcpy(kept+9,bytes+kRequestDims,8);
++            memcpy(kept+1,bytes+kRequestRect0,16);memcpy(kept+5,bytes+kRequestRect1,16);memcpy(kept+9,bytes+kRequestDims,8);memcpy(kept+15,bytes+kRequestOptions,12);
+         }
+         if(surface && surface->metaCast("IOSurface")) {
+             kept[11]=(uint32_t)native_legacy_surface_width(surface);kept[12]=(uint32_t)native_legacy_surface_height(surface);
+             kept[13]=native_legacy_surface_format(surface);kept[14]=native_legacy_surface_planes(surface);
+         }
+-        for(unsigned i=0;i<15;++i)native_legacy_refused[i+1]=kept[i];
++        for(unsigned i=0;i<18;++i)native_legacy_refused[i+1]=kept[i];
+         native_legacy_refused[0]=refusalsKept;
+     }
+     bool validateSwap(const OriginalLegacySwapRequest *request) override {
+-        // Qualified original request fields are packed; use memcpy for each
+-        // access. Accept only one full-frame, untransformed, nonplanar BGRA
+-        // surface with real original backing memory. No generic capability
+-        // or success is supplied for other layer/format/geometry contracts.
+         auto bytes=reinterpret_cast<const unsigned char *>(request);
+         auto word=[&](unsigned offset){uint32_t value=0;memcpy(&value,bytes+offset,4);return value;};
+         OSObject *surface=nullptr;unsigned reason=1;bool accepted=false;
+@@ -1238,23 +1256,16 @@ public:
+             uint32_t width=0,height=0;getDisplayDimensions(&width,&height);
+             if(surface && surface->metaCast("IOSurface") && !surfaces[1] && !surfaces[2] && !surfaces[3] &&
+                native_legacy_single_layer_state(word(kRequestMasks),word(kRequestMasks+4),word(kRequestMasks+8))) {
+-                reason=3;bool rectangles=true;
+-                const unsigned rectOffsets[]={kRequestRect0,kRequestRect1};
+-                for(unsigned offset: rectOffsets) {
+-                    uint32_t rect[4]={};memcpy(rect,bytes+offset,sizeof(rect));
+-                    rectangles=rectangles && rect[0]==0 && rect[1]==0 && rect[2]==width && rect[3]==height;
+-                }
++                reason=3;native_legacy_place place={};
+                 bool options=true;for(unsigned offset=kRequestOptions;offset<=kRequestOptions+8;offset+=4)options=options && word(offset)==0;
+-                if(width && height && rectangles && options && word(kRequestDims)==width && word(kRequestDims+4)==height) {
++                if(options && requestPlace(request,width,height,&place)) {
+                     reason=4;
+                     IOMemoryDescriptor *memory=native_legacy_surface_descriptor(surface);
+-                    // A surface larger than the display (rows or lines padded to the GPU's alignment) is accepted: only the visible rectangle,
+-                    // which the request's rectangles already name as the whole display, is copied.
+                     const uint32_t format=native_legacy_surface_format(surface),planes=native_legacy_surface_planes(surface);
+-                    if(native_legacy_surface_width(surface)>=width && native_legacy_surface_height(surface)>=height &&
++                    if(native_legacy_place_covered(&place,native_legacy_surface_width(surface),native_legacy_surface_height(surface)) &&
+                        nativeScanoutFormat(format,planes) &&
+                        memory && memory->metaCast("IOMemoryDescriptor") &&
+-                       native_legacy_surface_bounds(width,height,native_legacy_surface_stride(surface),
++                       native_legacy_surface_bounds(place.width,place.height,native_legacy_surface_stride(surface),
+                            native_legacy_surface_allocation(surface),memory->getLength())) {
+                         reason=0;accepted=true;
+                         countFormat(nativeHalf(format,planes)?2:format==0x26424741?1:0);
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index fc89e72..ae5c456 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -38,6 +38,66 @@ static inline int native_legacy_blank_state(uint32_t updated,
+     return background == 0;
+ }
+ 
++struct native_legacy_place {
++    uint32_t x, y, width, height;
++};
++
++static inline int native_legacy_place_take(const uint32_t source[4], const uint32_t destination[4],
++    const uint32_t size[2], uint32_t panelWidth, uint32_t panelHeight, struct native_legacy_place *place) {
++    const uint32_t x = destination[0], y = destination[1], width = destination[2], height = destination[3];
++    if (size[0] != panelWidth || size[1] != panelHeight || source[0] || source[1] || !width || !height ||
++        source[2] != width || source[3] != height || width > panelWidth || x > panelWidth - width ||
++        height > panelHeight || y > panelHeight - height) return 0;
++    place->x = x;
++    place->y = y;
++    place->width = width;
++    place->height = height;
++    return 1;
++}
++
++static inline int native_legacy_place_covered(const struct native_legacy_place *place, uint64_t surfaceWidth,
++    uint64_t surfaceHeight) {
++    return surfaceWidth >= place->width && surfaceHeight >= place->height;
++}
++
++static inline int native_legacy_place_whole(const struct native_legacy_place *place, uint32_t panelWidth,
++    uint32_t panelHeight) {
++    return !place->x && !place->y && place->width == panelWidth && place->height == panelHeight;
++}
++
++static inline uint64_t native_legacy_place_offset(const struct native_legacy_place *place, uint64_t stride) {
++    return stride * place->y + (uint64_t)place->x * 4;
++}
++
++static inline uint64_t native_legacy_place_word(const struct native_legacy_place *place) {
++    return (uint64_t)place->x | (uint64_t)place->y << 16 | (uint64_t)place->width << 32 | (uint64_t)place->height << 48;
++}
++
++static inline unsigned native_legacy_place_border(const struct native_legacy_place *place, uint32_t panelWidth,
++    uint32_t panelHeight, struct native_legacy_place border[4]) {
++    const uint32_t right = place->x + place->width, bottom = place->y + place->height;
++    const struct native_legacy_place all[4] = {{0, 0, panelWidth, place->y}, {0, bottom, panelWidth, panelHeight - bottom},
++        {0, place->y, place->x, place->height}, {right, place->y, panelWidth - right, place->height}};
++    unsigned count = 0;
++    for (unsigned i = 0; i < 4; ++i) {
++        if (all[i].width && all[i].height) border[count++] = all[i];
++    }
++    return count;
++}
++
++static inline int native_legacy_place_fill(volatile void *panel, uint64_t length, uint64_t stride,
++    const struct native_legacy_place *place, uint32_t value) {
++    const uint64_t offset = native_legacy_place_offset(place, stride), row = (uint64_t)place->width * 4;
++    if (!place->width || !place->height || ((uintptr_t)panel & 3) || (stride & 3) ||
++        stride < (uint64_t)place->x * 4 + row || offset > length ||
++        stride * (place->height - 1) + row > length - offset) return 0;
++    for (uint32_t y = 0; y < place->height; ++y) {
++        volatile uint32_t *out = (volatile uint32_t *)((volatile uint8_t *)panel + offset + stride * y);
++        for (uint32_t x = 0; x < place->width; ++x) out[x] = value;
++    }
++    return 1;
++}
++
+ // IOSurface rows and allocation have independent alignment. Copy visible
+ // pixels only, after bounding every row in the real memory descriptor.
+ static inline int native_legacy_surface_bounds(uint32_t width,uint32_t height,
+@@ -215,6 +275,37 @@ static inline int native_legacy_wide_layout(uint64_t base, uint64_t stride, uint
+     return !(base & 7) && !(stride & 7) && !(width & 1);
+ }
+ 
++struct native_legacy_target {
++    volatile uint8_t *out;
++    uint64_t length;
++    int wide;
++};
++
++static inline int native_legacy_place_target(volatile void *panel, uint64_t length, uint64_t stride,
++    const struct native_legacy_place *place, int pairs, struct native_legacy_target *target) {
++    const uint64_t offset = native_legacy_place_offset(place, stride);
++    if (offset > length) return 0;
++    target->out = (volatile uint8_t *)panel + offset;
++    target->length = length - offset;
++    target->wide = pairs && native_legacy_wide_layout((uint64_t)(uintptr_t)target->out, stride, place->width);
++    return 1;
++}
++
++struct native_legacy_half_key {
++    struct native_legacy_place place;
++    uint32_t pixel;
++    uint64_t sourceStride, rowBytes, mapping, transfers;
++};
++
++static inline unsigned native_legacy_half_reasons(const struct native_legacy_half_key *last,
++    const struct native_legacy_half_key *next, int valid, uint32_t since) {
++    const int moved = !valid || last->place.x != next->place.x || last->place.y != next->place.y ||
++        last->place.width != next->place.width || last->place.height != next->place.height ||
++        last->rowBytes != next->rowBytes || last->mapping != next->mapping || last->transfers != next->transfers;
++    const int full = moved || last->pixel != next->pixel || last->sourceStride != next->sourceStride || since + 1 >= 60;
++    return (full ? 1U : 0U) | (moved ? 2U : 0U);
++}
++
+ static inline uint64_t native_legacy_half_row(volatile uint32_t *out, const uint64_t *in,
+     uint32_t width, const uint8_t *table, int hashed, int wide) {
+     uint64_t h0 = 0xcbf29ce484222325ULL, h1 = h0 + 1, h2 = h0 + 2, h3 = h0 + 3;
+diff --git a/Test/request-state.c b/Test/request-state.c
+index 9c37534..219ea1c 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -240,5 +240,121 @@ int main(void) {
+         assert(native_legacy_half_slot(last+slot,last,slot)==last+slot);
+         assert(native_legacy_half_slot(last+2*slot,last,slot)==last+2*slot);
+     }
++    {
++        enum {W=1600,H=2560,ROW=W*4,CASES=6};
++        static const struct native_legacy_place places[CASES]={{0,0,W,H},{1,781,1598,998},{0,680,1600,1200},{1599,2559,1,1},
++            {2,1562,1598,998},{0,0,1598,998}};
++        static const uint32_t borders[CASES]={0,4,2,2,2,2};
++        struct native_legacy_place place,border[4];
++        assert(native_legacy_place_border(&places[0],W,H,border)==0);
++        for(unsigned i=0;i<CASES;++i) {
++            uint64_t area=(uint64_t)places[i].width*places[i].height;
++            const unsigned count=native_legacy_place_border(&places[i],W,H,border);
++            assert(count==borders[i]);
++            for(unsigned k=0;k<count;++k)area+=(uint64_t)border[k].width*border[k].height;
++            assert(area==(uint64_t)W*H);
++        }
++        static const struct {
++            uint32_t source[4],destination[4],size[2];
++            uint64_t surface[2];
++            int taken;
++        } rows[]={
++            {{0,0,W,H},{0,0,W,H},{W,H},{W,H},1},{{0,0,W,H},{0,0,W,H},{W,H},{1664,2624},1},
++            {{0,0,1598,998},{1,781,1598,998},{W,H},{1598,998},1},{{0,0,1600,1200},{0,680,1600,1200},{W,H},{1600,1200},1},
++            {{0,0,1,1},{1599,2559,1,1},{W,H},{1,1},1},{{0,0,1598,998},{2,1562,1598,998},{W,H},{1598,998},1},
++            {{0,0,1598,998},{3,781,1598,998},{W,H},{1598,998},0},{{0,0,1598,998},{1,1563,1598,998},{W,H},{1598,998},0},
++            {{0,0,1601,998},{0,781,1601,998},{W,H},{1601,998},0},{{0,0,1600,2561},{0,0,1600,2561},{W,H},{1600,2561},0},
++            {{0,0,1598,998},{4294965699U,781,1598,998},{W,H},{1598,998},0},
++            {{0,0,1598,998},{1,4294966299U,1598,998},{W,H},{1598,998},0},
++            {{0,0,0,998},{1,781,0,998},{W,H},{1598,998},0},{{0,0,1598,0},{1,781,1598,0},{W,H},{1598,998},0},
++            {{1,0,1598,998},{1,781,1598,998},{W,H},{1600,1000},0},{{0,1,1598,998},{1,781,1598,998},{W,H},{1600,1000},0},
++            {{0,0,1598,998},{0,781,1600,998},{W,H},{1600,1000},0},{{0,0,1598,998},{1,781,1598,999},{W,H},{1600,1000},0},
++            {{0,0,3200,5120},{0,0,W,H},{W,H},{3200,5120},0},{{0,0,1598,998},{1,781,1598,998},{W,H},{1597,998},0},
++            {{0,0,1598,998},{1,781,1598,998},{W,H},{1598,997},0},{{0,0,1598,998},{1,781,1598,998},{1598,998},{1598,998},0}};
++        for(unsigned i=0;i<sizeof(rows)/sizeof(rows[0]);++i) {
++            const int taken=native_legacy_place_take(rows[i].source,rows[i].destination,rows[i].size,W,H,&place)&&
++                native_legacy_place_covered(&place,rows[i].surface[0],rows[i].surface[1]);
++            assert(taken==rows[i].taken);
++            assert(!taken||(place.x==rows[i].destination[0]&&place.y==rows[i].destination[1]&&
++                place.width==rows[i].source[2]&&place.height==rows[i].source[3]));
++        }
++        assert(native_legacy_place_whole(&places[0],W,H));
++        for(unsigned i=1;i<CASES;++i)assert(!native_legacy_place_whole(&places[i],W,H));
++        assert(native_legacy_place_word(&places[0])==0x0a00064000000000ULL);
++        assert(native_legacy_place_word(&places[1])==0x03e6063e030d0001ULL);
++
++        static uint32_t panel[W*H] __attribute__((aligned(16)));
++        static uint64_t half[W*H];
++        static uint8_t table[32768],changed[H/8];
++        static uint64_t hashes[H];
++        static const uint64_t offsets[CASES]={0,4998404,4352000,16383996,9996808,0};
++        static const int wides[CASES]={1,0,1,0,1,1};
++        const uint32_t guard=0x5a5a5a5aU,black=0xff000000U;
++        for(unsigned i=0;i<32768;++i)table[i]=(uint8_t)(i>>7);
++        for(unsigned i=0;i<W*H;++i)half[i]=((uint64_t)(i%31743)<<32)|((uint64_t)(i%997)<<16)|(i%30011);
++        for(unsigned i=0;i<CASES;++i)for(uint32_t pixel=4;pixel<=8;pixel+=4) {
++            const struct native_legacy_place *at=&places[i];
++            const uint64_t stride=(uint64_t)W*pixel;
++            const uint64_t need=(uint64_t)ROW*(at->height-1)+(uint64_t)at->width*4;
++            struct native_legacy_target target={0,0,0};
++            assert(native_legacy_place_target(panel,sizeof(panel),ROW,at,0,&target)&&!target.wide);
++            assert(native_legacy_place_target(panel,sizeof(panel),ROW,at,1,&target));
++            volatile uint8_t *out=target.out;
++            const uint64_t left=target.length;
++            const int wide=target.wide;
++            uint64_t counts[4]={0,0,0,0};
++            assert(out==(volatile uint8_t *)panel+offsets[i]&&left==sizeof(panel)-offsets[i]&&wide==wides[i]&&need<=left);
++            for(unsigned k=0;k<W*H;++k)panel[k]=guard;
++            if(!wide)assert(!native_legacy_rows_pass(out,left,ROW,half,sizeof(half),stride,at->width,at->height,pixel,table,
++                hashes,changed,0,1,0,counts));
++            assert(!native_legacy_rows_pass(out,need-1,ROW,half,sizeof(half),stride,at->width,at->height,pixel,table,
++                hashes,changed,0,wide,0,counts));
++            for(unsigned k=0;k<W*H;++k)assert(panel[k]==guard);
++            assert(native_legacy_rows_pass(out,left,ROW,half,sizeof(half),stride,at->width,at->height,pixel,table,
++                hashes,changed,0,wide,0,counts)&&counts[0]==at->height);
++            for(uint32_t y=0;y<H;++y)for(uint32_t x=0;x<W;++x) {
++                const int inside=x>=at->x&&x-at->x<at->width&&y>=at->y&&y-at->y<at->height;
++                uint32_t want=guard;
++                if(inside) {
++                    const uint32_t column=x-at->x,line=y-at->y;
++                    if(pixel==8)want=native_legacy_half_pixel(half[line*W+column],table);
++                    else memcpy(&want,(const uint8_t *)half+stride*line+column*4,4);
++                }
++                assert(panel[y*W+x]==want);
++            }
++            assert(native_legacy_rows_pass(out,left,ROW,half,sizeof(half),stride,at->width,at->height,pixel,table,
++                hashes,changed,1,wide,0,counts)&&counts[0]==0&&counts[1]==at->height);
++            const unsigned count=native_legacy_place_border(at,W,H,border);
++            for(unsigned k=0;k<count;++k)assert(native_legacy_place_fill(panel,sizeof(panel),ROW,&border[k],black));
++            unsigned long long filled=0;
++            for(unsigned k=0;k<W*H;++k) {
++                assert(panel[k]!=guard||(k%W>=at->x&&k%W-at->x<at->width&&k/W>=at->y&&k/W-at->y<at->height));
++                filled+=panel[k]==black;
++            }
++            const unsigned long long outside=(unsigned long long)W*H-(unsigned long long)at->width*at->height;
++            assert(pixel==4?filled==outside:filled>=outside);
++        }
++        const struct native_legacy_place none={0,0,W,0},past={1599,0,2,1},last={1599,0,1,H};
++        struct native_legacy_target target={0,0,0};
++        assert(!native_legacy_place_target(panel,16383995,ROW,&places[3],1,&target));
++        assert(!native_legacy_place_fill(panel,sizeof(panel),ROW,&none,black));
++        assert(!native_legacy_place_fill(panel,sizeof(panel),ROW,&past,black));
++        assert(native_legacy_place_fill(panel,sizeof(panel),ROW,&last,black));
++        assert(!native_legacy_place_fill(panel,sizeof(panel)-1,ROW,&last,black));
++
++        struct native_legacy_half_key key={places[1],8,12800,ROW,0x1000,3};
++        const struct native_legacy_half_key first=key;
++        assert(native_legacy_half_reasons(&first,&key,1,0)==0&&native_legacy_half_reasons(&first,&key,1,58)==0);
++        assert(native_legacy_half_reasons(&first,&key,1,59)==1&&native_legacy_half_reasons(&first,&key,0,0)==3);
++        key.place.x=2;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
++        key.place.y=0;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
++        key.place.width=1600;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
++        key.place.height=1200;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
++        key.pixel=4;assert(native_legacy_half_reasons(&first,&key,1,0)==1);key=first;
++        key.sourceStride=6400;assert(native_legacy_half_reasons(&first,&key,1,0)==1);key=first;
++        key.rowBytes=6464;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
++        key.mapping=0x2000;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
++        key.transfers=4;assert(native_legacy_half_reasons(&first,&key,1,0)==3);
++    }
+     return 0;
+ }
