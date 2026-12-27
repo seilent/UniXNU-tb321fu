@@ -32,6 +32,9 @@
 #define TASKS_CPUS 8
 #define TASKS_COPIER_CPU 7
 #define TASKS_SHOT_GAP_NS (60ULL * NSEC_PER_SEC)
+#define TASKS_CLOCK_ADDS 1000000U
+#define TASKS_CLOCK_TRIES 3
+#define TASKS_CLOCK_QUIET_NS (100ULL * NSEC_PER_MSEC)
 
 SCALABLE_COUNTER_DECLARE(vm_statistics_pageins)
 SCALABLE_COUNTER_DECLARE(vm_statistics_decompressions)
@@ -115,6 +118,9 @@ static int tasks_sched_done;
 static uint32_t tasks_copier_cpu[TASKS_CPUS];
 static uint32_t tasks_swap_cpu[TASKS_CPUS];
 static uint32_t tasks_accept_cpu[TASKS_CPUS];
+static uint64_t tasks_accept_at;
+static int tasks_clocks_busy;
+static uint64_t tasks_clocks_at;
 static uint64_t tasks_shots_at;
 static uint32_t tasks_unsignalled;
 static uint32_t tasks_owned;
@@ -179,6 +185,7 @@ native_tb321fu_tasks_copy_thread(void)
 void
 native_tb321fu_tasks_swap_accepted(void)
 {
+	__atomic_store_n(&tasks_accept_at, mach_absolute_time(), __ATOMIC_RELAXED);
 	if (native_tb321fu_tasks_copy_thread()) {
 		tasks_accept_cpu[cpu_number() & (TASKS_CPUS - 1)]++;
 	}
@@ -614,10 +621,78 @@ tasks_prefer(void)
 	printf("tb321fu display: cores preferred %llx avoided %llx, last %d\n", preferred, avoided, last);
 }
 
+static uint32_t
+tasks_clock(void)
+{
+	uint64_t best = UINT64_MAX;
+	for (unsigned attempt = 0; attempt < TASKS_CLOCK_TRIES; attempt++) {
+		uint64_t value = attempt, rounds = TASKS_CLOCK_ADDS / 100;
+		const uint64_t start = mach_absolute_time();
+		__asm__ volatile (
+			"1:\n"
+			".rept 100\n"
+			"add %0, %0, #1\n"
+			".endr\n"
+			"subs %1, %1, #1\n"
+			"b.ne 1b\n"
+			: "+r"(value), "+r"(rounds) : : "cc");
+		const uint64_t took = mach_absolute_time() - start;
+		if (took < best) {
+			best = took;
+		}
+	}
+	uint64_t ns = 0;
+	absolutetime_to_nanoseconds(best, &ns);
+	return ns ? (uint32_t)(TASKS_CLOCK_ADDS * 1000ULL / ns) : 0;
+}
+
+static void
+tasks_clocks(void *arg, wait_result_t result)
+{
+	uint32_t mhz[TASKS_CPUS] = {0};
+	uint64_t quiet = 0;
+	nanoseconds_to_absolutetime(TASKS_CLOCK_QUIET_NS, &quiet);
+	for (int cpu = 0; cpu < TASKS_CPUS; cpu++) {
+		if (cpu == TASKS_COPIER_CPU &&
+		    mach_absolute_time() - __atomic_load_n(&tasks_accept_at, __ATOMIC_RELAXED) < quiet) {
+			continue;
+		}
+		if (native_tb321fu_tasks_bind(cpu) == cpu) {
+			mhz[cpu] = tasks_clock();
+		}
+	}
+	printf("tb321fu display: core mhz %u %u %u %u %u %u %u %u\n", mhz[0], mhz[1], mhz[2], mhz[3], mhz[4], mhz[5],
+	    mhz[6], mhz[7]);
+	__atomic_store_n(&tasks_clocks_busy, 0, __ATOMIC_RELEASE);
+	thread_terminate(current_thread());
+}
+
+static void
+tasks_clocks_start(void)
+{
+	const uint64_t now = mach_absolute_time();
+	uint64_t gap = 0;
+	nanoseconds_to_absolutetime(TASKS_SHOT_GAP_NS, &gap);
+	if ((tasks_clocks_at && now - tasks_clocks_at < gap) || __atomic_load_n(&tasks_clocks_busy, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	tasks_clocks_at = now;
+	__atomic_store_n(&tasks_clocks_busy, 1, __ATOMIC_RELEASE);
+	thread_t thread = THREAD_NULL;
+	const kern_return_t status = kernel_thread_start(tasks_clocks, NULL, &thread);
+	if (status == KERN_SUCCESS) {
+		thread_deallocate(thread);
+	} else {
+		__atomic_store_n(&tasks_clocks_busy, 0, __ATOMIC_RELEASE);
+		printf("tb321fu display: core mhz thread refused, %d\n", status);
+	}
+}
+
 void
 native_tb321fu_tasks_report(void)
 {
 	tasks_prefer();
+	tasks_clocks_start();
 	static struct tasks_walk walk;
 	uint32_t running = 0, disabled = 0;
 	tasks_gate(&running, &disabled);

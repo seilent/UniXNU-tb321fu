@@ -927,9 +927,11 @@ def main():
     run([objcopy, '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol={GOP_INIT}',
          tree / 'build/native-gop-presenter/NativeGOPPresenter.o', gop_late])
     gpu_source, metal_source = device / 'package/gpu/Gpu.cpp', device / 'package/gpu/Metal.cpp'
-    gpu, metal = out / 'Gpu.o', out / 'Metal.o'
+    heat_source = device / 'package/Heat.cpp'
+    gpu, metal, heat = out / 'Gpu.o', out / 'Metal.o', out / 'Heat.o'
     compile_source(build, target, record, gpu_source, gpu, gpu_includes)
     compile_source(build, target, record, metal_source, metal, gpu_includes)
+    compile_source(build, target, record, heat_source, heat, gpu_includes)
     touch_fixture = device / 'scripts' / TOUCH_FIXTURE
     touch_abi = json.loads(touch_fixture.read_text())
     same_collection(abi, touch_abi, TOUCH_FIXTURE)
@@ -970,8 +972,8 @@ def main():
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
     objects = [late, *originals, *aes_objects, *net_objects, *touch_objects, *kit_objects, pm4_object,
-               *adreno_objects, *accelerator_objects, gop_late, gpu, metal, tasks, display]
-    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, tasks]
+               *adreno_objects, *accelerator_objects, gop_late, gpu, metal, heat, tasks, display]
+    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, heat, tasks]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     kernel, builtins = kernel_symbols(tree, nm)
@@ -986,7 +988,7 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
     passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
-           f'{len(ux) - 3} UniXNU objects, Gpu.o, Metal.o and Tasks.o is defined in it, in {storage.name} (' +
+           f'{len(ux) - 4} UniXNU objects, Gpu.o, Metal.o, Heat.o and Tasks.o is defined in it, in {storage.name} (' +
            (', '.join(resolved) or 'none') +
            ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
            ', '.join(path.name for path in linked) + ', with ' +
@@ -1000,7 +1002,7 @@ def main():
     sources = ([driver / name for name in DRIVER] + [aes_driver / name for name in AES_SOURCES] +
                [source, aes_source, net_source, *kit_sources, pm4 / 'AdrenoPM4.c', *adreno_sources, *views,
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
-                gpu_source.with_name('Gpu.h'), metal_source, tasks_source, fixture, aes_fixture, net_fixture,
+                gpu_source.with_name('Gpu.h'), metal_source, heat_source, tasks_source, fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
                 *sorted(headers.glob('*.h')), *sorted((hid_headers / 'IOHIDFamily').glob('*.h')),
                 Path(__file__).resolve()])

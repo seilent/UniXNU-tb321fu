@@ -54,6 +54,7 @@ extern "C" void native_tb321fu_tasks_copier(int slot);
 extern "C" void native_tb321fu_tasks_copier_report(uint64_t *tid, uint32_t *user, uint32_t *system,
                                                    uint32_t classes[4]);
 extern "C" void native_tb321fu_tasks_report(void);
+extern "C" void native_tb321fu_heat_report(void);
 extern "C" int native_tb321fu_tasks_cores(void);
 extern "C" void native_tb321fu_tasks_core(int cpu, uint32_t *mpidr, uint32_t *disabled, uint32_t *copier,
                                           uint32_t *swap);
@@ -366,10 +367,11 @@ static void loadReport(void)
     uint64_t copier = 0;
     uint32_t copierUser = 0, copierSystem = 0, classes[4] = {};
     native_tb321fu_tasks_copier_report(&copier, &copierUser, &copierSystem, classes);
-    printf("tb321fu display: copy parts, flush %u ms release %u ms, convert %u ms checks %u ms, copier tid %llu user %u "
-           "system %u ms, at the slots running %u set %u port %u other %u, at hand overs %u\n", milliseconds(half[7]),
-           milliseconds(half[8]), milliseconds(half[9]), milliseconds(half[10]), (unsigned long long)copier, copierUser,
-           copierSystem, classes[0], classes[1], classes[2], classes[3], (uint32_t)held[11]);
+    printf("tb321fu display: copy parts, flush %u ms release %u ms, convert %u ms checks %u ms, copier tid %llu "
+           "user %u system %u ms, at the slots running %u set %u port %u other %u, at hand overs %u\n",
+           milliseconds(half[7]), milliseconds(half[8]), milliseconds(half[9]), milliseconds(half[10]),
+           (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
+           (uint32_t)held[11]);
     if (native_legacy_swap_accepted_count) {
         uint64_t checks[13];
         checks[6] = native_legacy_half_checks[6];
@@ -399,6 +401,7 @@ static void loadReport(void)
         }
     }
     native_tb321fu_tasks_report();
+    native_tb321fu_heat_report();
 }
 
 static void swapReport(void *, wait_result_t)
@@ -531,8 +534,8 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
             refusedShown = kept[0];
             printf("tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, "
                    "surface %u by %u format %08x planes %u\n", native_legacy_swap_rejected_count, kept[1], kept[2],
-                   kept[3], kept[4], kept[5], kept[6], kept[7], kept[8], kept[9], kept[10], kept[11], kept[12], kept[13],
-                   kept[14], kept[15]);
+                   kept[3], kept[4], kept[5], kept[6], kept[7], kept[8], kept[9], kept[10], kept[11], kept[12],
+                   kept[13], kept[14], kept[15]);
         }
     }
 }

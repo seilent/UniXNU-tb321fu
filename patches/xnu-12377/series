@@ -12,3 +12,4 @@ sheng-user-va-47bit.patch
 tb321fu-user-va-width.patch
 tb321fu-initproc-trace.patch
 tb321fu-lockdown-mode-state-public.patch
+tb321fu-heat-sysctl.patch

@@ -21,7 +21,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_stream', '_native_ufs_touch_faults', '_native_ufs_touch_stream_a3',
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
            '_native_ufs_touch_error', '_tb321fu_usb_console_shipped', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
-           '_ArmSmmu4KValidateContextReadback')
+           '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat')
 TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width', 'unsupported SMMU geometry',
              'no free context bank', 'conflicting UFS stream mapping', 'reserved context bank already used',
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
@@ -68,6 +68,9 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
            b'tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n',
            b'tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n',
+           b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u\n', b'tb321fu heat: not mapped\n',
+           b'tb321fu display: core mhz %u %u %u %u %u %u %u %u\n',
+           b'tb321fu display: core mhz thread refused, %d\n',
            b'tb321fu display: refused swap %u, reason %u, rects %u %u %u %u and %u %u %u %u, size %u by %u, '
            b'surface %u by %u format %08x planes %u\n',
            b'tb321fu display: cores preferred %llx avoided %llx, last %d\n',
