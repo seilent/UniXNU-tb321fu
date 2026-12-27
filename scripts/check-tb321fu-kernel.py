@@ -94,8 +94,7 @@ TOUCH_STEPS = ('hid family', 'gpu ladder', 'gpi stream', 'window map', 'dfs off'
                'gpi irq enabled', 'smmu irq enabled', 'qup1 absent', 'qup1 vote', 'paths', 'se4 clocks off', 'pins set',
                'se4 protocol', 'fifo enabled', 'gpii busy', 'gpi ev alloc', 'gpi ch alloc', 'gpi ch start', 'gpi mode',
                'spi clock', 'beat cpu', 'console drain', 'identify', 'firmware absent', 'firmware not pinned', 'upload',
-               'running', 'armed', 'no swap', 'hid resource', 'hid device', 'hid personality', 'hid driver',
-               'no thread')
+               'running', 'armed', 'no swap', 'hid resource', 'hid device', 'no thread')
 GPU = (b'tb321fu-gpu\0', b'tb321fu gpu: level %u start\n', b'tb321fu gpu: level %u %s, %s\n',
        b'tb321fu gpu: level %u step %u %s, %s\n',
        b'tb321fu gpu: metal open %u %s, type %x, macf %d, resolver %x, attach %u\n',
@@ -171,11 +170,7 @@ TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
          b'tb321fu touch: hid %.32s, uuid %.8s length %u, resource %u attach %u start %u registered %u\n',
          b'tb321fu touch: published %u at %u ms on %.32s\n',
          b'tb321fu touch: below the device, %.32s %.32s %.32s %.32s\n',
-         b'tb321fu touch: personality, added %u found %u, score %d product %04x, interface %u dext %u fit %u, top %d '
-         b'%.24s %.32s\n',
-         b'tb321fu touch: bound %.32s, kinds %u, score %d, bundle %.40s, dext %u, dispatch %u mask %016llx\n',
-         b'tb321fu touch: events on %.32s, clients %u state %u, count %llu type %u dropped %u, in range %u changed %u '
-         b'lifts %u\n',
+         b'tb321fu touch: tap at %u %u, held %u ms, moved %u, fingers %u, skipped %u\n',
          b'tb321fu touch: gpi fault at %.16s, rc %08x, gfsr %08x, b6 fsr %08x far %016llx fsynr0 %08x, a3 fsr %08x '
          b'far %016llx fsynr0 %08x, glob %08x gpii %08x error %08x\n',
          b'tb321fu touch: frames %u latches %u rises %u unlatched %u good %u fresh %u, gap %u ms, last %u '
