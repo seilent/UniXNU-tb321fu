@@ -28,7 +28,7 @@ int main (int argc, char **argv)
   const std::string text ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());
   assert (!text.empty () && !parse (text));
   const unsigned steps = script.count;
-  assert (steps == 18 && script.steps[0].at == 400000 && script.steps[steps - 1].kind == tour::kPicture);
+  assert (steps == 30 && script.steps[0].at == 312000 && script.steps[steps - 1].kind == tour::kPicture);
   assert (!parse ("5 mark a-1 1000") && script.count == 1 && script.steps[0].length == 1000);
   assert (!parse ("5  tap 15999 25599\t100 \n\n6000 picture x\n") && script.count == 2);
   assert (!strcmp (script.steps[1].name, "x"));

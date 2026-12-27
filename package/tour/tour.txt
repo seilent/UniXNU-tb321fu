@@ -1,3 +1,11 @@
+312000 picture notices
+320000 mark small-a 10000
+333000 drag 10500 5180 15700 5180 300 300
+340000 mark small-b 10000
+353000 drag 10500 3520 15700 3520 300 300
+360000 mark small-c 10000
+373000 drag 10500 1860 15700 1860 300 300
+380000 mark small-d 10000
 400000 picture desk
 405000 mark idle 10000
 420000 tap 13380 25150 100
@@ -12,7 +20,11 @@
 584000 picture scrolled-2
 650000 mark full-2 10000
 685000 mark small-2 10000
-705000 picture moved
-725000 picture size
-750000 picture end
-780000 picture border
+720000 drag 3130 18090 3130 10090 1000 11000
+720000 mark scroll-3 10000
+745000 picture moved
+765000 picture size
+790000 picture end
+803000 picture letterbox
+805000 tap 4000 10000 100
+825000 picture border

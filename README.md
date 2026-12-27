@@ -1065,7 +1065,7 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=1`, or `no result` 830 s after boot. The job reads four files of the
+test script's job, `off` without `tb321fu-tour=1`, or `no result` 870 s after boot. The job reads four files of the
 user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must
 be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
@@ -1084,14 +1084,19 @@ the run.
 The test script's job, `package/LaunchAgents/org.unixnu.tb321fu.tour.plist`, is in the store's Data seed too. Its script
 first reads the kernel arguments and without `tb321fu-tour=1` writes `off` and ends. With the argument it draws the
 movement the kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide
-600 pixels a second, so every row changes in every frame, and twice a clear window with a striped band 200 pixels high
-that moves up and down by 40. Each window opens 3 s before its mark and closes 1 s after. After the last mark the job
-sets the display to 1600x2560 points for 15 s and back, for the session only. Last it sets 1598x998 for 5 s and back, a
-size smaller than the panel, which the driver shows in the middle of it (Kernel). Before each of the six steps the job
+600 pixels a second, so every row changes in every frame, and six times a clear window with a striped band 200 pixels
+high that moves up and down by 40: before the first of three swipes that send macOS's notices away, after each, and
+twice later. Each window opens 3 s before its mark and closes 1 s after. After the last mark the job sets the display to
+1600x2560 points for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back, a size smaller than
+the panel, which the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an
+almost clear window over the whole display and writes down where it was clicked, from the top left in points: the
+kernel's script taps the panel at pixel 400, 1000, which is 399, 219 in that frame. Before each of the ten steps the job
 reads `kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second
-while a window is open too, and closes the window at 100 degrees. The result, one word or error for each step, goes to
+while a window is open too, and closes the window at 100 degrees. The result, one word or error for each step and for
+the last one also `tap 399 219`, `tap none in 1598x998` with the touch events seen, or the error, goes to
 `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for a second on its
-runner, and runs the job there as at login, where it has to write `off` within 2 s.
+runner, reads a click of its own at 399, 219, and runs the job there as at login, where it has to write `off` within 2
+s.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1242,7 +1247,6 @@ rate of `drivers/clk/qcom/clk-rcg2.c`, the clock and pin words of `drivers/clk/q
 `arm-smmu-impl.c`, and the page attributes of `drivers/iommu/io-pgtable-arm.c` and `drivers/iommu/dma-iommu.c`.
 
 `package/Heat.cpp` takes facts from three files of Linux v6.12 and no line of any: the addresses of the TSENS blocks and
-the clock domains, the place of each sensor, the cores of each domain and the limit interrupts from
-`arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names BSD-3-Clause, the status word's place and format from
-`drivers/thermal/qcom/tsens-v2.c`, and the clock registers and the table's format from
-`drivers/cpufreq/qcom-cpufreq-hw.c`, whose SPDX lines name GPL-2.0.
+the clock domains, the place of each sensor and the cores of each domain from `arch/arm64/boot/dts/qcom/sm8650.dtsi`,
+whose SPDX line names BSD-3-Clause, the status word's place and format from `drivers/thermal/qcom/tsens-v2.c`, and the
+clock registers and the table's format from `drivers/cpufreq/qcom-cpufreq-hw.c`, whose SPDX lines name GPL-2.0.

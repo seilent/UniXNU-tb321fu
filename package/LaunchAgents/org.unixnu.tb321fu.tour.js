@@ -4,14 +4,18 @@ ObjC.import('QuartzCore')
 ObjC.bindFunction('sysctlbyname', ['int', ['pointer', 'pointer', 'pointer', 'pointer', 'unsigned long']])
 
 const PLAN = [
+    ['small-a', 320000, 10000],
+    ['small-b', 340000, 10000],
+    ['small-c', 360000, 10000],
+    ['small-d', 380000, 10000],
     ['full-1', 490000, 10000],
     ['small-1', 525000, 10000],
     ['full-2', 650000, 10000],
     ['small-2', 685000, 10000],
 ]
 const RESIZES = {
-    size: ['1600x2560 at 1600x2560', 715000, 15000],
-    border: ['1598x998 at 1598x998', 755000, 5000],
+    size: ['1600x2560 at 1600x2560', 755000, 15000],
+    border: ['1598x998 at 1598x998', 795000, 10000],
 }
 const USUAL = '800x1280 at 1600x2560'
 const BEFORE = 3000
@@ -26,6 +30,9 @@ const BAND_SPEED = 160
 const LEVEL = 1000
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const SCALE = '/Library/LaunchAgents/org.unixnu.tb321fu.scale.js'
+const TOUR = '/Library/LaunchAgents/org.unixnu.tb321fu.tour.js'
+const MOUSE_DOWN = 1
+const DIRECT_TOUCH = 37
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
 
@@ -73,6 +80,50 @@ function watched(until) {
         }
     }
     return ''
+}
+
+function click(until, sent) {
+    const app = $.NSApplication.sharedApplication
+    app.setActivationPolicy(1)
+    app.finishLaunching
+    const whole = $.NSScreen.mainScreen.frame
+    const window = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(whole, 0, 2, false)
+    window.releasedWhenClosed = false
+    window.level = LEVEL
+    window.opaque = false
+    window.hasShadow = false
+    window.ignoresMouseEvents = false
+    window.backgroundColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0, 0, 0, 0.02)
+    window.orderFrontRegardless
+    $.CATransaction.flush
+    if (sent) {
+        app.postEventAtStart(
+            $.NSEvent.mouseEventWithTypeLocationModifierFlagsTimestampWindowNumberContextEventNumberClickCountPressure(
+                MOUSE_DOWN, $.NSMakePoint(sent[0], whole.size.height - sent[1]), 0, 0, window.windowNumber, $(), 0, 1,
+                1), true)
+    }
+    let touches = 0
+    try {
+        while (uptime() < until) {
+            const event = app.nextEventMatchingMaskUntilDateInModeDequeue(2 ** MOUSE_DOWN + 2 ** DIRECT_TOUCH,
+                $.NSDate.dateWithTimeIntervalSinceNow(Math.min(until - uptime(), 250) / 1000), $.NSDefaultRunLoopMode,
+                true)
+            if (event.isNil()) {
+                continue
+            }
+            if (Number(event.type) === MOUSE_DOWN) {
+                const at = event.locationInWindow
+                return `${Math.round(at.x)} ${Math.round(whole.size.height - at.y)}`
+            }
+            touches++
+            app.sendEvent(event)
+        }
+        return `none in ${whole.size.width}x${whole.size.height}, ${touches} touch events`
+    } finally {
+        window.orderOut($())
+        window.close
+        $.CATransaction.flush
+    }
 }
 
 function stripes(width, height, scale) {
@@ -187,7 +238,12 @@ function resize(wanted) {
     }
 }
 
-function resized([wanted, at, held]) {
+function tapped(held) {
+    return shell.doShellScript(`/usr/bin/osascript -l JavaScript '${TOUR}' click ${held}`)
+}
+
+function resized(name) {
+    const [wanted, at, held] = RESIZES[name]
     if (uptime() > at + 500) {
         return 'late'
     }
@@ -196,13 +252,18 @@ function resized([wanted, at, held]) {
     if (hot) {
         return hot
     }
+    let said = 'ok'
     try {
         resize(wanted)
-        sleepUntil(uptime() + held)
+        const until = uptime() + held
+        if (name === 'border') {
+            said = `ok, ${told('tap', () => tapped(held - 1000))}`
+        }
+        sleepUntil(until)
     } finally {
         resize(USUAL)
     }
-    return 'ok'
+    return said
 }
 
 function told(name, action) {
@@ -226,10 +287,17 @@ function save(line) {
 }
 
 function run(argv) {
+    if (argv[0] === 'click') {
+        return click(uptime() + Number(argv[1]))
+    }
     if (argv[0] === 'windows') {
         const [direct, said] = [integer('kern.maxproc'), Number(sysctl('kern.maxproc'))]
         if (direct !== said || !Number.isNaN(integer('kern.tb321fu_none'))) {
             throw new Error(`kern.maxproc reads ${direct}, sysctl says ${said}`)
+        }
+        const read = click(uptime() + 5000, [399, 219])
+        if (read !== '399 219') {
+            throw new Error(`a click at 399 219 reads ${read}`)
         }
         return ['full', 'small'].map((kind) => `${kind} ${show(kind, uptime() + 1000)}`).join('\n')
     }
@@ -237,6 +305,6 @@ function run(argv) {
         return save('off')
     }
     const marks = PLAN.map(([name, at, length]) => told(name, () => step(name, at, length)))
-    const sizes = Object.keys(RESIZES).map((name) => told(name, () => resized(RESIZES[name])))
+    const sizes = Object.keys(RESIZES).map((name) => told(name, () => resized(name)))
     return save([...marks, ...sizes].join(', '))
 }
