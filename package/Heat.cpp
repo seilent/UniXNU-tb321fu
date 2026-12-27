@@ -14,9 +14,8 @@ static const uint64_t kTsens = 0x0c228000;
 static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kGroups = 3;
 static const int kNone = -9999, kHot = 900;
 enum { kCpu, kGpu, kDdr };
-static const uint64_t kGicd = 0x17100000;
 static const uint32_t kClockBytes = 0x1000, kEnable = 0x0, kRunning = 0x20, kControl = 0xb0, kTable = 0x100,
-                      kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000, kPending = 0x200;
+                      kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000;
 
 struct Span {
     uint8_t group, block, first, last;
@@ -43,11 +42,10 @@ static_assert(tenths(0x00200000) == 0 && tenths(0x00200190) == 400 && tenths(0x0
 struct Domain {
     uint64_t base;
     uint8_t first, cores;
-    uint16_t limit;
 };
 
 static constexpr Domain kDomains[kClockDomains] = {
-    {0x17d91000, 0, 2, 30}, {0x17d92000, 5, 2, 31}, {0x17d93000, 7, 1, 19}, {0x17d94000, 2, 3, 738}};
+    {0x17d91000, 0, 2}, {0x17d92000, 5, 2}, {0x17d93000, 7, 1}, {0x17d94000, 2, 3}};
 
 static constexpr uint32_t place(uint32_t block, uint32_t sensor)
 {
@@ -70,9 +68,9 @@ static_assert(coreOf(place(0, 5)) == 2 && coreOf(place(0, 14)) == 6 && coreOf(pl
 static_assert(rowKhz(0x40000000u | 164) == 3148800 && rowKhz(16) == 300000, "a table row's clock");
 static_assert(sensors() == 24, "ten sensors of cores 2 to 6, five of cores 7, 0 and 1, eight GPU, one DDR");
 
-static Window tsens, clocks[kClockDomains], gicd;
+static Window tsens, clocks[kClockDomains];
 static volatile bool mapped, clocked;
-static uint32_t tables[kClockDomains][kRows];
+static uint32_t tables[kClockDomains][kRows], plain[kClockDomains];
 
 static uint32_t readHeat(int hottest[kGroups], uint32_t &at)
 {
@@ -118,12 +116,6 @@ static uint32_t votedMhz(uint32_t domain)
     return khz / 1000;
 }
 
-static uint32_t limited(uint32_t domain)
-{
-    const uint32_t line = 32u + kDomains[domain].limit;
-    return mmioRead(gicd, kPending + 4 * (line / 32)) >> line % 32 & 1;
-}
-
 static void busyShares(uint32_t idle[kClockCores], uint32_t ticks[kClockCores], uint32_t busy[kClockDomains])
 {
     for (uint32_t domain = 0; domain < kClockDomains; domain++) {
@@ -150,7 +142,9 @@ static void tableRead(uint32_t domain)
             break;
         }
         tables[domain][rows] = rowKhz(row);
-        boost += (row >> 16 & 7) == 1;
+        const bool lone = (row >> 16 & 7) == 1;
+        boost += lone;
+        plain[domain] = !lone && rowKhz(row) > plain[domain] ? rowKhz(row) : plain[domain];
     }
     printf("tb321fu clocks: domain %u cores %02x, enabled %u control %08x, table %u rows %u boost, %u to %u MHz\n",
            domain, ((1u << kDomains[domain].cores) - 1) << kDomains[domain].first,
@@ -170,7 +164,7 @@ static bool clocksReady(void)
         return clocked;
     }
     tried = true;
-    bool ready = mapWindow(gicd, kGicd, kClockBytes, false);
+    bool ready = true;
     for (uint32_t domain = 0; ready && domain < kClockDomains; domain++) {
         ready = mapWindow(clocks[domain], kDomains[domain].base, kClockBytes, false);
     }
@@ -191,16 +185,18 @@ static void clocksReport(void)
     if (!clocksReady()) {
         return;
     }
-    uint32_t running[kClockDomains], voted[kClockDomains], busy[kClockDomains], held[kClockDomains];
+    uint32_t running[kClockDomains], voted[kClockDomains], busy[kClockDomains], ceiling[kClockDomains];
     busyShares(idle, ticks, busy);
     for (uint32_t domain = 0; domain < kClockDomains; domain++) {
         running[domain] = runningMhz(domain);
         voted[domain] = votedMhz(domain);
-        held[domain] = limited(domain);
+        const uint32_t most = plain[domain] / 1000;
+        ceiling[domain] = most && voted[domain] > most ? most : voted[domain];
     }
-    printf("tb321fu clocks: running %u %u %u %u voted %u %u %u %u MHz, busy %u %u %u %u, limited %u %u %u %u\n",
+    printf("tb321fu clocks: running %u %u %u %u voted %u %u %u %u MHz, busy %u %u %u %u, "
+           "ceiling %u %u %u %u\n",
            running[0], running[1], running[2], running[3], voted[0], voted[1], voted[2], voted[3], busy[0], busy[1],
-           busy[2], busy[3], held[0], held[1], held[2], held[3]);
+           busy[2], busy[3], ceiling[0], ceiling[1], ceiling[2], ceiling[3]);
 }
 
 void native_tb321fu_heat_report(void)

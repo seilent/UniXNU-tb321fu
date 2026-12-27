@@ -484,8 +484,10 @@ The same file reads the CPU clocks and writes none: the port leaves them where t
 domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each domain's
 table of clocks once. After each `tb321fu heat:` line a `tb321fu clocks: running` line gives, for the four domains, the
 clock the hardware runs, the clock asked for, the percent of time the busiest core was busy since the last report, and
-whether the hardware's limit interrupt is pending. The clock of a domain whose cores are all idle can read low or 0. A
-pending limit reads 1; 0 does not prove that there is none, since the port never turns that interrupt on.
+the ceiling: the clock asked for, or the highest one of the table for more than one core where the asked one is above
+it. The clock of a domain whose cores are all idle reads low. A busy domain under its ceiling is held down by the
+hardware: in three boots that began at about 92 degrees, was there in 32 of 34 reports at 94 or more, and kept the
+hottest sensor under 98 (2026-12-28). The kernel sets no clock.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
 `tour/tour.txt` from the payload's GPU addon, a line for each step with its time in milliseconds since boot: `picture
