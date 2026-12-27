@@ -228,7 +228,15 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      [cb _runCommitTimeUboCopies];
      NSArray<NMV2ResidencySet *> *queueSets = nil;
      NMV2_LOCK(self) {
-@@ -21386,6 +21505,7 @@
+@@ -19892,6 +20011,7 @@
+             if (outErr) *outErr = nm_make_error(NM_V2_ERR_BACKEND, @"IOSurfaceLock(RO) failed during deferred UBO copy");
+             return NO;
+         }
++        NMV2CostScope costScope(NMV2CostUpload, (uint64_t)dc->_copyBytes);
+         memcpy((uint8_t *)dc->_dstBo->_res.cpu_ptr + dc->_dstOff,
+                (const uint8_t *)buf->_res.cpu_ptr + dc->_srcOff, dc->_copyBytes);
+         if (buf->_iosurface) IOSurfaceUnlock(buf->_iosurface, kIOSurfaceLockReadOnly, nullptr);
+@@ -21386,6 +21506,7 @@
          [_queue _commitBuffer:self preferInline:preferInline];
          return;
      }
@@ -236,7 +244,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      [self _runCommitTimeUboCopies];
      [self _registerCommittedShadowWritesIfNeeded];
      BOOL shouldRun = NO;
-@@ -22653,6 +22773,13 @@
+@@ -22653,6 +22774,13 @@
      }
      enc->_renderWidth = derivedWidth;
      enc->_renderHeight = derivedHeight;
@@ -250,7 +258,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      enc->_slots->viewports[0] = MTLViewport{0.0, 0.0, (double)derivedWidth, (double)derivedHeight, 0.0, 1.0};
      enc->_slots->scissors[0] = MTLScissorRect{0, 0, derivedWidth, derivedHeight};
      enc->_viewportCount = 1u;
-@@ -24228,6 +24355,8 @@
+@@ -24228,6 +24356,8 @@
                  return NO;
              }
              BOOL copyOk = NO;
@@ -259,7 +267,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
              if (dSr) {
                  void *db = IOSurfaceGetBaseAddress(dSurf);
                  const size_t da = IOSurfaceGetAllocSize(dSurf);
-@@ -24270,6 +24399,7 @@
+@@ -24270,6 +24400,7 @@
                      effBpr, effBpi, sPhysStart, samePhysSurf,
                      (size_t)rowBytes, (size_t)copyBy, (size_t)sourceSize.depth, forceBounce);
              }
@@ -267,7 +275,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
              nm_v2_unlock_iosurface_pair(lockPair);
              if (!copyOk) {
                  [st _endDirectCpuCacheScope:cpuScope writeRanges:{} writeExtraTokens:{}];
-@@ -24339,8 +24469,11 @@
+@@ -24339,8 +24470,11 @@
          }
          const uint8_t *srcBase = (const uint8_t *)s->_res.cpu_ptr + sourceOffset;
          uint8_t *stageBase = (uint8_t *)stage->_res.cpu_ptr;
@@ -281,7 +289,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          }
          if (s->_iosurface) IOSurfaceUnlock(s->_iosurface, kIOSurfaceLockReadOnly, nullptr);
          [st _endDirectCpuCacheScope:cpuScope writeRanges:{} writeExtraTokens:{}];
-@@ -28707,6 +28840,10 @@
+@@ -28707,6 +28841,10 @@
  - (void)endEncoding {
      if (_ended) return;
      _ended = YES;
@@ -292,7 +300,15 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      if (_slots) {
          if (_ownsSlots) {
              delete _slots;
-@@ -30327,7 +30464,8 @@
+@@ -30253,6 +30391,7 @@
+                 NM_FMT_NONE, (uint32_t)allocBytes, 1u, (uint32_t)allocBytes, &viewInfo);
+             if (vrc == NM_V2_OK && viewInfo.token_id != 0 && viewInfo.cpu_ptr) {
+                 if (pointer) {
++                    NMV2CostScope costScope(NMV2CostUpload, (uint64_t)length);
+                     memcpy(viewInfo.cpu_ptr, pointer, length);
+                     nm_v2_resource_mark_cpu_written(st->_dev, viewInfo.token_id, viewInfo.token_generation,
+                                                     viewInfo.token_kind, viewInfo.token_flags);
+@@ -30327,7 +30466,8 @@
          }
          if (info.cpu_ptr) {
              if (pointer) {
@@ -302,7 +318,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                  nm_v2_resource_mark_cpu_written(st->_dev, info.token_id, info.token_generation,
                                                  info.token_kind, info.token_flags);
              } else if (fromPool) {
-@@ -30367,6 +30505,7 @@
+@@ -30367,6 +30507,7 @@
          }
      }
      if (pointer && info.cpu_ptr) {

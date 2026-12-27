@@ -187,6 +187,11 @@ sample_lines() {
         }' "$4" "$4"
 }
 
+uptime_boot() {
+    /usr/bin/osascript -l JavaScript -e 'ObjC.import("Foundation")
+        Math.round(Date.now() / 1000 - $.NSProcessInfo.processInfo.systemUptime)'
+}
+
 sample_start() {
     kept=/private/var/ngpu/logstream/sample-$1
     /bin/rm -f "$kept.txt" "$kept.end" "$kept.said"
@@ -230,12 +235,17 @@ samples() {
     *" tb321fu-measure=1 "*) ;;
     *) return ;;
     esac
+    if [ -z "$counted" ]; then
+        printf 'tb321fu sample: not started, no uptime\n'
+        return
+    fi
     now=$(($(/bin/date +%s) - boot))
     if [ "$now" -gt 722 ]; then
         printf 'tb321fu sample: not started, late at %d s\n' "$now"
         return
     fi
     /bin/sleep "$((721 - now > 0 ? 721 - now : 0))"
+    printf 'tb321fu sample: started at %d s\n' "$(($(/bin/date +%s) - boot))"
     sample_start windowserver WindowServer
     sample_start settings 'System Settings'
     /bin/sleep 12
@@ -300,6 +310,11 @@ waited=60
     scale_result
     listed_modes
     saved_displays
+    counted=$(uptime_boot)
+    case $counted in
+    '' | *[!0-9]*) counted= ;;
+    *) boot=$counted ;;
+    esac
     samples
     tour_result
     printf '%s\n' "$session" >"$reported"

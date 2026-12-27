@@ -640,7 +640,11 @@ jobs:
           print(f'{name}: {len(whole)} bytes, slices {" ".join(slices)}, arm64e slice {len(sliced)} bytes')
           rights = subprocess.run(['codesign', '-d', '--entitlements', '-', '--xml', str(sampler)], check=True,
                                   stdout=subprocess.PIPE).stdout
-          print(f'usr/bin/sample: entitlements {json.dumps(plistlib.loads(rights), sort_keys=True) if rights else "none"}')
+          held = plistlib.loads(rights) if rights else {}
+          asked = ('com.apple.system-task-ports', 'com.apple.system-task-ports.read', 'com.apple.system-task-ports.control',
+                   'task_for_pid-allow')
+          print(f'usr/bin/sample: {len(held)} entitlements,',
+                ', '.join(f'{right} {"yes" if held.get(right) else "no"}' for right in asked))
           PY
       - name: Scale job
         id: scale
@@ -683,7 +687,15 @@ jobs:
           set -euo pipefail
           work=$RUNNER_TEMP/sample
           mkdir -p "$work"
-          sed -n '/^sample_lines() {$/,/^}$/p' device/package/logstream/logstream.sh >"$work/lines.sh"
+          script=device/package/logstream/logstream.sh
+          sed -n '/^sample_lines() {$/,/^}$/p' "$script" >"$work/lines.sh"
+          sed -n '/^uptime_boot() {$/,/^}$/p' "$script" >"$work/uptime.sh"
+          echo 'echo "$(($(/bin/date +%s) - $(uptime_boot)))"' >>"$work/uptime.sh"
+          counted=$(sh "$work/uptime.sh") uptime=$(python3 -c 'import time; print(int(time.monotonic()))')
+          since=$(($(date +%s) - $(sysctl -n kern.boottime | sed 's/^{ sec = \([0-9]*\),.*/\1/')))
+          echo "uptime $uptime s, by the script $counted s, by kern.boottime $since s"
+          [ "$((uptime - counted))" -ge -2 ]
+          [ "$((uptime - counted))" -le 2 ]
           python3 -c '
           import threading, time
           def busy():
