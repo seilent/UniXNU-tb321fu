@@ -17,6 +17,8 @@ extern const char *boot_log_picture(struct picture_record *record, const void *d
 
 void native_tb321fu_picture(const char *name);
 
+_Static_assert(sizeof(struct picture_record) == 104, "the TBPIC001 record");
+
 struct picture_space {
 	uint8_t *base;
 	uint32_t used;

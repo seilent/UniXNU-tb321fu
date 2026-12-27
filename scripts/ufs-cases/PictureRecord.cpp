@@ -5,6 +5,8 @@
 #include <cstdio>
 #include "PictureRecord.h"
 
+static_assert (sizeof (picture_record) == 104, "the TBPIC001 record");
+
 static uint64_t pair (uint32_t left, uint32_t right)
 {
   return left | static_cast<uint64_t> (right) << 32;

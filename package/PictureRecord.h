@@ -12,7 +12,6 @@ struct picture_record {
   uint64_t copies_before, copies_after;
   char name[PictureNameBytes];
 };
-_Static_assert(sizeof(struct picture_record) == 104, "the TBPIC001 record");
 
 static inline uint32_t picture_blocks(uint32_t next, uint32_t window, uint32_t bytes) {
   if (!bytes || bytes > UINT32_MAX - PictureBlock || next >= window) return 0;
