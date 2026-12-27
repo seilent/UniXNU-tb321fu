@@ -40,6 +40,8 @@ KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n',
 PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pack %u ms, crc %08x, torn %u, block %u, '
            b'%.32s\n', b'tb321fu picture: %u %.31s not taken, no panel mapping of even size\n',
            b'tb321fu picture: %u %.31s not taken, no memory\n', b'no room in the log window\0')
+FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
+         b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
@@ -238,6 +240,9 @@ MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
 LOCKDOWN, LOCKDOWN_BASE = ('_sysctl__security_mac_lockdown_mode_state_public',
                           '_sysctl__security_mac_lockdown_mode_state')
 OID_AUTO, CTLFLAG_RD, CTLTYPE, CTLTYPE_INT = -1, 0x80000000, 0xf, 2
+POOL, POOL_CODE, POOL_PAGES, PAGE, POOL_USES = '_bootstrap_pagetables', '_start_first_cpu', 20, 4096, 3
+POOL_LIMIT, POOL_LIMIT_MASK, POOL_CLEAR, POOL_CLEAR_MASK = 0x91400320, 0xffc003e0, 0xd2800002, 0xffe0001f
+POOL_SHIFT = 0xd377d842
 
 
 def tool(name):
@@ -323,6 +328,39 @@ def movz(data, table, name, limit):
             found.append(((word >> 5) & 0xffff, word & 0x1f, at + index))
         if word in RETURNS:
             break
+    return found
+
+
+def next_symbol(table, address):
+    return min((other for rows in table.values() for other, _ in rows if other > address), default=address)
+
+
+def pool_uses(data, table):
+    rows = table.get(POOL_CODE, [])
+    if len(rows) != 1:
+        return []
+    length = next_symbol(table, rows[0][0]) - rows[0][0]
+    at = offset(data, rows[0][0], length)
+    words = struct.unpack_from(f'<{length // 4}I', data, at)
+    found = []
+    for index, word in enumerate(words):
+        if word & POOL_LIMIT_MASK == POOL_LIMIT:
+            found.append((word >> 10 & 0xfff, at + 4 * index, 10))
+        elif word & POOL_CLEAR_MASK == POOL_CLEAR and words[index + 1:index + 2] == (POOL_SHIFT,):
+            found.append((word >> 5 & 0xffff, at + 4 * index, 5))
+    return found
+
+
+def pool_failures(data, table):
+    rows = table.get(POOL, [])
+    if len(rows) != 1:
+        return [f'{POOL}: {len(rows)} definitions, not one']
+    room = next_symbol(table, rows[0][0]) - rows[0][0]
+    found = [] if room >= POOL_PAGES * PAGE else [f'{POOL} has {room:#x} bytes before the next symbol, below the '
+                                                  f'{POOL_PAGES} pages of tb321fu-bootstrap-8g.patch']
+    pages = [count for count, _, _ in pool_uses(data, table)]
+    if pages != [POOL_PAGES] * POOL_USES:
+        found.append(f'{POOL_CODE} clears and limits {POOL} by {pages} pages, not {POOL_USES} times {POOL_PAGES}')
     return found
 
 
@@ -520,7 +558,7 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in STRINGS + KEY_STORE + TRACE + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH
+              for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH
               if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
@@ -548,6 +586,7 @@ def failures(data, table, key, headers):
         elif not sites:
             found.append(f'{function} makes no call to {callee}')
     found += window_failures(data, table)
+    found += pool_failures(data, table)
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -638,6 +677,16 @@ def main():
     struct.pack_into('<Q', data, at, T0SZ_USER)
     if not any(line.startswith(f'{T0SZ_GLOBAL} holds {T0SZ_BOOT}') for line in red):
         raise SystemExit(f'the check takes a kernel whose {T0SZ_GLOBAL} holds {T0SZ_BOOT}')
+    for count, at, shift in pool_uses(data, table):
+        word = struct.unpack_from('<I', data, at)[0]
+        struct.pack_into('<I', data, at, word - (4 << shift))
+        red = pool_failures(data, table)
+        struct.pack_into('<I', data, at, word)
+        if not any(line.startswith(f'{POOL_CODE} clears and limits') for line in red):
+            raise SystemExit(f'the check takes a kernel whose {POOL_CODE} takes {count - 4} pages of {POOL}')
+    shorter = {**table, '_shorter': [(table[POOL][0][0] + 16 * PAGE, False)]}
+    if not any(line.startswith(f'{POOL} has') for line in pool_failures(data, shorter)):
+        raise SystemExit(f'the check takes a kernel whose {POOL} has 16 pages')
     *_, at = lockdown_oid(data, table)
     for byte, flip, prefix, what in ((7, 0x80, f'{LOCKDOWN} is OID', 'is not read only'),
                                      (8, 0x01, f'{LOCKDOWN} has arg1', 'points elsewhere')):
@@ -653,7 +702,7 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH:
+    for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + USB + AES + NET + GPU + TOUCH:
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -700,6 +749,8 @@ def main():
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
+    print(f'{POOL}: {POOL_PAGES} pages before the next symbol, and {POOL_CODE} clears {POOL_PAGES} and stops at '
+          f'{POOL_PAGES} in both maps; 16 pages in any of the three, or before the next symbol, refused')
     number, kind, arg1, _ = lockdown_oid(data, table)
     print(f'{LOCKDOWN}: OID {number} kind {kind:#x}, a read only int, arg1 {arg1:#x} as {LOCKDOWN_BASE}; the kind '
           'without CTLFLAG_RD and a changed arg1 refused')
@@ -709,6 +760,7 @@ def main():
           ' in the kernel; each with a changed byte refused')
     print('initproc and crash traces: ' + ', '.join(repr(text) for text in TRACE) +
           ' in the kernel; each with a changed byte refused')
+    print('text fixup: ' + ', '.join(repr(text) for text in FIXUP) + ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('usb console: ' + ', '.join(repr(text) for text in USB) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')

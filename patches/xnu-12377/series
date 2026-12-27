@@ -13,3 +13,5 @@ tb321fu-user-va-width.patch
 tb321fu-initproc-trace.patch
 tb321fu-lockdown-mode-state-public.patch
 tb321fu-heat-sysctl.patch
+tb321fu-text-fixup-skip.patch
+tb321fu-bootstrap-8g.patch

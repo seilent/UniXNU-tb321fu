@@ -1,0 +1,26 @@
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index 20644e3..9837dd7 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-27: cs_text_fixup_page prints the bytes found where a text fixup does not match. */
+ /*
+  *	File:	ubc_subr.c
+  *	Author:	Umesh Vaishampayan [umeshv@apple.com]
+@@ -6610,6 +6611,13 @@ cs_text_fixup_page(struct vnode *vp, memory_object_offset_t page_offset, void *k
+ 		}
+ 		uint8_t *at = (uint8_t *)kva + (f->offset - page_offset);
+ 		if (memcmp(at, f->original, f->length) != 0) {
++			static uint32_t skipped[CS_TEXT_FIXUP_MAX];
++			if (memcmp(at, f->replacement, f->length) != 0 && os_atomic_inc(&skipped[i], relaxed) == 1) {
++				uint8_t found[4] = {0};
++				memcpy(found, at, MIN(f->length, sizeof(found)));
++				printf("text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n", f->name, f->offset,
++				    found[0], found[1], found[2], found[3]);
++			}
+ 			continue;
+ 		}
+ 		memcpy(at, f->replacement, f->length);

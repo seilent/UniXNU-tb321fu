@@ -119,8 +119,10 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   their checks and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are
   defined and the kernel holds the `tb321fu heat:` formats, so the temperature line and its sysctl are compiled in.
   `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. The kernel also holds the format of the USB console's status line
-  for stages with a storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
+  the pictures of the panel memory are compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and
+  stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window
+  of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB console's status line for stages
+  with a storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
   `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
   `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
@@ -353,6 +355,13 @@ sha256 46730694) WindowServer died by `SIGABRT` ten times with no line saying wh
 variable `ldm` at boot. The stage 7c-first boot of 2026-12-10 (image 28da81cb) printed `lockdown_mode: lockdown mode in
 nvram is off`, so both sysctls report 0, off. xnu-12377 has no `security.mac.lockdown_mode_state_public`; UniXNU-sheng
 and macOS-DroidVM add it under that name.
+
+`tb321fu-bootstrap-8g.patch` gives the kernel's first page tables 20 pages in place of the 16 of UniXNU's
+`native-4k-bootstrap-capacity.patch`. The two roots and one page for each 1 GiB region that each of the two first maps
+touches take 15 or 16 pages for a window of 6 GiB and 19 or 20 for one of 8 GiB. With too few pages the kernel stops
+before its console. `tb321fu-text-fixup-skip.patch` adds a line to UniXNU's `text-fixup` arguments, which change bytes
+of signed code after its page passed the signature check: `text-fixup: <file>+<offset> skipped, found <bytes>`, once for
+each argument, when the bytes in the page are neither the ones to change nor the new ones.
 
 The display is UniXNU's GopFramebuffer driver, `NativeLegacyDisplay`, a subclass of macOS's own
 `IOMobileFramebufferLegacy`. The driver scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000:
@@ -1025,10 +1034,11 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
   `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
-  `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch` and
-  `tb321fu-heat-sysctl.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
-  `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice,
-  and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
+  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch` and `tb321fu-bootstrap-8g.patch`: changes to Apple's XNU,
+  each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
+  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
   The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
   IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
