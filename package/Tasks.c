@@ -92,8 +92,7 @@ struct tasks_walk {
 	struct tasks_top top[3];
 };
 
-static const char *const tasks_names[6] = {"WindowServer", "loginwindow", "MenuBarAgent", "Language Chooser", "log",
-	                                   "logd"};
+static const char *const tasks_names[6] = {"WindowServer", "loginwindow", "Dock", "Finder", "log", "logd"};
 static struct tasks_entry tasks_table[TASKS_ENTRIES];
 static thread_t tasks_swap_thread;
 static uint64_t tasks_swap_tid;
