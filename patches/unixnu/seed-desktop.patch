@@ -1,0 +1,119 @@
+diff --git a/scripts/make-macos-data-seed.py b/scripts/make-macos-data-seed.py
+index 9ef84c0..1be9b79 100644
+--- a/scripts/make-macos-data-seed.py
++++ b/scripts/make-macos-data-seed.py
+@@ -60,6 +60,9 @@
+ LOGINWINDOW_PREFS = 'Library/Preferences/com.apple.loginwindow.plist'
+ KCPASSWORD = 'private/etc/kcpassword'
+ KEYBOARD_TYPE = 'Library/Preferences/com.apple.keyboardtype.plist'
++GLOBAL_PREFS = 'Library/Preferences/.GlobalPreferences.plist'
++LOCALTIME = 'private/etc/localtime'
++ZONEINFO = '/var/db/timezone/zoneinfo/'
+ USER_TEMPLATE = 'Library/User Template'
+ KCPASSWORD_KEY = bytes.fromhex('7d895223d2bcddeaa3b91f')
+ SETUP_SKIP_ITEMS = ['Accessibility', 'AdditionalPrivacySettings', 'Appearance', 'AppleID', 'AppStore', 'Biometric', 'Diagnostics',
+@@ -86,8 +89,20 @@
+     parser.add_argument('--auto-login', action='store_true',
+                         help='log the selected account in at boot (unattended test seeds only)')
+     parser.add_argument('--volume-uuid', type=uuid.UUID, help='the Data volume UUID (default: a new one)')
++    parser.add_argument('--language', help='first language of the system and of the account, for example en-JP')
++    parser.add_argument('--locale', help='region of the system and of the account, for example en_JP')
++    parser.add_argument('--time-zone', help='time zone, for example Asia/Tokyo')
++    parser.add_argument('--file', action='append', default=[], metavar='DEST=SRC',
++                        help='a file to add at DEST on the volume, owned by root with mode 644; may repeat')
+     args = parser.parse_args()
+     read_account(parser, args)
++    if args.language and not re.fullmatch(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*', args.language):
++        parser.error('invalid language')
++    if args.locale and not re.fullmatch(r'[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8})*', args.locale):
++        parser.error('invalid locale')
++    if args.time_zone and not re.fullmatch(r'[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*', args.time_zone):
++        parser.error('invalid time zone')
++    args.file = [file_entry(parser, entry) for entry in args.file]
+     if args.auto_login and not args.user:
+         parser.error('--auto-login needs --user or --user-stdin')
+     if os.geteuid() != 0:
+@@ -99,6 +114,13 @@
+         build(parser, args, args.os)
+ 
+ 
++def file_entry(parser, entry):
++    destination, _, source = entry.partition('=')
++    if not destination or destination.startswith('/') or '..' in Path(destination).parts or not Path(source).is_file():
++        parser.error(f'--file {entry}: expected DEST=SRC, with DEST relative to the volume and SRC a file')
++    return destination, Path(source)
++
++
+ def read_account(parser, args):
+     """Keep the short account name separate from its display name and home path."""
+     if args.user_stdin:
+@@ -236,16 +258,19 @@
+         write_root(path, plistlib.dumps(record, fmt=plistlib.FMT_BINARY), 0o600)
+ 
+ 
+-def add_home(template, mount, name, uid=501, gid=20):
++def add_home(template, mount, name, uid=501, gid=20, preferences=None):
+     """The user's home as createhomedir makes it (the template's unlocalized part, then its English one), owned by the user, with
+     .skipbuddy: Setup Assistant's MiniBuddy does not run for it."""
+     home = mount / 'Users' / name
+     home.mkdir(parents=True)
+     for part in ('Non_localized', 'English.lproj'):
+         source = template / USER_TEMPLATE / part
+-        if source.is_dir():
+-            subprocess.run(['ditto', source, home], check=True)
++        if not source.is_dir():
++            raise SystemExit(f'the user template has no {part}')
++        subprocess.run(['ditto', source, home], check=True)
+     (home / '.skipbuddy').touch()
++    if preferences:
++        add_preferences(home / GLOBAL_PREFS, preferences, 0o600)
+     subprocess.run(['chown', '-R', f'{uid}:{gid}', home], check=True)
+     home.chmod(0o750)
+     # A home's own folders are the user's alone, as on an installed system; Public and its Drop Box follow the template's list.
+@@ -261,6 +286,29 @@
+                 target.chmod(int(entry['Argument'], 8))
+ 
+ 
++def region_preferences(language, locale):
++    return {key: value for key, value in (('AppleLanguages', [language] if language else None), ('AppleLocale', locale)) if value}
++
++
++def add_preferences(path, values, mode):
++    prefs = plistlib.loads(path.read_bytes()) if path.is_file() else {}
++    write_root(path, plistlib.dumps({**prefs, **values}, fmt=plistlib.FMT_BINARY), mode)
++
++
++def add_time_zone(mount, zone):
++    path = mount / LOCALTIME
++    path.unlink(missing_ok=True)
++    path.symlink_to(ZONEINFO + zone)
++    os.lchown(path, 0, 0)
++
++
++def add_file(mount, destination, source):
++    path = mount / destination
++    if os.path.lexists(path) or path.parent.resolve() != mount.resolve() / Path(destination).parent:
++        raise SystemExit(f'--file {destination}: the path exists or lies behind a link')
++    write_root(path, source.read_bytes(), 0o644)
++
++
+ def add_keyboard_types(mount, entries):
+     types = {}
+     for entry in entries:
+@@ -379,8 +427,15 @@
+             kept, linked = link_template_files(scratch)
+             if args.skip_setup:   # after the links: Library/Managed Preferences is not kept as real files otherwise
+                 write_root(scratch / SETUP_SKIP, plistlib.dumps({'SkipSetupItems': SETUP_SKIP_ITEMS}, fmt=plistlib.FMT_XML), 0o644)
++            preferences = region_preferences(args.language, args.locale)
+             if args.user:         # after the links, as real files ('Users/' is kept)
+-                add_home(template, scratch, args.user.split(':', 1)[0])
++                add_home(template, scratch, args.user.split(':', 1)[0], preferences=preferences)
++            if preferences:
++                add_preferences(scratch / GLOBAL_PREFS, preferences, 0o644)
++            if args.time_zone:
++                add_time_zone(scratch, args.time_zone)
++            for destination, source in args.file:
++                add_file(scratch, destination, source)
+             if args.keyboard_type:
+                 add_keyboard_types(scratch, args.keyboard_type)
+             if args.auto_login:

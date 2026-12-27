@@ -516,6 +516,7 @@ jobs:
           git -C UniXNU submodule update --init --depth 1 -- drivers/DarwinBoot
           git -C UniXNU checkout "$grow" -- scripts/seed-data-grow.py
           git -C UniXNU apply ../device/patches/unixnu/seed-floor-1gib.patch
+          git -C UniXNU apply ../device/patches/unixnu/seed-desktop.patch
       - name: tools
         env:
           IPSW_VERSION: 3.1.758
@@ -597,6 +598,30 @@ jobs:
           (out / 'system-tools.json').write_text(json.dumps({'caffeinate': record}, indent=2) + '\n')
           print(f'{name}: {len(whole)} bytes, slices {" ".join(slices)}, arm64e slice {len(sliced)} bytes')
           PY
+      - name: Scale job
+        run: |
+          set -euo pipefail
+          job=$GITHUB_WORKSPACE/device/package/LaunchAgents/org.unixnu.tb321fu.scale
+          plutil -lint "$job.plist"
+          osascript -l JavaScript "$job.js" check
+          osascript -l JavaScript "$job.js" copy
+          copied=$HOME/Library/Logs/tb321fu-displays.log
+          [ "$(sed -n 1p "$copied")" = "$(sysctl -n kern.bootsessionuuid)" ]
+          echo "display settings copied: $(awk '/^== / { n++ } END { print n + 0 }' "$copied") files"
+      - name: Seed cases
+        working-directory: UniXNU
+        run: sudo "$(command -v python3)" ../device/scripts/seed-cases/run.py --unixnu .
+      - name: Account
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - "$RUNNER_TEMP/account.json" <<'PY'
+          import json, secrets, sys
+          letters = 'abcdefghijkmnpqrstuvwxyz23456789'
+          password = ''.join(secrets.choice(letters) for _ in range(22))
+          with open(sys.argv[1], 'x') as handle:
+              json.dump({'name': 'seilent', 'password': password}, handle)
+          PY
       - name: Data seed
         working-directory: UniXNU
         run: |
@@ -604,26 +629,53 @@ jobs:
           uuid=$(sed -n 's/^CONFIG_XNU_OWNER_DATA_VOLUME_UUID="\(.*\)"$/\1/p' ../device/configs/tb321fu_macos_defconfig)
           py=$(command -v python3)
           out=../out/data-seed
+          account=$RUNNER_TEMP/account.json shadow=$RUNNER_TEMP/account-shadow log=$RUNNER_TEMP/seed.log
+          trap 'sudo rm -f "$account" "$shadow" "$log" "$out/data.dbr"' EXIT
+          agents=Library/LaunchAgents/org.unixnu.tb321fu.scale
           mkdir -p build "$out"
-          sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$out/data.dbr" --gib "$DATA_GIB" --volume-uuid "$uuid"
-          sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$out/data-ram.dbr" --gib "$RAM_DATA_GIB" --volume-uuid "$uuid"
-          sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$out/data.dbr" | tee "$out/seed-check.json"
-          sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$out/data-ram.dbr" | tee "$out/seed-check-ram.json"
-          cd "$out"
-          python3 - <<'PY'
-          import json, os
+          build() { sudo "$py" scripts/make-macos-data-seed.py "$OS_IMAGE" "$@" --volume-uuid "$uuid"; }
+          check() { sudo "$py" ../device/scripts/check-tb321fu-seed.py --unixnu . --volume-uuid "$uuid" "$@"; }
+          scan() { sudo "$py" ../device/scripts/scan-tb321fu-seed.py --unixnu . --account "$account" --shadow "$shadow" "$@"; }
+          : > "$out/seed-check.json"
+          : > "$out/seed-check-ram.json"
+          failed=0
+          echo "building and checking both seeds, their output follows once it is scanned"
+          {
+            build "$out/data.dbr" --gib "$DATA_GIB" --skip-setup --user-stdin --real-name seilent --auto-login \
+              --language en-JP --locale en_JP --time-zone Asia/Tokyo \
+              --file "$agents.plist=../device/package/LaunchAgents/${agents##*/}.plist" \
+              --file "$agents.js=../device/package/LaunchAgents/${agents##*/}.js" < "$account" &&
+            build "$out/data-ram.dbr" --gib "$RAM_DATA_GIB" || failed=1
+            if [ "$failed" = 0 ]; then
+              check --account seilent --shadow-out "$shadow" "$out/data.dbr" > "$out/seed-check.json" || failed=1
+              check "$out/data-ram.dbr" > "$out/seed-check-ram.json" || failed=1
+            fi
+          } > "$log" 2>&1
+          scan "$log" "$out/seed-check.json" "$out/seed-check-ram.json"
+          cat "$log" "$out/seed-check.json" "$out/seed-check-ram.json"
+          [ "$failed" = 0 ]
+          python3 - "$out" <<'PY'
+          import json, os, sys
           for name, key in (('seed-check.json', 'DATA_GIB'), ('seed-check-ram.json', 'RAM_DATA_GIB')):
-              size, gib = json.load(open(name))['logical_bytes'], int(os.environ[key])
+              size, gib = json.load(open(f'{sys.argv[1]}/{name}'))['logical_bytes'], int(os.environ[key])
               print(f'{name}: logical_bytes {size} ({size:#x})')
               if size != gib * 1024**3:
                   raise SystemExit(f'{name}: {size} bytes, not {gib} GiB')
           PY
-          shasum -a 256 data.dbr data-ram.dbr seed-check.json seed-check-ram.json system-tools.json
-          for f in data.dbr data-ram.dbr seed-check.json seed-check-ram.json system-tools.json; do
-            age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
-          done
-          shasum -a 256 data.dbr.age data-ram.dbr.age seed-check.json.age seed-check-ram.json.age system-tools.json.age > SHA256SUMS
-          cat SHA256SUMS
+          recipients=$GITHUB_WORKSPACE/device/.github/age-recipients
+          age -R "$recipients" -o "$out/account.json.age" "$account"
+          files='data.dbr data-ram.dbr seed-check.json seed-check-ram.json system-tools.json'
+          (
+            cd "$out"
+            shasum -a 256 $files
+            for f in $files; do
+              age -R "$recipients" -o "$f.age" "$f"
+            done
+            rm -f data.dbr
+            shasum -a 256 $(printf '%s.age ' $files account.json) > SHA256SUMS
+          )
+          scan "$out/SHA256SUMS"
+          cat "$out/SHA256SUMS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: data-seed
@@ -635,6 +687,7 @@ jobs:
             out/data-seed/seed-check.json.age
             out/data-seed/seed-check-ram.json.age
             out/data-seed/system-tools.json.age
+            out/data-seed/account.json.age
             out/data-seed/SHA256SUMS
       - name: launchd
         working-directory: UniXNU
