@@ -79,7 +79,7 @@ index ee5dc3a..e2c14a2 100644
          else removeValidated(request);
          if(native_legacy_refusal_kept(accepted,&refusalArmed,&refusalsKept))keepRefused(request,surface,reason);
 diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
-index 550d18b..df40417 100644
+index 550d18b..eda60e7 100644
 --- a/NativeLegacyRequest.h
 +++ b/NativeLegacyRequest.h
 @@ -285,6 +285,22 @@ static inline int native_legacy_half_pass(volatile void *dst, uint64_t dstLength
@@ -93,7 +93,7 @@ index 550d18b..df40417 100644
 +    return slot;
 +}
 +
-+static inline void native_legacy_wait_sums(volatile uint64_t sums[4], uint64_t accepted, uint64_t handed,
++static inline void native_legacy_wait_sums(volatile uint64_t *sums, uint64_t accepted, uint64_t handed,
 +    uint64_t started, uint64_t retired) {
 +    if (!accepted || handed < accepted || started < handed || retired < started) return;
 +    sums[0] = sums[0] + 1;

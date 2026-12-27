@@ -154,7 +154,7 @@ index e2c14a2..48bd1fe 100644
              shadowValid=false;transferred=true;countFormat(9);
              native_legacy_transfer_observed(kIOReturnSuccess,request,length);
 diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
-index df40417..1537a5a 100644
+index eda60e7..fc89e72 100644
 --- a/NativeLegacyRequest.h
 +++ b/NativeLegacyRequest.h
 @@ -191,6 +191,9 @@ static inline uint64_t native_legacy_copy_diff(volatile void *destination,
