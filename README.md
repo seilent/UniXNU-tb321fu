@@ -949,8 +949,9 @@ already in that mode. The script then reads the mode every 5 s until it has held
 script sets the mode a second time when the mode changed, or after 60 s when the first try failed. Each read and each
 try runs in a process of its own. The script writes one line to `~/Library/Logs/tb321fu-scale.log`, with the boot's
 session id, the first and the last mode and the result of each try. Before that the script copies the user's saved
-display settings to `tb321fu-displays.log` beside it. The package run lists the modes of the runner's display with the
-same script, begins a display change and cancels it, makes a copy of the display settings, and stops when a call fails.
+display settings to `tb321fu-displays.log` beside it. The package run runs the same script on the runner's display: the
+script lists the modes, begins a display change and cancels it, copies the display settings and writes a result file. A
+missing or failed call stops the run.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

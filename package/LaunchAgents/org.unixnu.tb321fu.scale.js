@@ -30,6 +30,11 @@ new=$(/usr/bin/mktemp "$logs/tb321fu-displays.XXXXXX") || exit 1
 /bin/mv -f "$new" "$logs/tb321fu-displays.log"`
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
+const NAMES = ['CGMainDisplayID', 'CGDisplayCopyDisplayMode', 'CGDisplayCopyAllDisplayModes', 'CGDisplayModeGetWidth',
+    'CGDisplayModeGetHeight', 'CGDisplayModeGetPixelWidth', 'CGDisplayModeGetPixelHeight',
+    'CGDisplayModeIsUsableForDesktopGUI', 'CGBeginDisplayConfiguration', 'CGConfigureDisplayWithDisplayMode',
+    'CGCancelDisplayConfiguration', 'CGCompleteDisplayConfiguration', 'kCGDisplayShowDuplicateLowResolutionModes',
+    'kCGConfigurePermanently']
 let step = 'start'
 
 function sizes(mode) {
@@ -75,8 +80,17 @@ function configure(mode, finish) {
     finish(config[0])
 }
 
+function permanentOption() {
+    step = 'permanent option'
+    const option = Number($.kCGConfigurePermanently)
+    if (!(option > 0)) {
+        throw new Error(`kCGConfigurePermanently reads ${option}`)
+    }
+    return option
+}
+
 function setWanted() {
-    const permanently = $.kCGConfigurePermanently
+    const permanently = permanentOption()
     const sized = modes().filter((candidate) => sizes(candidate) === WANTED)
     const mode = sized.find((candidate) => $.CGDisplayModeIsUsableForDesktopGUI(candidate)) || sized[0]
     if (!mode) {
@@ -95,6 +109,13 @@ function copy() {
 }
 
 function check() {
+    step = 'names'
+    const types = NAMES.map((name) => [name, typeof $[name]])
+    const missing = types.filter(([, type]) => type === 'undefined').map(([name]) => name)
+    if (missing.length) {
+        throw new Error(`missing: ${missing.join(', ')}`)
+    }
+    const permanently = permanentOption()
     const listed = modes()
     const usable = listed.filter((mode) => $.CGDisplayModeIsUsableForDesktopGUI(mode)).length
     const now = current()
@@ -106,12 +127,9 @@ function check() {
         step = 'cancel'
         call($.CGCancelDisplayConfiguration(config))
     })
-    step = 'bind'
-    if (typeof $.CGCompleteDisplayConfiguration !== 'function' || typeof $.kCGConfigurePermanently !== 'number') {
-        throw new Error('CGCompleteDisplayConfiguration or its permanent option is missing')
-    }
-    return [`now ${now}, ${listed.length} modes, ${usable} usable`, ...listed.map(sizes),
-        `begin, configure and cancel returned 0, permanent option ${$.kCGConfigurePermanently}`].join('\n')
+    return [...types.map((pair) => pair.join(' ')), `now ${now}, ${listed.length} modes, ${usable} usable`,
+        ...listed.map(sizes),
+        `begin, configure and cancel returned 0, permanent option ${permanently}`].join('\n')
 }
 
 function child(action) {
@@ -179,7 +197,7 @@ function save(line) {
 function run(argv) {
     if (argv.length) {
         try {
-            return { mode: current, set: setWanted, copy, check }[argv[0]]()
+            return { mode: current, set: setWanted, copy, check, save: () => save(argv[1]) }[argv[0]]()
         } catch (error) {
             throw new Error(`${step}: ${error.message}`)
         }

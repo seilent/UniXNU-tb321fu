@@ -605,8 +605,11 @@ jobs:
           plutil -lint "$job.plist"
           osascript -l JavaScript "$job.js" check
           osascript -l JavaScript "$job.js" copy
-          copied=$HOME/Library/Logs/tb321fu-displays.log
-          [ "$(sed -n 1p "$copied")" = "$(sysctl -n kern.bootsessionuuid)" ]
+          osascript -l JavaScript "$job.js" save tried
+          copied=$HOME/Library/Logs/tb321fu-displays.log session=$(sysctl -n kern.bootsessionuuid)
+          echo "boot session $session, copy $(sed -n 1p "$copied"), result $(cat "$HOME/Library/Logs/tb321fu-scale.log")"
+          [ "$(sed -n 1p "$copied")" = "$session" ]
+          [ "$(cat "$HOME/Library/Logs/tb321fu-scale.log")" = "$session tried" ]
           echo "display settings copied: $(awk '/^== / { n++ } END { print n + 0 }' "$copied") files"
       - name: Seed cases
         working-directory: UniXNU
