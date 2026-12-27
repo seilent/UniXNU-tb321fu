@@ -8,7 +8,7 @@ extern "C" void native_tb321fu_heat_report(void);
 extern "C" int native_tb321fu_heat(void);
 
 static const uint64_t kTsens = 0x0c228000;
-static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kSensors = 24, kGroups = 3;
+static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kGroups = 3;
 static const int kNone = -9999;
 enum { kCpu, kGpu, kDdr };
 
@@ -34,7 +34,7 @@ static constexpr uint32_t sensors()
 
 static_assert(tenths(0x00200000) == 0 && tenths(0x00200190) == 400 && tenths(0x002007ff) == 2047 &&
               tenths(0x00200fff) == -1 && tenths(0x00200800) == -2048, "a status word's low 12 bits are signed tenths");
-static_assert(sensors() == kSensors, "ten sensors of cores 2 to 6, five of cores 7, 0 and 1, eight GPU, one DDR");
+static_assert(sensors() == 24, "ten sensors of cores 2 to 6, five of cores 7, 0 and 1, eight GPU, one DDR");
 
 static Window tsens;
 static volatile bool mapped;
@@ -76,7 +76,7 @@ void native_tb321fu_heat_report(void)
     int hottest[kGroups];
     const uint32_t valid = readHeat(hottest);
     printf("tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u\n", hottest[kCpu], hottest[kGpu], hottest[kDdr], valid,
-           kSensors);
+           sensors());
 }
 
 int native_tb321fu_heat(void)
