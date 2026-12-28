@@ -245,6 +245,30 @@ VIEWS = {
          '            service->release();\n'
          '            return checked;\n'
          '        }\n', 1),
+        ('        FenceWaiter self{uint32_t(poll.fence),false,nullptr,nullptr};\n',
+         '        FenceWaiter self{uint32_t(poll.fence),false,nullptr,nullptr};\n'
+         '        IORWLock *const connected=lockWait && connection->defaultLocking?&connection->lock:nullptr;\n', 1),
+        ('                IOLockLock(g.wake_lock);\n'
+         '                if(self.armed) {\n'
+         '                    slept=true;\n'
+         '                    if(IOLockSleepDeadline(g.wake_lock,&self,deadline,THREAD_UNINT)==THREAD_TIMED_OUT)\n'
+         '                        native_adreno_fence_wake[5]=native_adreno_fence_wake[5]+1;\n'
+         '                }\n'
+         '                IOLockUnlock(g.wake_lock);\n',
+         '                if(connected)IORWLockUnlock(connected);\n'
+         '                IOLockLock(g.wake_lock);\n'
+         '                if(self.armed) {\n'
+         '                    slept=true;\n'
+         '                    if(IOLockSleepDeadline(g.wake_lock,&self,deadline,THREAD_UNINT)==THREAD_TIMED_OUT)\n'
+         '                        native_adreno_fence_wake[5]=native_adreno_fence_wake[5]+1;\n'
+         '                }\n'
+         '                IOLockUnlock(g.wake_lock);\n'
+         '                if(connected)IORWLockRead(connected);\n', 1),
+        ('            if(!g.clock.idle || g.clock.idle(g.clock.cookie)) {\n',
+         '            if(connected)IORWLockUnlock(connected);\n'
+         '            const bool ended=!g.clock.idle || g.clock.idle(g.clock.cookie);\n'
+         '            if(connected)IORWLockRead(connected);\n'
+         '            if(ended) {\n', 1),
         ('IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input_size,void *output,'
          'size_t output_size)\n'
          '{\n'

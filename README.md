@@ -721,14 +721,16 @@ Level 10 publishes the Metal device WindowServer looks for. The level loads IOGr
 to the ring. The level then checks with two copy tests that the GPU sees the CPU's cached writes, and only then maps
 memory coherent. Then the level attaches the GPU's interrupt, publishes UniXNU's `NativeAdrenoGpu` service, which first
 checks that the command processor switches page tables itself, unmasks the GPU's interrupts and registers the
-accelerator. Each process that opens it gets its own GPU address space. Every 10 s after that the kernel prints `tb321fu
-gpu: metal` lines: each new opener with its sandbox verdicts, the client counts, the fences and interrupts, the memory
-each client holds, each calling process's calls entered and returned with its oldest call in flight, the imports and
-their owners, the VM's page counts, the ring's pointers with the GPU's cycle, busy and always on counters, 32 reads of
-`RBBM_STATUS` 1 ms apart while GX is on, each counted by whether a job was pending and which blocks were busy, with bit
-0, the CX AHB master, left out of the idle test, and how many reads had bit 0 clear, the GPU jobs by run time with the 8
-longest, the jobs and GPU time of WindowServer and of all other processes, and the near misses, the hang checks that
-found the next job running 500 ms or more with no job retired in that time. A GPU hang prints a `tb321fu gpu: metal
+accelerator. Each process that opens it gets its own GPU address space. IOKit holds a connection's lock for reading
+while one of its calls runs, and takes the lock for writing to map or unmap a buffer. A wait for a GPU job gives the
+lock back while it sleeps, so mapping a buffer does not wait for the job. Every 10 s after that the kernel prints
+`tb321fu gpu: metal` lines: each new opener with its sandbox verdicts, the client counts, the fences and interrupts, the
+memory each client holds, each calling process's calls entered and returned with its oldest call in flight, the imports
+and their owners, the VM's page counts, the ring's pointers with the GPU's cycle, busy and always on counters, 32 reads
+of `RBBM_STATUS` 1 ms apart while GX is on, each counted by whether a job was pending and which blocks were busy, with
+bit 0, the CX AHB master, left out of the idle test, and how many reads had bit 0 clear, the GPU jobs by run time with
+the 8 longest, the jobs and GPU time of WindowServer and of all other processes, and the near misses, the hang checks
+that found the next job running 500 ms or more with no job retired in that time. A GPU hang prints a `tb321fu gpu: metal
 fault` line, then the job it hung on, the GPU's live registers when GX is on, the command processor's state at the stall
 and 16 ring words around its read pointer, and ends the GPU for the boot, since the port makes no GPU reset.
 
