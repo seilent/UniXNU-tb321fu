@@ -62,7 +62,8 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'fb-half-turns': (('1',), KEPT_STAGES),
             'tb321fu-memory': (('1',), KEPT_STAGES),
             'tb321fu-l3': (('1',), KEPT_STAGES),
-            'tb321fu-touch-reset': (('300',), KEPT_STAGES)}
+            'tb321fu-touch-reset': (('300',), KEPT_STAGES),
+            'vsync-fixed': (('1',), KEPT_STAGES)}
 NEEDS = (('tb321fu-l3', 'tb321fu-memory'), ('fb-half-turns', 'fb-half-slices'))
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
@@ -72,6 +73,7 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'fb-half-rate': ((('10',), ('7o-first', '7o')), (('20',), LEVEL_STAGES[:-len(DESK_STAGES)]),
                              (('60',), DESK_STAGES)),
             'fb-map': ((('1',), DESK_STAGES),),
+            'vsync': ((('60', '120'), KEPT_STAGES),),
             'tb321fu-cores': ((('124',), TOUR_STAGES[:4]), (('380',), DESK_STAGES[4:])),
             'tb321fu-tour': ((('1',), TOUR_STAGES), (('2',), KEPT_STAGES[:2]), (('3',), KEPT_STAGES[2:3]),
                              (('4',), KEPT_STAGES[3:])),
@@ -171,6 +173,8 @@ def expected(stage):
         wanted.update({'aks': '1', 'offline-key-events': '1'})
     if stage in DISPLAY_STAGES:
         wanted.update(DISPLAY, autoreset=ROW_AUTORESET if stage in ROW_STAGES else DISPLAY_AUTORESET)
+    if stage in KEPT_STAGES:
+        del wanted['vsync']
     if stage in HOLD_STAGES:
         wanted['autoreset'] = '0' if stage in ('7y-first', 'routine') else KEPT_AUTORESET
     if stage in LOG_STAGES:
@@ -201,6 +205,8 @@ def argument_failures(arguments, stage):
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
                  for name in ONE_CORE if name in values and 'smp' in values and stage not in SMP_STAGES]
     failures += [f'{name} without {other}' for name, other in NEEDS if name in values and other not in values]
+    if 'vsync-fixed' in values and values.get('vsync') != ['120']:
+        failures.append('vsync-fixed without vsync=120')
     if len(' '.join(arguments).encode()) > ARGUMENT_BYTES:
         failures.append(f'the arguments take {len(" ".join(arguments).encode())} bytes, more than {ARGUMENT_BYTES} of '
                         'the 1024 the kernel keeps')
