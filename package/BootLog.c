@@ -22,7 +22,8 @@ extern volatile uint32_t native_data_persist_state, native_data_persist_header, 
   native_data_persist_gpt_after;
 extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, native_data_persist_writes,
   native_data_persist_syncs, native_data_persist_errors, native_data_persist_first_lba, native_data_persist_present;
-extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
+extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8], native_legacy_slice_modes[2][3];
+extern int native_tb321fu_memory_row(unsigned after, char *row, size_t bytes);
 extern void native_tb321fu_touch_counts(uint32_t *);
 extern void native_tb321fu_tasks_swap_thread(int *, uint64_t *, int *, uint32_t *, uint32_t *, uint32_t *, int *);
 
@@ -126,13 +127,19 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
       late += gaps;
       if (i > 2) slow += gaps;
     }
+    uint64_t spent[2] = {0};
+    for (unsigned more = 0; more < 2; ++more)
+      absolutetime_to_nanoseconds(native_legacy_slice_modes[more][1], &spent[more]);
     int pid = 0, state = 0, cpu = 0;
     uint32_t hint = 0, user = 0, system = 0;
     native_tb321fu_tasks_swap_thread(&pid, &tid, &state, &hint, &user, &system, &cpu);
-    snprintf(row, sizeof row, "[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms",
+    snprintf(row, sizeof row, "[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms "
+             "ones=%llu oneus=%llu mores=%llu moreus=%llu",
              (unsigned long long)frames, (unsigned long long)late, (unsigned long long)slow,
              (unsigned long long)started, (unsigned long long)(ended > started ? ended - started : 0),
-             user + system);
+             user + system, (unsigned long long)native_legacy_slice_modes[0][0],
+             (unsigned long long)(spent[0] / 1000), (unsigned long long)native_legacy_slice_modes[1][0],
+             (unsigned long long)(spent[1] / 1000));
     at = put(out, at, cap, row, sizeof row);
   }
   uint32_t touch[8] = {0};
@@ -142,6 +149,8 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
              touch[0], touch[5], touch[2], touch[1], touch[3], touch[4], touch[6], (int)touch[7]);
     at = put(out, at, cap, row, sizeof row);
   }
+  for (unsigned after = 0; after < 2; ++after)
+    if (native_tb321fu_memory_row(after, row, sizeof row)) at = put(out, at, cap, row, sizeof row);
   snprintf(row, sizeof row, "[log] rounds=%u errors=%u gpt=%x/%x", h->rounds, h->write_errors, h->gpt_open,
            h->gpt_last);
   return put(out, at, cap, row, sizeof row);

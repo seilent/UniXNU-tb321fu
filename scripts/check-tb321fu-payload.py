@@ -58,8 +58,12 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'fb-half-rows': (('0',), ROW_STAGES),
             'fb-half-rate': (('0',), HELD_STAGES),
             'fb-half-checks': (('1',), DESK_STAGES[:-1]),
-            'fb-half-slices': (('1',), DESK_STAGES[:-1]),
+            'fb-half-slices': (('4',), DESK_STAGES[:-1]),
+            'fb-half-turns': (('1',), KEPT_STAGES),
+            'tb321fu-memory': (('1',), KEPT_STAGES),
+            'tb321fu-l3': (('1',), KEPT_STAGES),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES)}
+NEEDS = (('tb321fu-l3', 'tb321fu-memory'), ('fb-half-turns', 'fb-half-slices'))
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
@@ -196,6 +200,7 @@ def argument_failures(arguments, stage):
                  for name, wants in required.items() if values.get(name, [None])[0] not in wants]
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
                  for name in ONE_CORE if name in values and 'smp' in values and stage not in SMP_STAGES]
+    failures += [f'{name} without {other}' for name, other in NEEDS if name in values and other not in values]
     if len(' '.join(arguments).encode()) > ARGUMENT_BYTES:
         failures.append(f'the arguments take {len(" ".join(arguments).encode())} bytes, more than {ARGUMENT_BYTES} of '
                         'the 1024 the kernel keeps')

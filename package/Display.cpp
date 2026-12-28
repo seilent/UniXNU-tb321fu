@@ -45,6 +45,8 @@ extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_slices[9];
 extern "C" volatile uint64_t native_legacy_gpu_waits[3];
+extern "C" volatile uint64_t native_legacy_slice_parts[4][5], native_legacy_slice_modes[2][3];
+extern "C" unsigned native_legacy_slice_turns(void);
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
@@ -389,6 +391,16 @@ static void loadReport(void)
            "us\n",
            (uint32_t)slices[5], (unsigned long long)slices[0], milliseconds(slices[1]), milliseconds(slices[2]),
            milliseconds(slices[3]), (uint32_t)(latest / 1000));
+    for (unsigned i = 0; i < slices[5] && i < 4; i++) {
+        const volatile uint64_t *part = native_legacy_slice_parts[i];
+        printf("tb321fu display: copy slice %u, cpu %u, flush %u hash %u convert %u checks %u ms\n", i,
+               (uint32_t)part[4], milliseconds(part[0]), milliseconds(part[1]), milliseconds(part[2]),
+               milliseconds(part[3]));
+    }
+    printf("tb321fu display: copy cores, one %llu copies %u ms %llu rows, more %llu copies %u ms %llu rows\n",
+           (unsigned long long)native_legacy_slice_modes[0][0], milliseconds(native_legacy_slice_modes[0][1]),
+           (unsigned long long)native_legacy_slice_modes[0][2], (unsigned long long)native_legacy_slice_modes[1][0],
+           milliseconds(native_legacy_slice_modes[1][1]), (unsigned long long)native_legacy_slice_modes[1][2]);
     if (native_legacy_swap_accepted_count) {
         uint64_t checks[13];
         checks[6] = native_legacy_half_checks[6];
@@ -609,12 +621,18 @@ void native_legacy_held_observed(unsigned event, int status)
 
 unsigned native_legacy_slice_count(void)
 {
-    unsigned smp = 0, count = 4;
+    unsigned smp = 0, count = 1;
     if (!PE_parse_boot_argn("smp", &smp, sizeof(smp)) || !smp) {
         return 1;
     }
     PE_parse_boot_argn("fb-half-slices", &count, sizeof(count));
     return count < 1 ? 1 : count > 4 ? 4 : count;
+}
+
+unsigned native_legacy_slice_turns(void)
+{
+    unsigned turns = 0;
+    return PE_parse_boot_argn("fb-half-turns", &turns, sizeof(turns)) && turns == 1;
 }
 
 void native_legacy_slice_bind(unsigned index)

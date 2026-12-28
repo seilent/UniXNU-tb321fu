@@ -107,7 +107,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'owned %u, gate running %u disabled %u\n',
            b'tb321fu display: gaps, under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u\n',
            b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
-           b'[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms\0',
+           b'[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms '
+           b'ones=%llu oneus=%llu mores=%llu moreus=%llu\0',
            b'tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n',
            b'tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n',
            b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n',
@@ -133,6 +134,12 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copy helper %u, cpu %d not running', b'fb-half-slices\0',
            b'tb321fu display: copy slices, %u a copy, copies %llu, own %u ms whole %u ms sum %u ms, latest '
            b'start %u us\n',
+           b'tb321fu display: copy slice %u, cpu %u, flush %u hash %u convert %u checks %u ms\n', b'fb-half-turns\0',
+           b'tb321fu display: copy cores, one %llu copies %u ms %llu rows, more %llu copies %u ms %llu rows\n',
+           b'[memory] l3=%u\0', b'tb321fu-memory\0', b'tb321fu-l3\0', b'tb321fu clocks: l3 not read\n',
+           b'tb321fu clocks: l3 running %u MHz, vote %u of %u, state %u, table %u to %u MHz\n',
+           b'tb321fu clocks: l3 vote %u stands at the top, %u MHz\n',
+           b'tb321fu clocks: l3 vote %u to %u, reads %u, running %u to %u MHz\n',
            b'tb321fu display: copy helpers silent for 1 s, %u left\n',
            b'tb321fu display: copy helpers silent for %u s, %u left',
            b'tb321fu display: ipi route %u, words %08x %08x\n',

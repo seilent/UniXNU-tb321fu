@@ -40,6 +40,10 @@
 #define TASKS_CLOCK_ADDS 1000000U
 #define TASKS_CLOCK_TRIES 3
 #define TASKS_CLOCK_QUIET_NS (100ULL * NSEC_PER_MSEC)
+#define TASKS_MEMORY_BYTES (8U << 20)
+#define TASKS_MEMORY_LINE 8U
+#define TASKS_MEMORY_LINES (TASKS_MEMORY_BYTES / (8 * TASKS_MEMORY_LINE))
+#define TASKS_MEMORY_STEPS 20000U
 
 SCALABLE_COUNTER_DECLARE(vm_statistics_pageins)
 SCALABLE_COUNTER_DECLARE(vm_statistics_decompressions)
@@ -396,6 +400,12 @@ tasks_copier_bind(void)
 }
 
 static uint32_t tasks_slice_cpus;
+
+unsigned
+native_legacy_slice_cpu(void)
+{
+	return (unsigned)cpu_number();
+}
 
 void
 native_tb321fu_tasks_slice_bind(unsigned index)
@@ -912,9 +922,87 @@ tasks_clock(void)
 	return ns ? (uint32_t)(TASKS_CLOCK_ADDS * 1000ULL / ns) : 0;
 }
 
+extern void flush_dcache64(addr64_t address, unsigned bytes, int physical);
+extern int native_tb321fu_l3_raise(void);
+extern uint32_t native_tb321fu_l3_mhz(void);
+int native_tb321fu_memory_row(unsigned after, char *row, size_t bytes);
+
+enum { TASKS_FLUSH, TASKS_READ, TASKS_FAR, TASKS_NEAR, TASKS_MEMORY };
+static uint32_t tasks_memory[2][TASKS_MEMORY][TASKS_CPUS], tasks_memory_l3[2];
+static unsigned tasks_memory_after;
+
+static uint64_t
+tasks_ns(uint64_t start)
+{
+	uint64_t ns = 0;
+	absolutetime_to_nanoseconds(mach_absolute_time() - start, &ns);
+	return ns ? ns : 1;
+}
+
+static uint32_t
+tasks_chase(const volatile uint64_t *words)
+{
+	uint64_t line = 0;
+	const uint64_t start = mach_absolute_time();
+	for (uint32_t step = 0; step < TASKS_MEMORY_STEPS; step++) {
+		line = words[line * TASKS_MEMORY_LINE];
+	}
+	return (uint32_t)(10 * tasks_ns(start) / TASKS_MEMORY_STEPS);
+}
+
+static void
+tasks_memory_core(volatile uint64_t *words, uint32_t (*out)[TASKS_CPUS], int cpu)
+{
+	const addr64_t base = (addr64_t)(uintptr_t)words;
+	flush_dcache64(base, TASKS_MEMORY_BYTES, 0);
+	uint64_t start = mach_absolute_time();
+	flush_dcache64(base, TASKS_MEMORY_BYTES, 0);
+	out[TASKS_FLUSH][cpu] = (uint32_t)(TASKS_MEMORY_BYTES * 1000ULL / tasks_ns(start));
+	start = mach_absolute_time();
+	for (uint32_t at = 0; at < TASKS_MEMORY_BYTES / sizeof(*words); at++) {
+		(void)words[at];
+	}
+	out[TASKS_READ][cpu] = (uint32_t)(TASKS_MEMORY_BYTES * 1000ULL / tasks_ns(start));
+	flush_dcache64(base, TASKS_MEMORY_BYTES, 0);
+	out[TASKS_FAR][cpu] = tasks_chase(words);
+	out[TASKS_NEAR][cpu] = tasks_chase(words);
+}
+
+static uint64_t *
+tasks_memory_words(void)
+{
+	static uint64_t *words;
+	unsigned wanted = 0;
+	if (words || !PE_parse_boot_argn("tb321fu-memory", &wanted, sizeof(wanted)) || wanted != 1) {
+		return words;
+	}
+	words = kalloc_data(TASKS_MEMORY_BYTES, Z_WAITOK | Z_ZERO);
+	for (uint32_t line = 0; words && line < TASKS_MEMORY_LINES; line++) {
+		words[line * TASKS_MEMORY_LINE] = (line * 1664525U + 1013904223U) & (TASKS_MEMORY_LINES - 1);
+	}
+	return words;
+}
+
+int
+native_tb321fu_memory_row(unsigned after, char *row, size_t bytes)
+{
+	static const char *const names[TASKS_MEMORY] = {"flush", "read", "far", "near"};
+	if (!tasks_memory[after][TASKS_READ][0]) {
+		return 0;
+	}
+	int at = snprintf(row, bytes, "[memory] l3=%u", tasks_memory_l3[after]);
+	for (unsigned part = 0; part < TASKS_MEMORY; part++) {
+		const uint32_t *value = tasks_memory[after][part];
+		at += snprintf(row + at, bytes - (size_t)at, " %s=%u,%u,%u,%u,%u,%u,%u,%u", names[part], value[0], value[1],
+		    value[2], value[3], value[4], value[5], value[6], value[7]);
+	}
+	return at;
+}
+
 static void
 tasks_clocks(void *arg, wait_result_t result)
 {
+	uint64_t *words = tasks_memory_words();
 	uint32_t mhz[TASKS_CPUS] = {0};
 	uint64_t quiet = 0;
 	nanoseconds_to_absolutetime(TASKS_CLOCK_QUIET_NS, &quiet);
@@ -928,10 +1016,21 @@ tasks_clocks(void *arg, wait_result_t result)
 		}
 		if (native_tb321fu_tasks_bind(cpu) == cpu) {
 			mhz[cpu] = tasks_clock();
+			if (words) {
+				tasks_memory_core(words, tasks_memory[tasks_memory_after], cpu);
+			}
 		}
 	}
 	printf("tb321fu display: core mhz %u %u %u %u %u %u %u %u\n", mhz[0], mhz[1], mhz[2], mhz[3], mhz[4], mhz[5],
 	    mhz[6], mhz[7]);
+	if (words) {
+		tasks_memory_l3[tasks_memory_after] = native_tb321fu_l3_mhz();
+		if (tasks_memory[0][TASKS_READ][0] && !__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE) &&
+		    native_tb321fu_l3_raise()) {
+			tasks_memory_after = 1;
+			tasks_clocks_at = 0;
+		}
+	}
 	__atomic_store_n(&tasks_clocks_busy, 0, __ATOMIC_RELEASE);
 	thread_terminate(current_thread());
 }
