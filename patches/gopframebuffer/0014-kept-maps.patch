@@ -1,110 +1,32 @@
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
-index 06d71fa..e8a8112 100644
+index b57728a..0bbc347 100644
 --- a/NativeLegacyDisplay.cpp
 +++ b/NativeLegacyDisplay.cpp
-@@ -87,6 +87,11 @@ extern "C" {volatile uint64_t native_legacy_slices[9];}
+@@ -84,6 +84,10 @@ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t na
+ extern "C" {volatile uint64_t native_legacy_half_checks[13];volatile uint64_t native_legacy_half_first[5];}
+ extern "C" void native_legacy_held_observed(unsigned event,int status);
  extern "C" {volatile uint64_t native_legacy_gpu_waits[3];}
- extern "C" {volatile uint64_t native_legacy_slice_parts[NATIVE_LEGACY_SLICES][5],native_legacy_slice_modes[2][3];}
- extern "C" unsigned native_legacy_slice_turns(void);
-+extern "C" {volatile uint64_t native_legacy_maps[12],native_legacy_map_sums[2][2][9];}
-+extern "C" unsigned native_legacy_map_keep(void);
++extern "C" {volatile uint64_t native_legacy_maps[12],native_legacy_copy_sums[9];}
++extern "C" bool native_legacy_map_keep(void);
 +extern "C" bool native_legacy_map_cached(uint64_t at,uint64_t length);
 +extern "C" bool native_legacy_memory_short(void);
-+extern "C" uint64_t native_legacy_aborts(void);
- extern "C" unsigned native_legacy_slice_cpu(void);
  extern "C" void native_legacy_gpu_wait_late(uint32_t fence,uint32_t state,uint32_t submitted,uint32_t retired,unsigned seconds);
- extern "C" unsigned native_legacy_slice_count(void);
-@@ -214,16 +219,18 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+ extern "C" volatile uint64_t native_gop_transfers __attribute__((weak_import));
+ static inline void countFormat(unsigned index) {native_legacy_formats[index]=native_legacy_formats[index]+1;}
+@@ -207,6 +211,8 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
      };
      IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval,heldStarted,acceptedLast;bool heldEnding,heldEnded,heldBacking,heldKnown;
      const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
 +    native_legacy_map_slot mapSlots[NATIVE_LEGACY_KEPT_MAPS];IOMemoryMap *mapKept[NATIVE_LEGACY_KEPT_MAPS];
-+    IOMemoryDescriptor *mapMemory[NATIVE_LEGACY_KEPT_MAPS];uint64_t mapSecond,mapSwept,mapTaken;unsigned mapMode;
-     struct SliceWork {
-         uint64_t source,length,stride,rowBytes,began;
-         native_legacy_target target;
-         uint32_t width,height,pixel;
-         const uint8_t *table;
-         unsigned count;
--        bool full,checks;
-+        bool full,checks,counted,loads;
-     };
-     struct SliceResult {
--        uint64_t counts[4],flush,convert,checks,wall,delay,rows[4];
-+        uint64_t counts[4],loads,aborts,flush,convert,checks,wall,delay,rows[4];
-         uint32_t movedFirst,movedLast,skippedLast;
-         unsigned cpu;
-         bool good;
-@@ -697,6 +704,10 @@ public:
-         }
-     }
-     static void flushSlice(uint64_t at,uint64_t bytes) {flush_dcache64((addr64_t)at,(unsigned)bytes,false);}
-+    static void loadPages(uint64_t at,uint64_t end) {
-+        for(;at<end;at=(at&~uint64_t(PAGE_MASK))+PAGE_SIZE)(void)*reinterpret_cast<const volatile uint8_t *>(at);
-+        __asm__ volatile("dsb sy" ::: "memory");
-+    }
-     void copySlice(unsigned index) {
-         const uint64_t start=halfClock();
-         SliceResult &result=sliceResults[index];
-@@ -704,7 +715,10 @@ public:
-         result.delay=start-sliceWork.began;
-         const native_legacy_slice slice=native_legacy_slice_at(sliceWork.source,sliceWork.length,sliceWork.stride,sliceWork.height,
-             sliceWork.count,index);
--        uint64_t flushed=start;
-+        const uint64_t aborts=sliceWork.counted?native_legacy_aborts():0;
-+        if(sliceWork.loads)loadPages(sliceWork.source+slice.from,sliceWork.source+slice.to);
-+        const uint64_t loaded=sliceWork.loads?halfClock():start;
-+        uint64_t flushed=loaded;
-         result.good=native_legacy_slice_pass(&slice,flushSlice,&flushed,sliceWork.target.out,sliceWork.target.length,sliceWork.rowBytes,
-             reinterpret_cast<const void *>(sliceWork.source),sliceWork.length,sliceWork.stride,sliceWork.width,sliceWork.height,
-             sliceWork.pixel,sliceWork.table,halfHashes,halfChanged,!sliceWork.full,sliceWork.target.wide,halfClock,result.counts);
-@@ -712,7 +726,9 @@ public:
-         const uint64_t passed=halfClock();
-         if(result.good && sliceWork.checks)checkSlice(slice,result);
-         const uint64_t end=halfClock();
--        result.flush=flushed-start;
-+        result.loads=loaded-start;
-+        result.aborts=sliceWork.counted?native_legacy_aborts()-aborts:0;
-+        result.flush=flushed-loaded;
-         result.convert=passed-flushed-result.counts[2];
-         result.checks=end-passed;
-         result.wall=end-start;
-@@ -732,7 +748,7 @@ public:
-         copySlice(0);
-         if(helpers)waitSlices();
-         const uint64_t wall=halfClock()-sliceWork.began;
--        uint64_t flush=0,convert=0,checks=0,work=0,skipped=0,rows[4]={0,0,0,0};
-+        uint64_t flush=0,loads=0,aborts=0,convert=0,checks=0,work=0,skipped=0,rows[4]={0,0,0,0};
-         uint32_t first=0,last=0;
-         bool good=true;
-         for(unsigned i=0;i<sliceWork.count;++i) {
-@@ -740,6 +756,8 @@ public:
-             good=good && part.good;
-             native_legacy_slice_add(counts,part.counts);
-             if(part.flush>flush)flush=part.flush;
-+            if(part.loads>loads)loads=part.loads;
-+            aborts+=part.aborts;
-             if(part.convert>convert)convert=part.convert;
-             if(part.checks>checks)checks=part.checks;
-             if(native_legacy_slices[0] && part.delay>native_legacy_slices[4])native_legacy_slices[4]=part.delay;
-@@ -760,6 +778,12 @@ public:
-         native_legacy_slices[5]=1+sliceHelpers;
-         volatile uint64_t *const mode=native_legacy_slice_modes[helpers?1:0];
-         mode[0]=mode[0]+1;mode[1]=mode[1]+wall;mode[2]=mode[2]+counts[0];
-+        if(sliceWork.counted) {
-+            volatile uint64_t *const sums=native_legacy_map_sums[sliceWork.loads?1:0][helpers?1:0];
-+            const uint64_t more[7]={1,sliceWork.height,wall,flush,loads,counts[2],aborts};
-+            for(unsigned k=0;k<7;++k)sums[k]=sums[k]+more[k];
-+            sums[8]=sums[8]+counts[0];
-+        }
-         if(heldKnown) {
-             native_legacy_slices[6]=native_legacy_slices[6]+rows[2];
-             native_legacy_slices[7]=native_legacy_slices[7]+rows[3];
-@@ -849,8 +873,70 @@ public:
-         IOLockUnlock(sliceLock);
-         sliceHelpers=0;
++    IOMemoryDescriptor *mapMemory[NATIVE_LEGACY_KEPT_MAPS];uint64_t mapSecond,mapSwept,mapTaken;bool mapKeep;
+     bool primary=false;
+     bool logicalPM=false;
+     bool transferred=false;
+@@ -656,6 +662,67 @@ public:
+         for(unsigned i=0;i<count;++i)if(!native_legacy_place_fill(panel,length,rowBytes,&border[i],0xff000000U))return false;
+         return true;
      }
 +    void dropMap(unsigned index,unsigned reason) {
 +        IOMemoryMap *const map=mapKept[index];
@@ -137,22 +59,21 @@ index 06d71fa..e8a8112 100644
 +        if(held>native_legacy_maps[10])native_legacy_maps[10]=held;
 +        if(freed>native_legacy_maps[11])native_legacy_maps[11]=freed;
 +    }
-+    IOMemoryMap *takeMap(OSObject *surface,IOMemoryDescriptor *memory,bool &kept,bool &owned) {
-+        kept=owned=false;
++    IOMemoryMap *takeMap(OSObject *surface,IOMemoryDescriptor *memory,bool &kept) {
++        kept=false;
 +        const native_legacy_map_key key={uint64_t(reinterpret_cast<uintptr_t>(surface)),
 +            uint64_t(reinterpret_cast<uintptr_t>(memory)),memory->getLength()};
-+        const bool keep=surface && mapMode && !native_legacy_map_fresh(mapMode==2,native_legacy_slices[0]);
-+        if(surface && mapMode) {
++        const bool keep=surface && mapKeep;
++        if(keep) {
 +            ++mapTaken;
 +            sweepMaps();
-+            if(!keep)dropMaps(NATIVE_LEGACY_MAP_TURN);
 +            const unsigned stale=native_legacy_map_stale(mapSlots,&key);
 +            for(unsigned i=0;i<NATIVE_LEGACY_KEPT_MAPS;++i)if(stale&(1U<<i))dropMap(i,NATIVE_LEGACY_MAP_BACKING);
 +            const int found=native_legacy_map_find(mapSlots,&key);
 +            if(found>=0 && native_legacy_map_cached(mapKept[found]->getVirtualAddress(),mapKept[found]->getLength())) {
 +                mapSlots[found].copy=mapTaken;mapSlots[found].used=mapSwept;
 +                native_legacy_maps[9]=native_legacy_maps[9]+1;
-+                kept=owned=true;
++                kept=true;
 +                return mapKept[found];
 +            }
 +            if(found>=0)dropMap(unsigned(found),NATIVE_LEGACY_MAP_UNCACHED);
@@ -165,26 +86,13 @@ index 06d71fa..e8a8112 100644
 +        mapKept[place]=map;mapMemory[place]=memory;
 +        mapSlots[place]={key,mapTaken,mapSwept};
 +        native_legacy_maps[0]=native_legacy_maps[0]+1;
-+        owned=true;
++        kept=true;
 +        return map;
 +    }
      bool convertHalf(IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,const native_legacy_place &place,uint32_t pixel,
--                     uint64_t mapTicks) {
-+                     uint64_t mapTicks,bool kept) {
+                      uint64_t mapTicks) {
          static int rowsOff=-1;
-         if(rowsOff<0){unsigned v=1;PE_parse_boot_argn("fb-half-rows",&v,sizeof v);rowsOff=(v==0);}
-         const uint32_t width=place.width,height=place.height;
-@@ -887,7 +973,8 @@ public:
-         } else {
-             halfValid=false;
-             sliceWork={source->getVirtualAddress(),source->getLength(),sourceStride,rowBytes,0,target,width,height,pixel,
--                pixel==8?halfTable():nullptr,native_legacy_slice_share(sliceHelpers,sliceTurns,native_legacy_slices[0]),full,rowChecks()};
-+                pixel==8?halfTable():nullptr,native_legacy_slice_share(sliceHelpers,sliceTurns,native_legacy_slices[0]),full,rowChecks(),
-+                mapMode==2,mapMode==2 && !kept};
-             counts[0]=counts[1]=counts[2]=counts[3]=0;
-             if(!copySlices(counts))return false;
-             halfValid=true;halfKey=key;halfSince=full?0:halfSince+1;
-@@ -905,22 +992,30 @@ public:
+@@ -736,25 +803,34 @@ public:
          IOWorkLoop *loop=getWorkLoop();
          if(!loop || !loop->inGate())__atomic_fetch_add(&native_legacy_half_copies[10],1,__ATOMIC_RELAXED);
      }
@@ -193,45 +101,49 @@ index 06d71fa..e8a8112 100644
                        const native_legacy_place &place,uint32_t pixel,uint64_t length) {
          const uint64_t mapStart=halfClock();
 -        IOMemoryMap *source=memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapCopybackCache);
-+        bool kept=false,owned=false;
-+        IOMemoryMap *source=takeMap(surface,memory,kept,owned);
++        bool kept=false;
++        IOMemoryMap *source=takeMap(surface,memory,kept);
          if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {
 -            OSSafeReleaseNULL(source);return kIOReturnNoMemory;
-+            if(!owned)OSSafeReleaseNULL(source);
++            if(!kept)OSSafeReleaseNULL(source);
 +            return kIOReturnNoMemory;
          }
++        const uint64_t before[4]={native_legacy_half_rows[0],native_legacy_half_rows[3],native_legacy_half_rows[9],native_legacy_half_rows[10]};
          const uint64_t copyStart=halfClock();
--        if(!convertHalf(source,sourceStride,rowBytes,place,pixel,copyStart-mapStart)) {
+         flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+         const uint64_t flushed=halfClock()-copyStart;
+         if(!convertHalf(source,sourceStride,rowBytes,place,pixel,copyStart-mapStart)) {
 -            OSSafeReleaseNULL(source);halfValid=false;return kIOReturnBadArgument;
-+        if(!convertHalf(source,sourceStride,rowBytes,place,pixel,copyStart-mapStart,kept)) {
-+            if(!owned)OSSafeReleaseNULL(source);
++            if(!kept)OSSafeReleaseNULL(source);
 +            halfValid=false;return kIOReturnBadArgument;
          }
          __asm__ volatile("dsb sy" ::: "memory");
-         native_legacy_copy_timing_observed(halfClock()-copyStart,length);
+-        native_legacy_copy_timing_observed(halfClock()-copyStart,length);
++        const uint64_t whole=halfClock()-copyStart;
++        native_legacy_copy_timing_observed(whole,length);
          const uint64_t releaseStart=halfClock();
 -        OSSafeReleaseNULL(source);
--        native_legacy_half_rows[8]=native_legacy_half_rows[8]+(halfClock()-releaseStart);
-+        if(!owned)OSSafeReleaseNULL(source);
++        if(!kept)OSSafeReleaseNULL(source);
 +        const uint64_t released=halfClock()-releaseStart;
+         native_legacy_half_rows[7]=native_legacy_half_rows[7]+flushed;
+-        native_legacy_half_rows[8]=native_legacy_half_rows[8]+(halfClock()-releaseStart);
 +        native_legacy_half_rows[8]=native_legacy_half_rows[8]+released;
-+        if(mapMode==2) {
-+            volatile uint64_t *const sums=native_legacy_map_sums[kept?0:1][sliceWork.count>1?1:0];
-+            sums[7]=sums[7]+(copyStart-mapStart)+released;
-+        }
++        const uint64_t more[9]={1,place.height,native_legacy_half_rows[0]-before[0],whole,flushed,native_legacy_half_rows[3]-before[1],
++            native_legacy_half_rows[9]-before[2],native_legacy_half_rows[10]-before[3],copyStart-mapStart+released};
++        for(unsigned i=0;i<9;++i)native_legacy_copy_sums[i]=native_legacy_copy_sums[i]+more[i];
          return kIOReturnSuccess;
      }
      bool startHeld() {
-@@ -931,6 +1026,8 @@ public:
+@@ -763,6 +839,8 @@ public:
+         native_legacy_half_rate=rate;
+         if(!rate)return true;
          nanoseconds_to_absolutetime(1000000000ull/rate,&heldInterval);
++        mapKeep=native_legacy_map_keep();
++        nanoseconds_to_absolutetime(1000000000ull,&mapSecond);
          heldLock=IOLockAlloc();
          thread_t thread=nullptr;
-+        mapMode=native_legacy_map_keep();
-+        nanoseconds_to_absolutetime(1000000000ull,&mapSecond);
-         const bool sliced=heldLock && startSlices();
-         const kern_return_t status=sliced?kernel_thread_start(heldMain,this,&thread):KERN_RESOURCE_SHORTAGE;
-         native_legacy_held_observed(0,status);
-@@ -964,7 +1061,18 @@ public:
+         const kern_return_t status=heldLock?kernel_thread_start(heldMain,this,&thread):KERN_RESOURCE_SHORTAGE;
+@@ -794,7 +872,18 @@ public:
      void heldLoop() {
          IOLockLock(heldLock);
          while(!heldEnding) {
@@ -251,17 +163,17 @@ index 06d71fa..e8a8112 100644
              const uint64_t now=mach_absolute_time(),slot=native_legacy_half_slot(now,heldLast,heldInterval);
              if(slot>now){IOLockSleepDeadline(heldLock,&heldNext,slot,THREAD_UNINT);continue;}
              const HeldFrame frame=heldNext;heldNext=HeldFrame();
-@@ -974,6 +1082,9 @@ public:
+@@ -804,6 +893,9 @@ public:
              copyHeld(frame,slotted,now);
              IOLockLock(heldLock);
          }
 +        IOLockUnlock(heldLock);
-+        dropMaps(NATIVE_LEGACY_MAP_TURN);
++        dropMaps(NATIVE_LEGACY_MAP_STOPPED);
 +        IOLockLock(heldLock);
          heldEnded=true;
          IOLockWakeup(heldLock,&heldEnded,false);
          IOLockUnlock(heldLock);
-@@ -990,6 +1101,7 @@ public:
+@@ -820,6 +912,7 @@ public:
              native_adreno_fences_detail(&submitted,&retired,detail);
              if(native_legacy_gpu_done(&wait,detail[2],submitted,retired))break;
              const uint64_t now=mach_absolute_time();
@@ -269,7 +181,7 @@ index 06d71fa..e8a8112 100644
              if(now-began>=second*(seconds+1))native_legacy_gpu_wait_late(wait.fence,detail[2],submitted,retired,++seconds);
              IOLockLock(heldLock);
              ending=heldEnding;
-@@ -1026,7 +1138,7 @@ public:
+@@ -856,7 +949,7 @@ public:
          start=mach_absolute_time();
          heldKnown=true;
          native_legacy_held_observed(slotted?1:2,0);
@@ -278,7 +190,7 @@ index 06d71fa..e8a8112 100644
                                   frame.pixel,frame.length);
          heldKnown=false;heldStarted=start;
          uint64_t end=mach_absolute_time();
-@@ -1224,7 +1336,7 @@ public:
+@@ -1054,7 +1147,7 @@ public:
                      place.x,place.y});
                  return;
              }
@@ -288,18 +200,18 @@ index 06d71fa..e8a8112 100644
              shadowValid=false;transferred=true;countFormat(half?9:8);
              native_legacy_transfer_observed(kIOReturnSuccess,request,length);
 diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
-index f5eade7..4a6ae47 100644
+index c11cd9b..cca8b34 100644
 --- a/NativeLegacyRequest.h
 +++ b/NativeLegacyRequest.h
-@@ -403,6 +403,62 @@ static inline unsigned native_legacy_slice_share(unsigned helpers, int turns, ui
-     return turns && (copies / NATIVE_LEGACY_TURN_COPIES) % 2 ? 1 : 1 + helpers;
+@@ -390,6 +390,58 @@ static inline uint64_t native_legacy_row_hash(const uint64_t *row, uint32_t widt
+     return pixel == 4 ? native_legacy_bgra_row(0, row, width, 1, 0) : native_legacy_half_row_hash(row, width);
  }
  
-+enum { NATIVE_LEGACY_KEPT_MAPS = 4, NATIVE_LEGACY_KEPT_COPIES = 64, NATIVE_LEGACY_MAP_TURN_COPIES = 64 };
++enum { NATIVE_LEGACY_KEPT_MAPS = 4, NATIVE_LEGACY_KEPT_COPIES = 64 };
 +
 +enum {
 +    NATIVE_LEGACY_MAP_LIVE, NATIVE_LEGACY_MAP_FREED, NATIVE_LEGACY_MAP_UNUSED, NATIVE_LEGACY_MAP_IDLE, NATIVE_LEGACY_MAP_SHORT,
-+    NATIVE_LEGACY_MAP_OLDEST, NATIVE_LEGACY_MAP_BACKING, NATIVE_LEGACY_MAP_UNCACHED, NATIVE_LEGACY_MAP_TURN, NATIVE_LEGACY_MAP_REASONS
++    NATIVE_LEGACY_MAP_OLDEST, NATIVE_LEGACY_MAP_BACKING, NATIVE_LEGACY_MAP_UNCACHED, NATIVE_LEGACY_MAP_STOPPED, NATIVE_LEGACY_MAP_REASONS
 +};
 +
 +struct native_legacy_map_key {
@@ -347,21 +259,18 @@ index f5eade7..4a6ae47 100644
 +    return idle >= 60 * second ? NATIVE_LEGACY_MAP_IDLE : NATIVE_LEGACY_MAP_LIVE;
 +}
 +
-+static inline int native_legacy_map_fresh(int turns, uint64_t copies) {
-+    return turns && (copies / NATIVE_LEGACY_MAP_TURN_COPIES) % 2;
-+}
-+
- static inline struct native_legacy_slice native_legacy_slice_at(uint64_t base, uint64_t length, uint64_t stride,
-     uint32_t height, unsigned count, unsigned index) {
-     const uint64_t groups = ((uint64_t)height + NATIVE_LEGACY_SLICE_ROWS - 1) / NATIVE_LEGACY_SLICE_ROWS;
+ static inline int native_legacy_rows_pass(volatile void *dst, uint64_t dstLength,
+     uint64_t dstStride, const void *src, uint64_t srcLength, uint64_t srcStride,
+     uint32_t width, uint32_t height, uint32_t pixel, const uint8_t *table, uint64_t *hashes,
 diff --git a/Test/request-state.c b/Test/request-state.c
-index e69a783..14654ca 100644
+index 411b0ad..26bb2c6 100644
 --- a/Test/request-state.c
 +++ b/Test/request-state.c
-@@ -399,6 +399,37 @@ int main(void) {
-         assert(native_legacy_slice_share(3,1,0)==4&&native_legacy_slice_share(3,1,31)==4&&native_legacy_slice_share(3,1,32)==1);
-         assert(native_legacy_slice_share(3,1,63)==1&&native_legacy_slice_share(3,1,64)==4&&native_legacy_slice_share(1,1,64)==2);
- 
+@@ -354,6 +354,32 @@ int main(void) {
+         key.mapping=0x2000;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+         key.transfers=4;assert(native_legacy_half_reasons(&first,&key,1,0)==3);
+     }
++    {
 +        struct native_legacy_map_slot slots[NATIVE_LEGACY_KEPT_MAPS]={{{0,0,0},0,0}};
 +        const struct native_legacy_map_key one={1,11,100},backed={1,12,100},moved={2,11,100},grown={1,11,200},other={5,15,100};
 +        assert(native_legacy_map_find(slots,&one)==-1&&!native_legacy_map_stale(slots,&one)&&native_legacy_map_place(slots)==0);
@@ -386,13 +295,7 @@ index e69a783..14654ca 100644
 +        assert(ENDED(100,1600,1,0)==NATIVE_LEGACY_MAP_IDLE&&ENDED(100,1050,1,0)==NATIVE_LEGACY_MAP_LIVE);
 +        assert(ENDED(100,1049,1,1)==NATIVE_LEGACY_MAP_LIVE&&ENDED(100,1050,1,1)==NATIVE_LEGACY_MAP_SHORT);
 +        #undef ENDED
-+        unsigned ways=0;
-+        for(uint64_t copies=0;copies<128;++copies) {
-+            assert(!native_legacy_map_fresh(0,copies)&&native_legacy_map_fresh(1,copies)==(copies>=64));
-+            ways|=1U<<(2*native_legacy_map_fresh(1,copies)+(native_legacy_slice_share(3,1,copies)==1));
-+        }
-+        assert(ways==15);
-+
-         uint64_t total[4]={0,0,0,0};
-         const uint64_t none[4]={0,16,5,0},low[4]={2,14,9,(3ULL<<32)|7},high[4]={1,15,4,(40ULL<<32)|40};
-         native_legacy_slice_add(total,none);assert(total[3]==0&&total[1]==16&&total[2]==5);
++    }
+     {
+         struct native_legacy_gpu_fence wait={7,1};
+         assert(!native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,6)&&native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,7));

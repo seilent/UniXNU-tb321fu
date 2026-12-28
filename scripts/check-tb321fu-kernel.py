@@ -76,8 +76,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n',
         b'%.24s, waits late %u frames %u off %u slept %u ms, by%s\0',
         b'%.24s, maps new %u used %u freed %u other drops %u\0',
-        b'%.24s, copies %s %s %u rows %u converted %u, whole %u flush %u load %u hash %u map %u us, '
-        b'aborts %u\0',
+        b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
         b'tb321fu mark: %s\n', b'[mark] %s\0')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
@@ -112,8 +111,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'owned %u, gate running %u disabled %u\n',
            b'tb321fu display: gaps, under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u\n',
            b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
-           b'[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms '
-           b'ones=%llu oneus=%llu mores=%llu moreus=%llu\0',
+           b'[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms\0',
            b'[start] late=%u frames=%llu copier=%llu,%u kernel=%llu,%u server=%llu,%u other=%llu,%u '
            b'interrupt=%llu,%u ms tick=%llu shown=%llu grid=%llu queued=%llu,%llu,%llu,%llu off=%u after=%u ms '
            b'ticks=%u\0',
@@ -138,26 +136,13 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
            b'tb321fu display: copier cpu %d, bound %d\n',
            b'tb321fu display: copier cpu %d not running, cpu_running %d',
-           b'tb321fu display: copy helper %u, cpu %d\n',
-           b'tb321fu display: copy helper %u, cpu %d not running', b'fb-half-slices\0',
-           b'tb321fu display: copy slices, %u a copy, copies %llu, own %u ms whole %u ms sum %u ms, latest '
-           b'start %u us\n',
-           b'tb321fu display: copy slice %u, cpu %u, flush %u hash %u convert %u checks %u ms\n', b'fb-half-turns\0',
            b'tb321fu display: kept maps, new %llu used %llu, dropped freed %llu unused %llu idle %llu short %llu '
-           b'oldest %llu backing %llu uncached %llu turn %llu, most %u freed %u MB\n', b'fb-half-keep\0',
-           b'tb321fu display: copy cores, one %llu copies %u ms %llu rows, more %llu copies %u ms %llu rows\n',
-           b'[memory] l3=%u\0', b'tb321fu-memory\0', b'tb321fu-l3\0', b'tb321fu clocks: l3 not read\n',
-           b'tb321fu clocks: l3 running %u MHz, vote %u of %u, state %u, table %u to %u MHz\n',
-           b'tb321fu clocks: l3 vote %u stands at the top, %u MHz\n',
-           b'tb321fu clocks: l3 vote %u to %u, reads %u, running %u to %u MHz\n',
-           b'tb321fu display: copy helpers silent for 1 s, %u left\n',
-           b'tb321fu display: copy helpers silent for %u s, %u left',
+           b'oldest %llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n', b'fb-half-keep\0',
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
            b'tb321fu display: copy gpu waits, %llu copies %u ms, longest %u us\n',
            b'tb321fu display: the copy waits %u s for the gpu, state %u fence %u submitted %u retired %u\n',
            b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
-           b'tb321fu display: copy skips, after the fence moved %llu of %llu, last slice %u row %d\n',
            b'tb321fu display: copy rows, off\n', b'tb321fu display: copy band, off\n', b'fb-half-checks\0',
            b'tb321fu display: panel map, par %llx, attribute %02x\n', b'fb-map\0',
            b'tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu '

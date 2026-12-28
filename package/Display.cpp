@@ -43,11 +43,8 @@ extern "C" volatile uint32_t native_legacy_refused[19];
 extern "C" volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
-extern "C" volatile uint64_t native_legacy_slices[9];
 extern "C" volatile uint64_t native_legacy_gpu_waits[3];
-extern "C" volatile uint64_t native_legacy_slice_parts[4][5], native_legacy_slice_modes[2][3];
-extern "C" unsigned native_legacy_slice_turns(void);
-extern "C" unsigned native_legacy_map_keep(void);
+extern "C" bool native_legacy_map_keep(void);
 extern "C" volatile uint64_t native_legacy_maps[12];
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
@@ -61,8 +58,6 @@ extern "C" void native_tb321fu_tasks_swap_cores(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system, int *cpu);
 extern "C" void native_tb321fu_tasks_copier(int slot);
-extern "C" void native_tb321fu_tasks_slice_bind(unsigned index);
-extern "C" unsigned native_legacy_slice_count(void);
 extern "C" void native_tb321fu_tasks_copier_report(uint64_t *tid, uint32_t *user, uint32_t *system,
                                                    uint32_t classes[4]);
 extern "C" void native_tb321fu_tasks_report(void);
@@ -385,35 +380,16 @@ static void loadReport(void)
            milliseconds(half[7]), milliseconds(half[8]), milliseconds(half[9]), milliseconds(half[10]),
            (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
            (uint32_t)held[11]);
-    uint64_t slices[9], latest = 0;
-    for (unsigned i = 0; i < 9; i++) {
-        slices[i] = native_legacy_slices[i];
-    }
-    absolutetime_to_nanoseconds(slices[4], &latest);
-    printf("tb321fu display: copy slices, %u a copy, copies %llu, own %u ms whole %u ms sum %u ms, latest start %u "
-           "us\n",
-           (uint32_t)slices[5], (unsigned long long)slices[0], milliseconds(slices[1]), milliseconds(slices[2]),
-           milliseconds(slices[3]), (uint32_t)(latest / 1000));
-    for (unsigned i = 0; i < slices[5] && i < 4; i++) {
-        const volatile uint64_t *part = native_legacy_slice_parts[i];
-        printf("tb321fu display: copy slice %u, cpu %u, flush %u hash %u convert %u checks %u ms\n", i,
-               (uint32_t)part[4], milliseconds(part[0]), milliseconds(part[1]), milliseconds(part[2]),
-               milliseconds(part[3]));
-    }
     uint64_t maps[12];
     for (unsigned i = 0; i < 12; i++) {
         maps[i] = native_legacy_maps[i];
     }
     printf("tb321fu display: kept maps, new %llu used %llu, dropped freed %llu unused %llu idle %llu short %llu oldest "
-           "%llu backing %llu uncached %llu turn %llu, most %u freed %u MB\n", (unsigned long long)maps[0],
+           "%llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n", (unsigned long long)maps[0],
            (unsigned long long)maps[9], (unsigned long long)maps[1], (unsigned long long)maps[2],
            (unsigned long long)maps[3], (unsigned long long)maps[4], (unsigned long long)maps[5],
            (unsigned long long)maps[6], (unsigned long long)maps[7], (unsigned long long)maps[8],
            (uint32_t)(maps[10] >> 20), (uint32_t)(maps[11] >> 20));
-    printf("tb321fu display: copy cores, one %llu copies %u ms %llu rows, more %llu copies %u ms %llu rows\n",
-           (unsigned long long)native_legacy_slice_modes[0][0], milliseconds(native_legacy_slice_modes[0][1]),
-           (unsigned long long)native_legacy_slice_modes[0][2], (unsigned long long)native_legacy_slice_modes[1][0],
-           milliseconds(native_legacy_slice_modes[1][1]), (unsigned long long)native_legacy_slice_modes[1][2]);
     if (native_legacy_swap_accepted_count) {
         uint64_t checks[13];
         checks[6] = native_legacy_half_checks[6];
@@ -439,9 +415,6 @@ static void loadReport(void)
             printf("tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n",
                    (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
                    (unsigned long long)checks[8], (unsigned long long)checks[7]);
-            printf("tb321fu display: copy skips, after the fence moved %llu of %llu, last slice %u row %d\n",
-                   (unsigned long long)slices[7], (unsigned long long)slices[6], (uint32_t)(slices[8] & 0xff),
-                   (int)(slices[8] >> 8) - 1);
             static const char *const kinds[4] = {"none", "behind", "not", "unknown"};
             const uint64_t band = checks[12];
             printf("tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at "
@@ -636,32 +609,11 @@ void native_legacy_held_observed(unsigned event, int status)
     }
 }
 
-unsigned native_legacy_slice_count(void)
-{
-    unsigned smp = 0, count = 1;
-    if (!PE_parse_boot_argn("smp", &smp, sizeof(smp)) || !smp) {
-        return 1;
-    }
-    PE_parse_boot_argn("fb-half-slices", &count, sizeof(count));
-    return count < 1 ? 1 : count > 4 ? 4 : count;
-}
-
-unsigned native_legacy_slice_turns(void)
-{
-    unsigned turns = 0;
-    return PE_parse_boot_argn("fb-half-turns", &turns, sizeof(turns)) && turns == 1;
-}
-
-unsigned native_legacy_map_keep(void)
+bool native_legacy_map_keep(void)
 {
     unsigned keep = 1;
     PE_parse_boot_argn("fb-half-keep", &keep, sizeof(keep));
-    return keep > 2 ? 1 : keep;
-}
-
-void native_legacy_slice_bind(unsigned index)
-{
-    native_tb321fu_tasks_slice_bind(index);
+    return keep != 0;
 }
 
 void native_legacy_gpu_wait_late(uint32_t fence, uint32_t state, uint32_t submitted, uint32_t retired,
@@ -672,15 +624,6 @@ void native_legacy_gpu_wait_late(uint32_t fence, uint32_t state, uint32_t submit
     }
     printf("tb321fu display: the copy waits %u s for the gpu, state %u fence %u submitted %u retired %u\n", seconds,
            state, fence, submitted, retired);
-}
-
-void native_legacy_slice_late(unsigned left, unsigned seconds)
-{
-    if (seconds == 1) {
-        printf("tb321fu display: copy helpers silent for 1 s, %u left\n", left);
-    } else if (seconds >= 4) {
-        panic("tb321fu display: copy helpers silent for %u s, %u left", seconds, left);
-    }
 }
 
 void native_legacy_transfer_observed(IOReturn status, const void *request, uint64_t bytes)

@@ -37,7 +37,6 @@
 	(STACKSHOT_KCDATA_FORMAT | STACKSHOT_THREAD_WAITINFO | STACKSHOT_TRYLOCK | STACKSHOT_NO_IO_STATS)
 #define TASKS_CPUS 8
 #define TASKS_COPIER_CPU 7
-#define TASKS_SLICE_CPU 4
 #define TASKS_SHOT_GAP_NS (60ULL * NSEC_PER_SEC)
 #define TASKS_CLOCK_ADDS 1000000U
 #define TASKS_CLOCK_TRIES 3
@@ -46,10 +45,6 @@
 #define TASKS_GRID_NS (NSEC_PER_SEC / 60)
 #define TASKS_REST_NS (100ULL * NSEC_PER_MSEC)
 #define TASKS_LATE_NS (25ULL * NSEC_PER_MSEC)
-#define TASKS_MEMORY_BYTES (8U << 20)
-#define TASKS_MEMORY_LINE 8U
-#define TASKS_MEMORY_LINES (TASKS_MEMORY_BYTES / (8 * TASKS_MEMORY_LINE))
-#define TASKS_MEMORY_STEPS 20000U
 
 SCALABLE_COUNTER_DECLARE(vm_statistics_pageins)
 SCALABLE_COUNTER_DECLARE(vm_statistics_decompressions)
@@ -160,7 +155,7 @@ enum { TASKS_EVENTS = 8, TASKS_QUEUED = 4 };
 static struct tasks_sleeps {
 	uint64_t frames, wakes[TASKS_BYS], slept[TASKS_BYS], tick, shown, grid, queued[TASKS_QUEUED], off, after;
 } tasks_starts[2];
-enum { TASKS_WAITS = 24, TASKS_WAITS_SHOWN = 6, TASKS_ROW = 384 };
+enum { TASKS_WAITS = 24, TASKS_WAITS_SHOWN = 6, TASKS_ROW = 480 };
 extern void native_tb321fu_mark_row(const char *row);
 static struct tasks_waits {
 	uint32_t frames;
@@ -560,34 +555,6 @@ native_legacy_memory_short(void)
 	return vm_page_free_count < vm_page_free_target;
 }
 
-uint64_t
-native_legacy_aborts(void)
-{
-	return getCpuDatap()->cpu_stat.data_ex_cnt;
-}
-
-static uint32_t tasks_slice_cpus;
-
-unsigned
-native_legacy_slice_cpu(void)
-{
-	return (unsigned)cpu_number();
-}
-
-void
-native_tb321fu_tasks_slice_bind(unsigned index)
-{
-	const int cpu = index >= 1 && index <= TASKS_COPIER_CPU - TASKS_SLICE_CPU ? TASKS_SLICE_CPU + (int)index - 1 : -1;
-	cpu_data_t *cdp = cpu >= 0 && cpu <= ml_get_max_cpu_number() ? cpu_datap(cpu) : NULL;
-	if (!cdp || !cdp->cpu_running) {
-		panic("tb321fu display: copy helper %u, cpu %d not running", index, cpu);
-	}
-	thread_bind(cpu_to_processor(cpu));
-	thread_block(THREAD_CONTINUE_NULL);
-	__atomic_fetch_or(&tasks_slice_cpus, 1U << cpu, __ATOMIC_RELAXED);
-	printf("tb321fu display: copy helper %u, cpu %d\n", index, cpu_number());
-}
-
 int
 native_tb321fu_tasks_bind(int cpu)
 {
@@ -869,7 +836,7 @@ static void
 tasks_waits_row(const char *name, unsigned late)
 {
 	static struct tasks_waits waits;
-	char line[TASKS_LINE] = "", row[TASKS_ROW], title[MAXTHREADNAMESIZE];
+	char line[TASKS_ROW - 80] = "", row[TASKS_ROW], title[MAXTHREADNAMESIZE];
 	size_t at = 0;
 	waits = tasks_waits[late];
 	if (__atomic_load_n(&tasks_waits_fresh, __ATOMIC_ACQUIRE)) {
@@ -888,7 +855,7 @@ tasks_waits_row(const char *name, unsigned late)
 			break;
 		}
 		tasks_thread_name(most, title);
-		at += scnprintf(line + at, sizeof(line) - at, " %.24s/%d/%llu/%u=%u,%u", title[0] ? title : "-", most->pid,
+		at += scnprintf(line + at, sizeof(line) - at, " %.40s/%d/%llu/%u=%u,%u", title[0] ? title : "-", most->pid,
 		    most->thread == TB321FU_WAKERS_REST ? 0 : most->thread, most->hint, most->count, tasks_ms(most->slept));
 		*most = (struct tb321fu_waker){0};
 	}
@@ -1147,87 +1114,9 @@ tasks_clock(void)
 	return ns ? (uint32_t)(TASKS_CLOCK_ADDS * 1000ULL / ns) : 0;
 }
 
-extern void flush_dcache64(addr64_t address, unsigned bytes, int physical);
-extern int native_tb321fu_l3_raise(void);
-extern uint32_t native_tb321fu_l3_mhz(void);
-int native_tb321fu_memory_row(unsigned after, char *row, size_t bytes);
-
-enum { TASKS_FLUSH, TASKS_READ, TASKS_FAR, TASKS_NEAR, TASKS_MEMORY };
-static uint32_t tasks_memory[2][TASKS_MEMORY][TASKS_CPUS], tasks_memory_l3[2];
-static unsigned tasks_memory_after;
-
-static uint64_t
-tasks_ns(uint64_t start)
-{
-	uint64_t ns = 0;
-	absolutetime_to_nanoseconds(mach_absolute_time() - start, &ns);
-	return ns ? ns : 1;
-}
-
-static uint32_t
-tasks_chase(const volatile uint64_t *words)
-{
-	uint64_t line = 0;
-	const uint64_t start = mach_absolute_time();
-	for (uint32_t step = 0; step < TASKS_MEMORY_STEPS; step++) {
-		line = words[line * TASKS_MEMORY_LINE];
-	}
-	return (uint32_t)(10 * tasks_ns(start) / TASKS_MEMORY_STEPS);
-}
-
-static void
-tasks_memory_core(volatile uint64_t *words, uint32_t (*out)[TASKS_CPUS], int cpu)
-{
-	const addr64_t base = (addr64_t)(uintptr_t)words;
-	flush_dcache64(base, TASKS_MEMORY_BYTES, 0);
-	uint64_t start = mach_absolute_time();
-	flush_dcache64(base, TASKS_MEMORY_BYTES, 0);
-	out[TASKS_FLUSH][cpu] = (uint32_t)(TASKS_MEMORY_BYTES * 1000ULL / tasks_ns(start));
-	start = mach_absolute_time();
-	for (uint32_t at = 0; at < TASKS_MEMORY_BYTES / sizeof(*words); at++) {
-		(void)words[at];
-	}
-	out[TASKS_READ][cpu] = (uint32_t)(TASKS_MEMORY_BYTES * 1000ULL / tasks_ns(start));
-	flush_dcache64(base, TASKS_MEMORY_BYTES, 0);
-	out[TASKS_FAR][cpu] = tasks_chase(words);
-	out[TASKS_NEAR][cpu] = tasks_chase(words);
-}
-
-static uint64_t *
-tasks_memory_words(void)
-{
-	static uint64_t *words;
-	unsigned wanted = 0;
-	if (words || !PE_parse_boot_argn("tb321fu-memory", &wanted, sizeof(wanted)) || wanted != 1) {
-		return words;
-	}
-	words = kalloc_data(TASKS_MEMORY_BYTES, Z_WAITOK | Z_ZERO);
-	for (uint32_t line = 0; words && line < TASKS_MEMORY_LINES; line++) {
-		words[line * TASKS_MEMORY_LINE] = (line * 1664525U + 1013904223U) & (TASKS_MEMORY_LINES - 1);
-	}
-	return words;
-}
-
-int
-native_tb321fu_memory_row(unsigned after, char *row, size_t bytes)
-{
-	static const char *const names[TASKS_MEMORY] = {"flush", "read", "far", "near"};
-	if (!tasks_memory[after][TASKS_READ][0]) {
-		return 0;
-	}
-	int at = snprintf(row, bytes, "[memory] l3=%u", tasks_memory_l3[after]);
-	for (unsigned part = 0; part < TASKS_MEMORY; part++) {
-		const uint32_t *value = tasks_memory[after][part];
-		at += snprintf(row + at, bytes - (size_t)at, " %s=%u,%u,%u,%u,%u,%u,%u,%u", names[part], value[0], value[1],
-		    value[2], value[3], value[4], value[5], value[6], value[7]);
-	}
-	return at;
-}
-
 static void
 tasks_clocks(void *arg, wait_result_t result)
 {
-	uint64_t *words = tasks_memory_words();
 	uint32_t mhz[TASKS_CPUS] = {0};
 	uint64_t quiet = 0;
 	nanoseconds_to_absolutetime(TASKS_CLOCK_QUIET_NS, &quiet);
@@ -1235,27 +1124,16 @@ tasks_clocks(void *arg, wait_result_t result)
 		if (__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
 			break;
 		}
-		if ((cpu == TASKS_COPIER_CPU || __atomic_load_n(&tasks_slice_cpus, __ATOMIC_RELAXED) & (1U << cpu)) &&
+		if (cpu == TASKS_COPIER_CPU &&
 		    mach_absolute_time() - __atomic_load_n(&tasks_accept_at, __ATOMIC_RELAXED) < quiet) {
 			continue;
 		}
 		if (native_tb321fu_tasks_bind(cpu) == cpu) {
 			mhz[cpu] = tasks_clock();
-			if (words) {
-				tasks_memory_core(words, tasks_memory[tasks_memory_after], cpu);
-			}
 		}
 	}
 	printf("tb321fu display: core mhz %u %u %u %u %u %u %u %u\n", mhz[0], mhz[1], mhz[2], mhz[3], mhz[4], mhz[5],
 	    mhz[6], mhz[7]);
-	if (words) {
-		tasks_memory_l3[tasks_memory_after] = native_tb321fu_l3_mhz();
-		if (tasks_memory[0][TASKS_READ][0] && !__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE) &&
-		    native_tb321fu_l3_raise()) {
-			tasks_memory_after = 1;
-			tasks_clocks_at = 0;
-		}
-	}
 	__atomic_store_n(&tasks_clocks_busy, 0, __ATOMIC_RELEASE);
 	thread_terminate(current_thread());
 }
