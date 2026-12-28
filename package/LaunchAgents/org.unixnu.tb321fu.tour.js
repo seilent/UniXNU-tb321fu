@@ -19,6 +19,7 @@ const RESIZES = {
 }
 const KEPT = { border: [RESIZES.border[0], 695000, 10000] }
 const USUAL = '800x1280 at 1600x2560'
+const USUAL_AT = 385000
 const BEFORE = 3000
 const AFTER = 1000
 const HOT = 900
@@ -235,10 +236,32 @@ function step(name, at, length) {
     return end.startsWith('cut') ? end : 'ok'
 }
 
+function size() {
+    return shell.doShellScript(`/usr/bin/osascript -l JavaScript '${SCALE}' mode`)
+}
+
+function tell(value) {
+    shell.doShellScript(`/usr/sbin/sysctl kern.tb321fu_tour_size=${value}`)
+    if (sysctl('kern.tb321fu_tour_size') !== String(value)) {
+        throw new Error(`the kernel did not take ${value}`)
+    }
+}
+
+function usual() {
+    sleepUntil(USUAL_AT)
+    const now = size()
+    if (now !== USUAL) {
+        resize(USUAL)
+    }
+    tell(1)
+    const said = `ok at ${Math.round(uptime() / 1000)} s`
+    return now === USUAL ? said : `${said}, for this session in place of ${now}`
+}
+
 function resize(wanted) {
     shell.doShellScript(`/usr/bin/osascript -l JavaScript '${SCALE}' session '${wanted}'`)
     sleepUntil(uptime() + 2000)
-    const now = shell.doShellScript(`/usr/bin/osascript -l JavaScript '${SCALE}' mode`)
+    const now = size()
     if (now !== wanted) {
         throw new Error(`reads ${now}`)
     }
@@ -267,7 +290,14 @@ function resized(name, plan) {
         }
         sleepUntil(until)
     } finally {
-        resize(USUAL)
+        try {
+            resize(USUAL)
+        } catch (error) {
+            if (plan === KEPT) {
+                tell(0)
+            }
+            throw error
+        }
     }
     return said
 }
@@ -308,12 +338,17 @@ function run(argv) {
         return ['full', 'small'].map((kind) => `${kind} ${show(kind, uptime() + 1000)}`).join('\n')
     }
     const words = sysctl('kern.bootargs').split(/\s+/)
-    const kept = words.includes('tb321fu-tour=2')
-    if (!kept && !words.includes('tb321fu-tour=1')) {
+    const number = [1, 2, 3, 4].find((script) => words.includes(`tb321fu-tour=${script}`))
+    if (!number) {
         return save('off')
     }
+    const first = number === 1 ? [] : [told('usual', usual)]
+    if (number > 2) {
+        return save(first[0])
+    }
+    const kept = number === 2
     const plan = kept ? KEPT : RESIZES
     const marks = kept ? [] : PLAN.map(([name, at, length]) => told(name, () => step(name, at, length)))
     const sizes = Object.keys(plan).map((name) => told(name, () => resized(name, plan)))
-    return save([...marks, ...sizes].join(', '))
+    return save([...first, ...marks, ...sizes].join(', '))
 }

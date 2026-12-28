@@ -22,6 +22,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
            '_native_ufs_touch_error', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
+           '_native_tb321fu_tour_size', '_sysctl__kern_tb321fu_tour_size',
            '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch',
            '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
            '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts', '_tb321fu_smc',
@@ -60,6 +61,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'tour/shutdown.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
         b'tb321fu tour: not started (%.32s)\n', b'tb321fu tour: not started (line %u, %.40s)\n',
         b'tb321fu tour: skipped %.24s, cpu %d gpu %d\n', b'tb321fu tour: skipped %.24s, no heat\n',
+        b'tb321fu tour: skipped %.24s, display size not set\n', b'tb321fu tour: display size set %d at %u ms\n',
         b'tb321fu tour: skipped %.24s, late\n', b'tb321fu tour: %.24s at %u ms\n',
         b'tb321fu tour: done at %u ms\n', b'tb321fu tour: cut %.24s at %u ms, cpu %d gpu %d\n',
         b'tb321fu mark: %.24s, over %u ms, frames %u rows %llu copier %u convert %u flush %u waited %u ms, '

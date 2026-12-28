@@ -95,19 +95,14 @@ listed_modes() {
 
 tour_result() {
     script=$(/usr/sbin/sysctl -n kern.bootargs | /usr/bin/tr ' ' '\n' | /usr/bin/sed -n 's/^tb321fu-tour=//p')
-    case $script in
-    1 | 2) ;;
-    '')
+    if [ -z "$script" ]; then
         printf 'tb321fu tour: off\n'
         return
-        ;;
-    *)
-        printf 'tb321fu tour: script %.2s\n' "$script"
-        return
-        ;;
-    esac
+    fi
+    limit=870
+    case $script in 3 | 4) limit=600 ;; esac
     until user_file tb321fu-tour.log 1024; do
-        if [ "$(($(/bin/date +%s) - boot))" -ge 870 ]; then
+        if [ "$(($(/bin/date +%s) - boot))" -ge "$limit" ]; then
             printf 'tb321fu tour: no result\n'
             return
         fi

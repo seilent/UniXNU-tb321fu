@@ -591,9 +591,12 @@ process that ended, `coming` for the cores only woken, and `rest` for all others
 temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its sensor,
 how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90 percent
 busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and
-the mark ends early, so its lines cover a shorter time. Before each touch the kernel reads the temperature, and at 90
-degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that
-starts later than half its length is skipped the same way.
+the mark ends early, so its lines cover a shorter time. Scripts 2 to 4 touch nothing until `kern.tb321fu_tour_size` is
+1: without it each touch prints `tb321fu tour: skipped` with `display size not set`.
+`patches/xnu-12377/tb321fu-tour-size.patch` adds that sysctl, which any user may write while such a script runs and
+nobody otherwise. Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or
+GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is
+skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1179,15 +1182,15 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=`, the script's number with 3 or 4, or `no result` at 870 s of uptime.
-With `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from
-721 s of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each
-of the two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each
-call seen in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a
-driver, or worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A
-sampler that still runs at 800 s is stopped. The job reads four files of the user's, the scale result, the mode list,
-that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts
-with this boot's session id. The report prints printable ASCII only.
+test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3 or 4. With
+`tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s
+of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the
+two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
+in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a driver, or
+worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
+still runs at 800 s is stopped. The job reads four files of the user's, the scale result, the mode list, that copy and
+the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this
+boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1204,22 +1207,25 @@ cancels it, writes the mode list, copies the display settings and writes a resul
 the run.
 
 The test script's job, `package/LaunchAgents/org.unixnu.tb321fu.tour.plist`, is in the store's Data seed too. Its script
-first reads the kernel arguments and without `tb321fu-tour=1` or `2` writes `off` and ends. With 1 it draws the movement
-the kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide 600 pixels
-a second, so every row changes in every frame, and six times a clear window with a striped band 200 pixels high that
-moves up and down by 40: before the first of three swipes that send macOS's notices away, after each, and twice later.
-Each window opens 3 s before its mark and closes 1 s after. After the last mark the job sets the display to 1600x2560
-points for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back, a size smaller than the panel,
-which the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an almost clear
-window over the whole display and writes down where it was clicked, from the top left in points: the kernel's script
-taps the panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them
-to AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. Before each step the job reads
-`kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second while a
-window is open too, and closes the window at 100 degrees. The result, one word or error for each step and for the last
-one also `tap 399 219`, `tap none in 1598x998` with whether this window or another lay on top at that place when it
-opened and at the end, and the count of each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log`
-with the boot's session id. The package run opens both windows for a second on its runner, reads a click of its own at
-399, 219, and runs the job there as at login, where it has to write `off` within 2 s.
+first reads the kernel arguments and without `tb321fu-tour=` writes `off` and ends. With 1 it draws the movement the
+kernel's script measures (Kernel): twice a window over the whole screen with diagonal stripes that slide 600 pixels a
+second, so every row changes in every frame, and six times a clear window with a striped band 200 pixels high that moves
+up and down by 40: before the first of three swipes that send macOS's notices away, after each, and twice later. Each
+window opens 3 s before its mark and closes 1 s after. After the last mark the job sets the display to 1600x2560 points
+for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back, a size smaller than the panel, which
+the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an almost clear window
+over the whole display and writes down where it was clicked, from the top left in points: the kernel's script taps the
+panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them to
+AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2, 3 and 4 the job first
+looks at the display's size at 385 s and sets 800x1280 points for the session when another one is saved, since the
+scripts' taps and marks are for that size. Once the display reads that size the job sets `kern.tb321fu_tour_size` to 1.
+The saved size stays and comes back at the next login. Before each step the job reads `kern.tb321fu_heat` and skips the
+step at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and closes the
+window at 100 degrees. The result, one word or error for each step and for the last one also `tap 399 219`, `tap none in
+1598x998` with whether this window or another lay on top at that place when it opened and at the end, and the count of
+each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package
+run opens both windows for a second on its runner, reads a click of its own at 399, 219, and runs the job there as at
+login, where it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
 with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local
@@ -1278,14 +1284,15 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
   `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`,
   `tb321fu-avoided-cores.patch`, `tb321fu-failed-calls.patch` and the `osfmk/conf/files.arm64` and
-  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch`: changes to Apple's XNU, each with a dated notice line in every
-  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
-  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
-  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
-  each kernel build carries one too. The Ethernet controller is compiled with the headers of
-  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
-  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
-  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
+  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
+  with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
+  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
+  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
+  fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

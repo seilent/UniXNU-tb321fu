@@ -1,0 +1,36 @@
+diff --git a/bsd/dev/arm64/sysctl.c b/bsd/dev/arm64/sysctl.c
+index 84f0fc2..622b34f 100644
+--- a/bsd/dev/arm64/sysctl.c
++++ b/bsd/dev/arm64/sysctl.c
+@@ -4,6 +4,7 @@
+ /* Changed by UniXNU-tb321fu on 2026-12-09: machdep.virtual_address_size reports the user range of T0SZ_USER. */
+ /* Changed by UniXNU-tb321fu on 2026-12-27: kern.tb321fu_heat reports the hottest CPU or GPU temperature sensor. */
+ /* Changed by UniXNU-tb321fu on 2026-12-28: kern.tb321fu_beat reads the minutes WindowServer kept its process id. */
++/* Changed by UniXNU-tb321fu on 2026-12-28: kern.tb321fu_tour_size takes 1 once the test script's display size is set. */
+ #include <sys/param.h>
+ #include <sys/kernel.h>
+ #include <sys/sysctl.h>
+@@ -337,6 +338,23 @@ SYSCTL_UINT(_kern, OID_AUTO, tb321fu_beat, CTLFLAG_RD | CTLFLAG_LOCKED,
+     (unsigned int *)(uintptr_t)&tb321fu_wdt_beats, 0,
+     "Minutes in which WindowServer kept its process id");
+ 
++extern int native_tb321fu_tour_size(int *value, int set);
++
++static int
++tb321fu_tour_size SYSCTL_HANDLER_ARGS
++{
++#pragma unused(arg1, arg2, oidp)
++	int value = 0, changed = 0;
++	(void)native_tb321fu_tour_size(&value, 0);
++	const int error = sysctl_io_number(req, value, sizeof(value), &value, &changed);
++	return error || !changed ? error : native_tb321fu_tour_size(&value, 1);
++}
++
++SYSCTL_PROC(_kern, OID_AUTO, tb321fu_tour_size,
++    CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
++    0, 0, tb321fu_tour_size, "I",
++    "1 once the display has the size of the test script");
++
+ 
+ #if DEVELOPMENT || DEBUG
+ extern uint64_t TLockTimeOut;

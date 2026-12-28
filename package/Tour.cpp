@@ -4,6 +4,7 @@
 #include <kern/thread.h>
 #include <libkern/libkern.h>
 #include <pexpert/pexpert.h>
+#include <sys/errno.h>
 #include "Heat.h"
 #include "gpu/Gpu.h"
 #include "TourScript.h"
@@ -23,12 +24,15 @@ extern "C" void native_tb321fu_picture(const char *name);
 extern "C" void native_tb321fu_tour_start(void);
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
+extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
 }
 
 static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt"};
 static const char *scriptName;
+static volatile bool scriptSized;
+static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
@@ -169,6 +173,10 @@ static void touchStep(const tour::Step &step)
 {
     char name[tour::kNameBytes];
     snprintf(name, sizeof(name), "%s-%u", step.kind == tour::kTap ? "tap" : "drag", step.at);
+    if (sizeFirst && !__atomic_load_n(&scriptSized, __ATOMIC_ACQUIRE)) {
+        printf("tb321fu tour: skipped %.24s, display size not set\n", name);
+        return;
+    }
     if (!coolEnough(name)) {
         return;
     }
@@ -263,6 +271,23 @@ static void tourMain(void *, wait_result_t)
     thread_terminate(current_thread());
 }
 
+int native_tb321fu_tour_size(int *value, int set)
+{
+    if (!set) {
+        *value = __atomic_load_n(&scriptSized, __ATOMIC_ACQUIRE);
+        return 0;
+    }
+    if (!sizeFirst) {
+        return EPERM;
+    }
+    if (*value != 0 && *value != 1) {
+        return EINVAL;
+    }
+    __atomic_store_n(&scriptSized, *value == 1, __ATOMIC_RELEASE);
+    printf("tb321fu tour: display size set %d at %u ms\n", *value, uptimeMs());
+    return 0;
+}
+
 uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
 {
     const tour::Step *step = __atomic_load_n(&touching, __ATOMIC_ACQUIRE);
@@ -275,6 +300,7 @@ void native_tb321fu_tour_start(void)
     if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled < 1 || enabled > 4) {
         return;
     }
+    sizeFirst = enabled > 1;
     scriptName = kScripts[enabled - 1];
     thread_t thread = nullptr;
     const kern_return_t status = kernel_thread_start(tourMain, nullptr, &thread);
