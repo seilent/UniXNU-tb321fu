@@ -135,11 +135,11 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
              user + system);
     at = put(out, at, cap, row, sizeof row);
   }
-  uint32_t touch[6] = {0};
+  uint32_t touch[8] = {0};
   native_tb321fu_touch_counts(touch);
   if (touch[0] || touch[1] || touch[3]) {
-    snprintf(row, sizeof row, "[touch] frames=%u good=%u faults=%u contacts=%u reloads=%u failed=%u", touch[0],
-             touch[5], touch[2], touch[1], touch[3], touch[4]);
+    snprintf(row, sizeof row, "[touch] frames=%u good=%u faults=%u contacts=%u reloads=%u failed=%u test=%u command=%d",
+             touch[0], touch[5], touch[2], touch[1], touch[3], touch[4], touch[6], (int)touch[7]);
     at = put(out, at, cap, row, sizeof row);
   }
   snprintf(row, sizeof row, "[log] rounds=%u errors=%u gpt=%x/%x", h->rounds, h->write_errors, h->gpt_open,

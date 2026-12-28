@@ -26,7 +26,7 @@ extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
-extern "C" void native_tb321fu_touch_counts(uint32_t out[6]);
+extern "C" void native_tb321fu_touch_counts(uint32_t out[8]);
 extern "C" volatile uint32_t native_ufs_touch_stream __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_stream_a3 __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_iova __attribute__((weak_import));
@@ -56,7 +56,7 @@ static const uint32_t kSpiFunction = 1u << 2, kSpiDrive = 2u << 6, kIoIn = 1u <<
 static const uint32_t kCfgPolarity = 1u << 1, kCfgRising = 1u << 2, kCfgRaw = 1u << 4, kCfgFields = 0x1f;
 static const uint32_t kIsEnabler9 = 0x124, kIsEnabler12 = 0x130, kIsEnabler18 = 0x148;
 static const uint32_t kGpiIrq = 1u << 25, kSe4Irq = 1u << 5, kPdcIrq = 1u << 22;
-static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000;
+static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000, kTrialMs = 3000;
 static const unsigned kGpiiId = 2, kContactLines = 64, kPublishLines = 8, kBelow = 4, kFaultWords = 9;
 static const int kTouchCpu = 5, kBeatCpu = 6, kBeatPending = -2;
 static const uint32_t kBeatMs = 20, kBeats = 100, kBindMs = 1000;
@@ -79,13 +79,19 @@ struct Gpi {
 
 struct Counts {
     uint32_t frames, latches, rises, good, gap, last;
-    uint32_t reports, contacts, releases, faults, sums, status, idle, errors, reloads, failed;
+    uint32_t reports, contacts, releases, faults, sums, status, idle, errors, reloads, failed, way;
+    int command;
 };
 
 struct Upload {
     int halt, rc;
     unsigned detect, step, segment, mirrorPolls, statePolls;
     uint8_t id[6], mirror, state;
+};
+
+struct Trial {
+    uint32_t next, faults, reloads;
+    unsigned way;
 };
 
 class Tb321fuTouch : public IOHIDDevice {
@@ -716,6 +722,57 @@ static bool reload(uint8_t byte)
     return good;
 }
 
+static int commandTaken(void)
+{
+    static const uint8_t penMode[2] = {touch::kPenMode, 0};
+    uint8_t value = 0;
+    unsigned polls = 0;
+    const int rc = chipWrite(touch::kEventCommand, penMode, sizeof(penMode));
+    IOSleep(20);
+    return rc ? rc : chipWait(touch::kEventCommand, 0, 5, 20, value, polls);
+}
+
+static int resetNow(unsigned way)
+{
+    static const uint8_t zeros[4096] = {};
+    touch::Image image = {};
+    if (way == 1) {
+        return chipByte(touch::kLoader, touch::kRestartKey);
+    }
+    if (firmwareTake() || !touch::imageParse(touchFirmware, kTouchFirmwareBytes, image) ||
+        image.segments[0].length < sizeof(zeros)) {
+        return kFailTable;
+    }
+    return chipWrite(image.segments[0].destination, zeros, sizeof(zeros));
+}
+
+static void trialStep(Trial &trial, touch::Recovery &recovery, uint32_t now)
+{
+    if (!trial.next || (int32_t)(now - trial.next) < 0) {
+        return;
+    }
+    trial.next = now + kTrialMs;
+    const bool loaded = trial.way && counts.reloads != trial.reloads;
+    if (loaded && !recovery.failed && counts.faults == trial.faults) {
+        counts.command = commandTaken();
+        counts.way = trial.way;
+        printf("tb321fu touch: reset test done, way %u, loads %u, faults %u, command rc %d\n", trial.way,
+               counts.reloads - trial.reloads, counts.faults, counts.command);
+        trial.next = 0;
+        return;
+    }
+    trial.faults = counts.faults;
+    if (loaded || trial.way == 3) {
+        recovery.failed |= !loaded;
+        return;
+    }
+    trial.reloads = counts.reloads;
+    const int taken = commandTaken(), rc = ++trial.way == 3 ? 0 : resetNow(trial.way);
+    recovery.failed |= trial.way == 3;
+    printf("tb321fu touch: reset test, way %u rc %d at %u ms, command rc %d before\n", trial.way, rc, uptimeMs(),
+           taken);
+}
+
 static IORegistryEntry *eventDriver(IORegistryEntry *parent, unsigned depth)
 {
     if (!depth) {
@@ -971,6 +1028,11 @@ static void touchLoop(uint32_t started, uint32_t product)
     unsigned lines = 0;
     bool stopped = false;
     uint32_t io = mmioRead(tlmm[kIrq], kIo), now = uptimeMs(), lastLine = now, lastLatch = 0;
+    Trial trial = {};
+    uint32_t trialSeconds = 0;
+    if (PE_parse_boot_argn("tb321fu-touch-reset", &trialSeconds, sizeof(trialSeconds)) && trialSeconds) {
+        trial.next = now + trialSeconds * 1000;
+    }
     for (;;) {
         IOSleep(kPollMs);
         now = uptimeMs();
@@ -1019,6 +1081,9 @@ static void touchLoop(uint32_t started, uint32_t product)
             now = uptimeMs();
             touch::recoveryDone(recovery, good, now);
             io = mmioRead(tlmm[kIrq], kIo);
+        }
+        if (!stopped) {
+            trialStep(trial, recovery, now);
         }
         if (!device && native_legacy_swap_accepted_count) {
             device = hidStart(product, report);
@@ -1529,7 +1594,7 @@ static void touchMain(void *, wait_result_t)
     touchLoop(started, product);
 }
 
-void native_tb321fu_touch_counts(uint32_t out[6])
+void native_tb321fu_touch_counts(uint32_t out[8])
 {
     out[0] = counts.frames;
     out[1] = counts.contacts;
@@ -1537,6 +1602,8 @@ void native_tb321fu_touch_counts(uint32_t out[6])
     out[3] = counts.reloads;
     out[4] = counts.failed;
     out[5] = counts.good;
+    out[6] = counts.way;
+    out[7] = static_cast<uint32_t>(counts.command);
 }
 
 uint32_t native_tb321fu_touch_reports(void)

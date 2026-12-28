@@ -55,7 +55,7 @@ static const uint8_t kRunFirst = 0xa0, kRunLast = 0xaf;
 static const unsigned kVersionBytes = 38, kBlock = 4096, kTable = 0x30, kEntry = 16, kSegments = 32;
 static const uint32_t kChunk = 64512;
 static const uint32_t kErrorClear = 0x3f705;
-static const uint8_t kIdleKey = 0xaa, kErrorKey = 0xa5, kResetError = 0xfe;
+static const uint8_t kIdleKey = 0xaa, kErrorKey = 0xa5, kResetError = 0xfe, kRestartKey = 0x55, kPenMode = 0x7b;
 static const unsigned kFaultFrames = 3, kQuickReloads = 5;
 static const uint32_t kReloadMs = 2000, kSlowReloadMs = 60000, kSteadyMs = 10000;
 

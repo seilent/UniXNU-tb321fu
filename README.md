@@ -152,7 +152,7 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
   `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
   `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 39 `tb321fu
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 41 `tb321fu
   touch:` line formats and the names of the touch thread's 33 refusals, so the touch thread, its beat thread and its HID
   device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`,
   `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and
@@ -343,11 +343,12 @@ the version 2 `SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The h
 round only when their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has
 tried the store, its `D st=` row. Once the touch controller has sent a frame or a contact went to macOS, a `[touch]` row
 gives the frames, those with a good finger state, those of a reset, the contacts, the firmware reloads and failed
-reloads since the boot. Once a frame has been shown, the `[show]` row gives the totals since the boot: the frames, those
-that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's acceptance to its
-copy (`wait`), the time of its copy (`copy`) and the CPU time of WindowServer's swap thread. The difference of two slots
-is what happened between them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and stops for
-good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a row.
+reloads since the boot, and the result of the touch reset test. Once a frame has been shown, the `[show]` row gives the
+totals since the boot: the frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`),
+the time from a frame's acceptance to its copy (`wait`), the time of its copy (`copy`) and the CPU time of
+WindowServer's swap thread. The difference of two slots is what happened between them, over the last 34 minutes. The
+writer reads the GPT back every 30 rounds and stops for good with a `tb321fu log:` line when the GPT changed or after 3
+write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -757,6 +758,15 @@ and clears its error flag, as MicroOS's driver does. A load that failed is tried
 and after five loads in a row without 10 s of rest the thread waits 60 s before each further one. An SPI error in a
 frame read lifts every finger and stops touch for the boot. Of 20 boots with touch, two had such a reset, about 200 and
 620 s after the upload (2026-12-28).
+
+`tb321fu-touch-reset=300` makes the driver meet such a reset on purpose, once, 300 s after it is armed. The thread sends
+Novatek's restart command for the controller's processor and loads nothing itself. When no load followed within 3 s it
+overwrites the first 4 KiB of the running firmware, and when that brings none either it asks for the load itself. Each
+of these three ways prints a `tb321fu touch: reset test, way` line. A load is good when the count of reset frames then
+stands still for 3 s, and the thread sends the pen mode command of MicroOS's driver: the running firmware clears the
+command once it has taken it. The `reset test done` line and `test` and `command` of the `[touch]` row give the way that
+led to the load, 3 when only the thread's own request did, and 0 for a command that was taken. That proves a running
+firmware, not that the panel senses a finger. Stages 7y-first to 7y-off may carry the argument.
 
 At the first accepted swap the thread waits up to 5 s for `IOHIDResource`, then attaches the `Tb321fuTouch` HID device
 to it, starts it and registers it. A device that does not read registered within 5 s stays registered for IOKit's
