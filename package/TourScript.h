@@ -73,10 +73,10 @@ static inline bool wordIs(const char *word, const char *wanted)
     return *word == *wanted;
 }
 
-static inline bool placeTake(Cursor &cursor, uint16_t &x, uint16_t &y)
+static inline bool placeTake(Cursor &cursor, bool wide, uint16_t &x, uint16_t &y)
 {
     uint32_t first = 0, second = 0;
-    if (!numberTake(cursor, kMaxX, first) || !numberTake(cursor, kMaxY, second)) {
+    if (!numberTake(cursor, wide ? kMaxY : kMaxX, first) || !numberTake(cursor, wide ? kMaxX : kMaxY, second)) {
         return false;
     }
     x = (uint16_t)first;
@@ -84,7 +84,7 @@ static inline bool placeTake(Cursor &cursor, uint16_t &x, uint16_t &y)
     return true;
 }
 
-static inline bool lineTake(Cursor cursor, Step &step)
+static inline bool lineTake(Cursor cursor, bool wide, Step &step)
 {
     char word[kNameBytes];
     step = {};
@@ -97,13 +97,14 @@ static inline bool lineTake(Cursor cursor, Step &step)
         good = wordTake(cursor, step.name) && numberTake(cursor, 60000, step.length) && step.length >= 1000;
     } else if (good && wordIs(word, "tap")) {
         step.kind = kTap;
-        good = placeTake(cursor, step.x, step.y) && numberTake(cursor, 2000, step.length) && step.length >= 20;
+        good = placeTake(cursor, wide, step.x, step.y) && numberTake(cursor, 2000, step.length) &&
+               step.length >= 20;
         step.toX = step.x;
         step.toY = step.y;
         step.pass = step.length;
     } else if (good && wordIs(word, "drag")) {
         step.kind = kDrag;
-        good = placeTake(cursor, step.x, step.y) && placeTake(cursor, step.toX, step.toY) &&
+        good = placeTake(cursor, wide, step.x, step.y) && placeTake(cursor, wide, step.toX, step.toY) &&
                numberTake(cursor, 60000, step.pass) && step.pass >= 100 && numberTake(cursor, 60000, step.length) &&
                step.length >= step.pass && step.length % step.pass == 0;
         while (cursor.at < cursor.end && isBlank(*cursor.at)) {
@@ -152,7 +153,7 @@ static inline const char *orderFault(const Script &script)
     return nullptr;
 }
 
-static inline const char *scriptParse(const char *text, uint32_t bytes, Script &script)
+static inline const char *scriptParse(const char *text, uint32_t bytes, Script &script, bool wide = false)
 {
     script = {};
     Cursor cursor = {text, text + bytes};
@@ -169,7 +170,7 @@ static inline const char *scriptParse(const char *text, uint32_t bytes, Script &
         if (script.count == kSteps) {
             return "more than 32 steps";
         }
-        if (!lineTake(line, script.steps[script.count++])) {
+        if (!lineTake(line, wide, script.steps[script.count++])) {
             return "no known form";
         }
         const char *fault = orderFault(script);

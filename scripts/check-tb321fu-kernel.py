@@ -58,7 +58,7 @@ PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pa
            b'%.32s\n', b'tb321fu picture: %u %.31s not taken, no panel mapping of even size\n',
            b'tb321fu picture: %u %.31s not taken, no memory\n', b'no room in the log window\0')
 TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restart.txt\0',
-        b'tour/shutdown.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
+        b'tour/shutdown.txt\0', b'tour/wide.txt\0', b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
         b'tb321fu tour: not started (%.32s)\n', b'tb321fu tour: not started (line %u, %.40s)\n',
         b'tb321fu tour: skipped %.24s, cpu %d gpu %d\n', b'tb321fu tour: skipped %.24s, no heat\n',
         b'tb321fu tour: skipped %.24s, display size not set\n', b'tb321fu tour: display size set %d at %u ms\n',
@@ -137,7 +137,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copier cpu %d, bound %d\n',
            b'tb321fu display: copier cpu %d not running, cpu_running %d',
            b'tb321fu display: kept maps, new %llu used %llu, dropped freed %llu unused %llu idle %llu short %llu '
-           b'oldest %llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n', b'fb-half-keep\0',
+           b'oldest %llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n', b'fb-half-keep\0', b'fb-turn\0',
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
            b'tb321fu display: copy gpu waits, %llu copies %u ms, longest %u us\n',

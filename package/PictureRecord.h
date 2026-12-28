@@ -19,6 +19,11 @@ static inline uint32_t picture_blocks(uint32_t next, uint32_t window, uint32_t b
   return blocks <= window - next ? blocks : 0;
 }
 
+static inline uint32_t picture_place(uint32_t x, uint32_t y, uint32_t width, uint32_t height, unsigned turn) {
+  if (turn == 3) return (width - 1 - x) * height + y;
+  return turn == 1 ? x * height + height - 1 - y : y * width + x;
+}
+
 static inline uint16_t picture_pixel(uint64_t above, uint64_t below) {
   const uint32_t p[4] = {(uint32_t)above, (uint32_t)(above >> 32), (uint32_t)below, (uint32_t)(below >> 32)};
   uint32_t red = 2, green = 2, blue = 2;

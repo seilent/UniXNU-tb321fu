@@ -21,6 +21,7 @@ extern "C" void native_tb321fu_tasks_mark_ahead(void);
 extern "C" void native_tb321fu_tasks_crowd(int open);
 extern "C" void native_tb321fu_tasks_mark_lines(const char *name);
 extern "C" void native_tb321fu_mark_row(const char *row);
+extern "C" unsigned native_legacy_turn(void);
 extern "C" uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *sensors);
 extern "C" void native_tb321fu_picture(const char *name);
@@ -33,6 +34,7 @@ volatile uint32_t native_tb321fu_mark_open;
 }
 
 static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt"};
+static const char *const kWideScript = "tour/wide.txt";
 static const char *scriptName;
 static volatile bool scriptSized;
 static bool sizeFirst;
@@ -237,7 +239,7 @@ static bool scriptRead(void)
         printf("tb321fu tour: not started (%.32s)\n", fault);
         return false;
     }
-    fault = tour::scriptParse(reinterpret_cast<const char *>(text), bytes, script);
+    fault = tour::scriptParse(reinterpret_cast<const char *>(text), bytes, script, native_legacy_turn() != 0);
     IOFreeData(text, kScriptBytes);
     if (fault) {
         printf("tb321fu tour: not started (line %u, %.40s)\n", script.line, fault);
@@ -355,7 +357,7 @@ void native_tb321fu_tour_start(void)
         return;
     }
     sizeFirst = enabled > 1;
-    scriptName = kScripts[enabled - 1];
+    scriptName = enabled == 3 && native_legacy_turn() ? kWideScript : kScripts[enabled - 1];
     thread_t thread = nullptr;
     const kern_return_t status = kernel_thread_start(tourMain, nullptr, &thread);
     if (status != KERN_SUCCESS) {

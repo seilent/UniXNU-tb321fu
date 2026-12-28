@@ -1,0 +1,323 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 0bbc347..3cd1e90 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -86,6 +86,7 @@ extern "C" void native_legacy_held_observed(unsigned event,int status);
+ extern "C" {volatile uint64_t native_legacy_gpu_waits[3];}
+ extern "C" {volatile uint64_t native_legacy_maps[12],native_legacy_copy_sums[9];}
+ extern "C" bool native_legacy_map_keep(void);
++extern "C" unsigned native_legacy_turn(void);
+ extern "C" bool native_legacy_map_cached(uint64_t at,uint64_t length);
+ extern "C" bool native_legacy_memory_short(void);
+ extern "C" void native_legacy_gpu_wait_late(uint32_t fence,uint32_t state,uint32_t submitted,uint32_t retired,unsigned seconds);
+@@ -650,13 +651,17 @@ public:
+         if(wide<0){unsigned v=0;PE_parse_boot_argn("fb-map",&v,sizeof v);wide=(v==1);}
+         return wide;
+     }
++    void panelDimensions(uint32_t *width,uint32_t *height) {
++        if(native_legacy_turn())getDisplayDimensions(height,width);
++        else getDisplayDimensions(width,height);
++    }
+     static bool rowChecks() {
+         static int on=-1;
+         if(on<0){unsigned v=0;PE_parse_boot_argn("fb-half-checks",&v,sizeof v);on=(v==1);}
+         return on;
+     }
+     bool paintBorder(volatile void *panel,uint64_t length,uint64_t rowBytes,const native_legacy_place &place) {
+-        uint32_t panelWidth=0,panelHeight=0;getDisplayDimensions(&panelWidth,&panelHeight);
++        uint32_t panelWidth=0,panelHeight=0;panelDimensions(&panelWidth,&panelHeight);
+         native_legacy_place border[4];
+         const unsigned count=native_legacy_place_border(&place,panelWidth,panelHeight,border);
+         for(unsigned i=0;i<count;++i)if(!native_legacy_place_fill(panel,length,rowBytes,&border[i],0xff000000U))return false;
+@@ -729,8 +734,11 @@ public:
+         if(rowsOff<0){unsigned v=1;PE_parse_boot_argn("fb-half-rows",&v,sizeof v);rowsOff=(v==0);}
+         const uint32_t width=place.width,height=place.height;
+         volatile void *panel=reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress());
++        const unsigned turn=native_legacy_turn();
++        uint32_t frameWidth=0,frameHeight=0;getDisplayDimensions(&frameWidth,&frameHeight);
++        const native_legacy_place shown=native_legacy_place_turn(&place,turn,frameWidth,frameHeight);
+         native_legacy_target target={};
+-        if(!native_legacy_place_target(panel,bootMapping->getLength(),rowBytes,&place,panelWide(),&target))return false;
++        if(!turn && !native_legacy_place_target(panel,bootMapping->getLength(),rowBytes,&place,panelWide(),&target))return false;
+         const void *src=reinterpret_cast<const void *>(source->getVirtualAddress());
+         if(!rowsOff && height>halfRows) {
+             if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*8);
+@@ -749,18 +757,25 @@ public:
+         const native_legacy_half_key key={place,pixel,sourceStride,rowBytes,uint64_t(reinterpret_cast<uintptr_t>(bootMapping)),transfers};
+         const unsigned reasons=native_legacy_half_reasons(&halfKey,&key,halfValid,halfSince);
+         const bool full=rowsOff || !halfRows || (reasons&1);
+-        if((reasons&2) && !paintBorder(panel,bootMapping->getLength(),rowBytes,place))return false;
++        if((reasons&2) && !paintBorder(panel,bootMapping->getLength(),rowBytes,shown))return false;
++        const auto turned=[&](uint64_t *hashes,uint8_t *changed,bool valid)->bool {
++            return native_legacy_turn_pass(panel,bootMapping->getLength(),rowBytes,&shown,turn,src,source->getLength(),sourceStride,width,height,
++                pixel,pixel==8?halfTable():nullptr,hashes,changed,valid,panelWide(),halfClock,counts);
++        };
+         if(rowsOff || !halfRows) {
+             halfValid=false;
+             const uint64_t rowsStart=halfClock();
+-            if(!convertHalfRows(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,target.wide))return false;
++            const bool done=turn?turned(nullptr,nullptr,false):
++                convertHalfRows(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,target.wide);
++            if(!done)return false;
+             native_legacy_half_rows[9]=native_legacy_half_rows[9]+(halfClock()-rowsStart);
+         } else {
+             halfValid=false;
+             const uint64_t passStart=halfClock();
+-            if(!native_legacy_rows_pass(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,
++            const bool done=turn?turned(halfHashes,halfChanged,!full):native_legacy_rows_pass(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,
+                 pixel==8?halfTable():nullptr,
+-                halfHashes,halfChanged,!full,target.wide,halfClock,counts))return false;
++                halfHashes,halfChanged,!full,target.wide,halfClock,counts);
++            if(!done)return false;
+             const uint64_t passEnd=halfClock();
+             native_legacy_half_rows[9]=native_legacy_half_rows[9]+(passEnd-passStart-counts[2]);
+             halfValid=true;halfKey=key;halfSince=full?0:halfSince+1;
+@@ -1042,7 +1057,7 @@ public:
+         if(!surface) {
+             // Validated blank swap (all layers disabled over black): solid-fill the actual GOP.
+             PE_Video blank={};
+-            uint32_t bw=0,bh=0;getDisplayDimensions(&bw,&bh);
++            uint32_t bw=0,bh=0;panelDimensions(&bw,&bh);
+             uint64_t blankLength=(uint64_t)bw*bh*4;
+             if(PE_current_console(&blank) || blank.v_baseAddr!=bootMapping->getPhysicalAddress() ||
+                blank.v_width!=bw || blank.v_height!=bh || blank.v_depth!=32 || blank.v_rotate ||
+@@ -1069,6 +1084,7 @@ public:
+         IOMemoryDescriptor *memory=native_legacy_surface_descriptor(surface);
+         PE_Video video={};
+         uint32_t width=0,height=0;getDisplayDimensions(&width,&height);
++        uint32_t panelWidth=0,panelHeight=0;panelDimensions(&panelWidth,&panelHeight);
+         native_legacy_place place={};
+         const bool placed=requestPlace(request,width,height,&place),whole=native_legacy_place_whole(&place,width,height);
+         uint64_t length=(uint64_t)place.width*place.height*4;
+@@ -1079,8 +1095,8 @@ public:
+            !native_legacy_place_covered(&place,native_legacy_surface_width(surface),native_legacy_surface_height(surface)) ||
+            !nativeScanoutFormat(native_legacy_surface_format(surface),native_legacy_surface_planes(surface)) ||
+            PE_current_console(&video) || video.v_baseAddr!=bootMapping->getPhysicalAddress() ||
+-           video.v_width!=width || video.v_height!=height || video.v_depth!=32 || video.v_rotate ||
+-           !native_legacy_surface_bounds(width,height,video.v_rowBytes,bootMapping->getLength(),bootMapping->getLength())) {
++           video.v_width!=panelWidth || video.v_height!=panelHeight || video.v_depth!=32 || video.v_rotate ||
++           !native_legacy_surface_bounds(panelWidth,panelHeight,video.v_rowBytes,bootMapping->getLength(),bootMapping->getLength())) {
+             native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;
+         }
+         // The diagnostic renderer repaints the page over the scanout until it is told the system owns the display; the GPU path needs that as much
+@@ -1104,8 +1120,9 @@ public:
+                 }
+             }
+         }
+-        if(directOn && whole && !half && !gpuBypass && latchRequest)stat(5);
+-        if(directOn && whole && !half && !gpuBypass && !latchRequest) {
++        const bool straight=whole && !native_legacy_turn();
++        if(directOn && straight && !half && !gpuBypass && latchRequest)stat(5);
++        if(directOn && straight && !half && !gpuBypass && !latchRequest) {
+             if(!gpuWrote(request)) {transferred=true;return;}
+             const int slot=directSlot(surface,memory);
+             if(slot>=0) {
+@@ -1121,7 +1138,7 @@ public:
+         }
+         directToBoot();
+         stat(7);note(7,-1,request);
+-        if(whole && !gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {
++        if(straight && !gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {
+             // The GPU writes the scanout memory behind the CPU's back: the differential copy's picture of it is stale from now on.
+             native_legacy_swap_stage(1);countFormat(half?7:6);
+             shadowValid=false;halfValid=false;gpuRequest=request;gpuTraceRequest=traceId(request);gpuLength=length;transferred=true;
+@@ -1135,7 +1152,7 @@ public:
+             }
+             return;
+         }
+-        if(half || heldLock || !whole) {
++        if(half || heldLock || !straight) {
+             if(!native_legacy_prepare_scanout()) {halfValid=false;native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
+             if(heldLock) {
+                 if(half && !native_legacy_half_first[0]) {
+@@ -1469,12 +1486,14 @@ public:
+         bool valid=mapping->getVirtualAddress() && mapping->getPhysicalAddress()==video.v_baseAddr &&
+                    mapping->getLength()==video.v_rowBytes*video.v_height;
+         if(valid) {
+-            installBootDimensions((uint32_t)video.v_width,(uint32_t)video.v_height);
+-            uint32_t width=0,height=0;getDisplayDimensions(&width,&height);
+-            valid=width==video.v_width && height==video.v_height;
++            const bool turned=native_legacy_turn();
++            installBootDimensions((uint32_t)(turned?video.v_height:video.v_width),(uint32_t)(turned?video.v_width:video.v_height));
++            uint32_t width=0,height=0,panelWidth=0,panelHeight=0;
++            getDisplayDimensions(&width,&height);panelDimensions(&panelWidth,&panelHeight);
++            valid=panelWidth==video.v_width && panelHeight==video.v_height;
+             if(valid) {
+                 OSSafeReleaseNULL(bootMapping);bootMapping=mapping;mapping=nullptr;primary=video.v_display==1;halfValid=false;
+-                valid=native_legacy_gop_mapping_observed(this,bootMapping,width,height);
++                valid=native_legacy_gop_mapping_observed(this,bootMapping,panelWidth,panelHeight);
+ #if defined(NATIVE_LEGACY_DEFAULT_SURFACE) && NATIVE_LEGACY_DEFAULT_SURFACE
+                 // The family calls its void slot 316 after startHardware. Our backend supplies the client's default surface.
+                 if(valid)valid=installDefaultSurface(width,height);
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index cca8b34..18b6faf 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -65,6 +65,18 @@ static inline int native_legacy_place_whole(const struct native_legacy_place *pl
+     return !place->x && !place->y && place->width == panelWidth && place->height == panelHeight;
+ }
+ 
++static inline struct native_legacy_place native_legacy_place_turn(const struct native_legacy_place *place, unsigned turn,
++    uint32_t frameWidth, uint32_t frameHeight) {
++    struct native_legacy_place turned = *place;
++    if (turn) {
++        turned.x = turn == 3 ? frameHeight - place->y - place->height : place->y;
++        turned.y = turn == 3 ? place->x : frameWidth - place->x - place->width;
++        turned.width = place->height;
++        turned.height = place->width;
++    }
++    return turned;
++}
++
+ static inline uint64_t native_legacy_place_offset(const struct native_legacy_place *place, uint64_t stride) {
+     return stride * place->y + (uint64_t)place->x * 4;
+ }
+@@ -390,6 +402,81 @@ static inline uint64_t native_legacy_row_hash(const uint64_t *row, uint32_t widt
+     return pixel == 4 ? native_legacy_bgra_row(0, row, width, 1, 0) : native_legacy_half_row_hash(row, width);
+ }
+ 
++enum { NATIVE_LEGACY_TURN_ROWS = 16, NATIVE_LEGACY_TURN_BAND = 64, NATIVE_LEGACY_TURN_COLUMNS = 8 };
++
++static inline uint32_t native_legacy_turn_pixel(const uint8_t *row, uint32_t x, uint32_t pixel, const uint8_t *table) {
++    return pixel == 4 ? ((const native_legacy_word *)(const void *)row)[x]
++        : native_legacy_half_pixel(((const uint64_t *)(const void *)row)[x], table);
++}
++
++static inline void native_legacy_turn_line(volatile uint8_t *out, const uint8_t *in, int64_t step, uint32_t rows, uint32_t x,
++    uint32_t pixel, const uint8_t *table, int wide) {
++    volatile uint32_t *const to = (volatile uint32_t *)(volatile void *)out;
++    const int pairs = wide && !((uint64_t)(uintptr_t)out & 7);
++    uint32_t at = 0;
++    for (; pairs && at + 2 <= rows; at += 2)
++        *(volatile native_legacy_pair *)(volatile void *)(to + at) =
++            native_legacy_turn_pixel(in + step * (int64_t)at, x, pixel, table) |
++            (uint64_t)native_legacy_turn_pixel(in + step * (int64_t)(at + 1), x, pixel, table) << 32;
++    for (; at < rows; ++at) to[at] = native_legacy_turn_pixel(in + step * (int64_t)at, x, pixel, table);
++}
++
++static inline int native_legacy_turn_pass(volatile void *panel, uint64_t panelLength, uint64_t panelStride,
++    const struct native_legacy_place *shown, unsigned turn, const void *src, uint64_t srcLength, uint64_t srcStride,
++    uint32_t width, uint32_t height, uint32_t pixel, const uint8_t *table, uint64_t *hashes, uint8_t *changed, int valid,
++    int wide, uint64_t (*clock)(void), uint64_t counts[4]) {
++    const uint64_t across = ((uint64_t)shown->x + shown->width) * 4, down = (uint64_t)shown->y + shown->height;
++    if ((turn != 1 && turn != 3) || (pixel != 4 && pixel != 8) || (pixel == 8 && !table) || !hashes != !changed ||
++        !width || !height || shown->width != height || shown->height != width || ((uintptr_t)panel & 3) ||
++        (panelStride & 3) || panelStride < across || panelStride * (down - 1) + across > panelLength ||
++        srcStride < (uint64_t)width * pixel || srcStride * (height - 1) + (uint64_t)width * pixel > srcLength) return 0;
++    volatile uint8_t *const base = (volatile uint8_t *)panel + native_legacy_place_offset(shown, panelStride);
++    const uint8_t *const in = (const uint8_t *)src;
++    uint64_t converted = 0, skipped = 0, ticks = 0, first = 0, last = 0;
++    for (uint32_t i = 0; changed && i < (height + 7) / 8; ++i) changed[i] = 0;
++    const int back = turn == 1;
++    const int64_t step = back ? (int64_t)srcStride : -(int64_t)srcStride;
++    for (uint32_t band = 0; band < height; band += NATIVE_LEGACY_TURN_BAND) {
++        uint32_t starts[NATIVE_LEGACY_TURN_BAND / NATIVE_LEGACY_TURN_ROWS], groups = 0;
++        for (uint32_t row = band; row < height && row < band + NATIVE_LEGACY_TURN_BAND; row += NATIVE_LEGACY_TURN_ROWS) {
++            const uint32_t rows = height - row < NATIVE_LEGACY_TURN_ROWS ? height - row : NATIVE_LEGACY_TURN_ROWS;
++            int same = valid && hashes;
++            const uint64_t start = clock ? clock() : 0;
++            for (uint32_t y = row; hashes && y < row + rows; ++y) {
++                const uint64_t hash = native_legacy_row_hash((const uint64_t *)(const void *)(in + srcStride * y), width, pixel);
++                same = same && hash == hashes[y];
++                hashes[y] = hash;
++            }
++            if (clock) ticks += clock() - start;
++            if (same) {
++                skipped += rows;
++                continue;
++            }
++            starts[groups++] = row;
++            for (uint32_t y = row; changed && y < row + rows; ++y) changed[y >> 3] |= (uint8_t)(1U << (y & 7));
++            converted += rows;
++            if (!first) first = row + 1;
++            last = row + rows;
++        }
++        for (uint32_t from = 0; groups && from < width; from += NATIVE_LEGACY_TURN_COLUMNS) {
++            const uint32_t end = width - from < NATIVE_LEGACY_TURN_COLUMNS ? width : from + NATIVE_LEGACY_TURN_COLUMNS;
++            for (uint32_t group = 0; group < groups; ++group) {
++                const uint32_t row = starts[group],
++                    rows = height - row < NATIVE_LEGACY_TURN_ROWS ? height - row : NATIVE_LEGACY_TURN_ROWS;
++                for (uint32_t x = from; x < end; ++x)
++                    native_legacy_turn_line(base + panelStride * (back ? width - 1 - x : x) +
++                        (uint64_t)(back ? row : height - row - rows) * 4,
++                        in + srcStride * (back ? row : row + rows - 1), step, rows, x, pixel, table, wide);
++            }
++        }
++    }
++    counts[0] = converted;
++    counts[1] = skipped;
++    counts[2] = ticks;
++    counts[3] = (first << 32) | last;
++    return 1;
++}
++
+ enum { NATIVE_LEGACY_KEPT_MAPS = 4, NATIVE_LEGACY_KEPT_COPIES = 64 };
+ 
+ enum {
+diff --git a/Test/request-state.c b/Test/request-state.c
+index 26bb2c6..e49ad24 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -380,6 +380,60 @@ int main(void) {
+         assert(ENDED(100,1049,1,1)==NATIVE_LEGACY_MAP_LIVE&&ENDED(100,1050,1,1)==NATIVE_LEGACY_MAP_SHORT);
+         #undef ENDED
+     }
++    {
++        const struct native_legacy_place bar={10,4,300,20},all={0,0,2560,1600};
++        struct native_legacy_place at=native_legacy_place_turn(&bar,3,2560,1600);
++        assert(at.x==1576&&at.y==10&&at.width==20&&at.height==300);
++        at=native_legacy_place_turn(&bar,1,2560,1600);assert(at.x==4&&at.y==2250&&at.width==20&&at.height==300);
++        at=native_legacy_place_turn(&bar,0,2560,1600);assert(at.x==10&&at.y==4&&at.width==300&&at.height==20);
++        at=native_legacy_place_turn(&all,3,2560,1600);assert(native_legacy_place_whole(&at,1600,2560));
++        at=native_legacy_place_turn(&all,1,2560,1600);assert(native_legacy_place_whole(&at,1600,2560));
++    }
++    {
++        enum { FW=70, FH=112, PITCH=FH+4, GAP=FW+2 };
++        static uint64_t frame[GAP*FH] __attribute__((aligned(64)));
++        static uint32_t panel[PITCH*FW] __attribute__((aligned(64))),wanted[PITCH*FW];
++        static uint8_t table[32768];
++        const struct native_legacy_place places[]={{0,0,FW,FH},{0,0,FW,FH-1},{3,5,40,17},{8,16,33,96},{69,111,1,1},{0,1,FW,16}};
++        uint64_t seed=7,hashes[FH],counts[4];uint8_t changed[(FH+7)/8];
++        for(unsigned i=0;i<32768;++i)table[i]=(uint8_t)(i*31>>7);
++        for(unsigned p=0;p<sizeof(places)/sizeof(places[0]);++p)for(unsigned turn=1;turn<4;turn+=2)for(unsigned pixel=4;pixel<9;pixel+=4)
++        for(int wide=0;wide<2;++wide) {
++            const struct native_legacy_place *const at=&places[p];
++            const struct native_legacy_place shown=native_legacy_place_turn(at,turn,FW,FH);
++            const uint64_t stride=GAP*pixel,need=stride*(at->height-1)+at->width*pixel;
++            const uint32_t touched=at->height/2,group=touched/16,rows=at->height-group*16<16?at->height-group*16:16,
++                end=(at->height-1)/16,edges=end?16+at->height-end*16:at->height;
++            for(unsigned i=0;i<GAP*FH;++i){seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;frame[i]=pixel==8?seed&0x3fff3fff3fff3fffULL:seed;}
++            #define PASS(bytes,room,valid) native_legacy_turn_pass(panel,room,PITCH*4,&shown,turn,frame,bytes,stride,at->width,at->height,pixel, \
++                table,hashes,changed,valid,wide,0,counts)
++            for(int round=0;round<5;++round) {
++                if(round==2)((uint8_t *)frame)[stride*touched+pixel*(at->width-1)]^=1;
++                if(round==3){((uint8_t *)frame)[0]^=1;if(at->height>1)((uint8_t *)frame)[stride*(at->height-1)]^=1;}
++                #define WRITTEN(y) (round==0||round==4||(round==2&&(y)/16==group)||(round==3&&(!((y)/16)||(y)/16==end)))
++                for(unsigned i=0;i<PITCH*FW;++i)panel[i]=wanted[i]=0x5a5a5a5aU;
++                for(uint32_t y=0;y<at->height;++y)for(uint32_t x=0;x<at->width;++x) {
++                    if(!WRITTEN(y))continue;
++                    const uint8_t *from=(const uint8_t *)frame+stride*y;
++                    const uint32_t value=pixel==8?native_legacy_half_pixel(((const uint64_t *)(const void *)from)[x],table):((const native_legacy_word *)(const void *)from)[x];
++                    const uint32_t fx=at->x+x,fy=at->y+y,px=turn==3?FH-1-fy:fy,py=turn==3?fx:FW-1-fx;
++                    wanted[PITCH*py+px]=value;
++                }
++                assert(PASS(need,sizeof(panel),round&&round<4)&&!memcmp(panel,wanted,sizeof(panel)));
++                assert(counts[0]==(round==1?0:round==2?rows:round==3?edges:at->height)&&counts[0]+counts[1]==at->height);
++                if(round==2)assert(counts[3]==((uint64_t)(group*16+1)<<32|(group*16+rows)));
++                for(uint32_t y=0;y<at->height;++y)assert(((changed[y/8]>>(y%8))&1)==WRITTEN(y));
++                #undef WRITTEN
++            }
++            assert(!PASS(need-1,sizeof(panel),1)&&!PASS(need,((uint64_t)shown.y+shown.height-1)*PITCH*4+(shown.x+shown.width)*4-1,1));
++            #undef PASS
++            for(unsigned i=0;i<PITCH*FW;++i)panel[i]=0x5a5a5a5aU;
++            assert(native_legacy_turn_pass(panel,sizeof(panel),PITCH*4,&shown,turn,frame,need,stride,at->width,at->height,pixel,table,0,0,1,wide,0,counts));
++            assert(!memcmp(panel,wanted,sizeof(panel))&&counts[0]==at->height);
++            assert(!native_legacy_turn_pass(panel,sizeof(panel),PITCH*4,&shown,2,frame,need,stride,at->width,at->height,pixel,table,0,0,1,wide,0,counts));
++            assert(!native_legacy_turn_pass(panel,sizeof(panel),PITCH*4,&shown,turn,frame,need,stride,at->width,at->height,pixel,table,hashes,0,1,wide,0,counts));
++        }
++    }
+     {
+         struct native_legacy_gpu_fence wait={7,1};
+         assert(!native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,6)&&native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,7));

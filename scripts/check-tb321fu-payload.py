@@ -20,6 +20,7 @@ PREPARED_PROBE = ['--no-reset']
 TOUR_STAGES = ('7u-first', '7u', '7v', '7w-first', '7w', '7w-8bit', '7x')
 KEPT_STAGES = ('7y-first', '7y-heat', '7y-restart', '7y-off')
 HOLD_STAGES = (*KEPT_STAGES, 'routine')
+TURN_STAGES = ('7y-restart', 'routine')
 DESK_STAGES = (*TOUR_STAGES, *HOLD_STAGES)
 TEXT_FIXUP = 'dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5'
 WINDOW, WIDE_WINDOW, WIDE_STAGES = 0x180000000, 0x200000000, (*TOUR_STAGES[2:], *HOLD_STAGES)
@@ -59,6 +60,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'fb-half-rate': (('0',), HELD_STAGES),
             'fb-half-checks': (('1',), DESK_STAGES[:-1]),
             'fb-half-keep': (('0',), HOLD_STAGES),
+            'fb-turn': (('1', '3'), TURN_STAGES),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'vsync-fixed': (('1',), KEPT_STAGES)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
@@ -132,7 +134,7 @@ LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
 AWAKE = {'Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.awake.plist'}
 TOUR = {'tour/tour.txt': 'package/tour/tour.txt'}
-TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown')}
+TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown', 'wide')}
 KEPT = {'Library/LaunchDaemons/org.unixnu.tb321fu.kept.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.kept.plist',
         'kept/kept.sh': 'package/kept/kept.sh'}
 AGENTS = {f'Library/LaunchAgents/org.unixnu.tb321fu.{name}': f'package/LaunchAgents/org.unixnu.tb321fu.{name}'

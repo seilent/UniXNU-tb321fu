@@ -86,6 +86,13 @@ int main ()
     touch::recoveryFrame (state, finger);
     assert (!touch::recoveryDue (state, now + 12001));
   }
+  const uint8_t across[8] = {0x26, 0xff, 0x63, 0x46, 0x6c, 0x07, 0x65, 0x11};
+  const uint8_t down[8] = {0x26, 0x7f, 0x3e, 0x46, 0x9c, 0x04, 0x09, 0x31};
+  unsigned ranges = 0, same = 0;
+  for (unsigned at = 0; at + 8 <= sizeof touch::kDescriptor; at++)
+    ranges += !memcmp (touch::kTurned.bytes + at, across, 8) + !memcmp (touch::kTurned.bytes + at, down, 8);
+  for (unsigned at = 0; at < sizeof touch::kDescriptor; at++) same += touch::kTurned.bytes[at] == touch::kDescriptor[at];
+  assert (ranges == 2 * touch::kContacts && same == sizeof touch::kDescriptor - 8 * touch::kContacts);
   puts ("PASS: touch recovery: one or two reset frames ask for nothing, the third in a row asks for a "
         "firmware load and lifts the fingers that were down, any other frame clears the count; "
         "a load that failed is due again after 2 s unless a finger comes, the sixth in a row after 60 s, and 10 s without a reset frame "

@@ -10,7 +10,6 @@ for (const size of ['Width', 'Height', 'PixelWidth', 'PixelHeight']) {
 ObjC.bindFunction('CGDisplayModeIsUsableForDesktopGUI', ['bool', ['id']])
 ObjC.bindFunction('CGConfigureDisplayWithDisplayMode', ['int', ['pointer', 'unsigned int', 'id', 'id']])
 
-const WANTED = '800x1280 at 1600x2560'
 const HELD = 60
 const LIMIT = 180
 const PAUSE = 5
@@ -30,6 +29,8 @@ new=$(/usr/bin/mktemp "$logs/tb321fu-displays.XXXXXX") || exit 1
 /bin/mv -f "$new" "$logs/tb321fu-displays.log"`
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
+const TURNED = / fb-turn=[13] /.test(` ${shell.doShellScript('/usr/sbin/sysctl -n kern.bootargs')} `)
+const WANTED = TURNED ? '1280x800 at 2560x1600' : '800x1280 at 1600x2560'
 const NAMES = ['CGMainDisplayID', 'CGDisplayCopyDisplayMode', 'CGDisplayCopyAllDisplayModes', 'CGDisplayModeGetWidth',
     'CGDisplayModeGetHeight', 'CGDisplayModeGetPixelWidth', 'CGDisplayModeGetPixelHeight',
     'CGDisplayModeIsUsableForDesktopGUI', 'CGBeginDisplayConfiguration', 'CGConfigureDisplayWithDisplayMode',
@@ -160,12 +161,19 @@ function mark() {
     return $('~/Library/Preferences/org.unixnu.tb321fu.scaled').stringByExpandingTildeInPath
 }
 
+function saved() {
+    const text = $.NSString.stringWithContentsOfFileEncodingError(mark(), $.NSUTF8StringEncoding, $())
+    const said = text.isNil() ? '' : ObjC.unwrap(text).trim()
+    return said === WANTED || (said === 'held' && !TURNED)
+}
+
 function job() {
     const started = uptime()
     const first = tried('mode')
-    if ($.NSFileManager.defaultManager.fileExistsAtPath(mark())) {
+    if (saved()) {
         return `saved before, mode ${first.error ? `unread (${first.error})` : first.value}`
     }
+    $.NSFileManager.defaultManager.removeItemAtPathError(mark(), $())
     const tries = [tried('set')]
     let since = uptime()
     let last = first
@@ -188,7 +196,7 @@ function job() {
         }
     }
     const marked = result === 'held' &&
-        $('held\n').writeToFileAtomicallyEncodingError(mark(), true, $.NSUTF8StringEncoding, $())
+        $(`${WANTED}\n`).writeToFileAtomicallyEncodingError(mark(), true, $.NSUTF8StringEncoding, $())
     if (result === 'held' && !marked) {
         result = 'held, not marked'
     }

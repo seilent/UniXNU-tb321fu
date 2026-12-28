@@ -16,6 +16,7 @@ extern volatile uint64_t native_tb321fu_panel[4], native_tb321fu_copies_started,
 extern const char *boot_log_picture(struct picture_record *record, const void *data, uint32_t *block);
 
 void native_tb321fu_picture(const char *name);
+extern unsigned native_legacy_turn(void);
 
 _Static_assert(sizeof(struct picture_record) == 104, "the TBPIC001 record");
 
@@ -74,13 +75,13 @@ picture_deflate(const uint8_t *raw, uint32_t bytes, uint8_t *packed, struct pict
 }
 
 static void
-picture_read(uint64_t base, uint32_t width, uint32_t height, uint64_t stride, uint16_t *out)
+picture_read(uint64_t base, uint32_t width, uint32_t height, uint64_t stride, unsigned turn, uint16_t *out)
 {
 	for (uint32_t y = 0; y < height; y += 2) {
 		const volatile uint64_t *above = (const volatile uint64_t *)(uintptr_t)(base + y * stride);
 		const volatile uint64_t *below = (const volatile uint64_t *)(uintptr_t)(base + (y + 1) * stride);
 		for (uint32_t x = 0; x < width / 2; x++) {
-			*out++ = picture_pixel(above[x], below[x]);
+			out[picture_place(x, y / 2, width / 2, height / 2, turn)] = picture_pixel(above[x], below[x]);
 		}
 	}
 }
@@ -91,6 +92,7 @@ native_tb321fu_picture(const char *name)
 	static uint32_t number;
 	const uint64_t base = native_tb321fu_panel[0], stride = native_tb321fu_panel[3];
 	const uint32_t width = (uint32_t)native_tb321fu_panel[1], height = (uint32_t)native_tb321fu_panel[2];
+	const unsigned turn = native_legacy_turn();
 	struct picture_record record;
 	memset(&record, 0, sizeof(record));
 	record.number = ++number;
@@ -115,7 +117,7 @@ native_tb321fu_picture(const char *name)
 		start = mach_absolute_time();
 		started = native_tb321fu_copies_started;
 		record.copies_before = native_legacy_copy_count;
-		picture_read(base, width, height, stride, (uint16_t *)(void *)raw);
+		picture_read(base, width, height, stride, turn, (uint16_t *)(void *)raw);
 		record.copies_after = native_legacy_copy_count;
 		record.torn = record.copies_after != record.copies_before || native_tb321fu_copies_started != started;
 		if (!record.torn) {
@@ -127,8 +129,8 @@ native_tb321fu_picture(const char *name)
 	const uint8_t *data = made ? packed : raw;
 	memcpy(record.magic, "TBPIC001", sizeof(record.magic));
 	record.uptime_ms = picture_ms(start);
-	record.width = width / 2;
-	record.height = height / 2;
+	record.width = (turn ? height : width) / 2;
+	record.height = (turn ? width : height) / 2;
 	record.format = PictureFormat565;
 	record.packing = made ? PictureDeflated : PictureStored;
 	record.raw_bytes = raw_bytes;

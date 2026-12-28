@@ -18,7 +18,6 @@ const RESIZES = {
     border: ['1598x998 at 1598x998', 795000, 10000],
 }
 const KEPT = { border: [RESIZES.border[0], 695000, 10000] }
-const USUAL = '800x1280 at 1600x2560'
 const USUAL_AT = 385000
 const BEFORE = 3000
 const AFTER = 1000
@@ -36,6 +35,8 @@ const TOUR = '/Library/LaunchAgents/org.unixnu.tb321fu.tour.js'
 const MOUSE_DOWN = 1
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
+const TURNED = / fb-turn=[13] /.test(` ${shell.doShellScript('/usr/sbin/sysctl -n kern.bootargs')} `)
+const USUAL = TURNED ? '1280x800 at 2560x1600' : '800x1280 at 1600x2560'
 
 function uptime() {
     return $.NSProcessInfo.processInfo.systemUptime * 1000

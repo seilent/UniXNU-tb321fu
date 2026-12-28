@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include "BootLogOpen.h"
 #include "PictureRecord.h"
 
@@ -35,6 +36,19 @@ int main ()
   uint32_t next = 1057, count = 0;
   while (const uint32_t blocks = picture_blocks (next, LogHeadFirst, 2048000)) next += blocks, ++count;
   assert (count == 14 && next <= LogHeadFirst);
-  puts ("PASS: picture record: 2 by 2 pixels average to one 565 pixel in every channel and corner; a record and its "
+  assert (picture_place (0, 0, 800, 1280, 0) == 0 && picture_place (5, 2, 800, 1280, 0) == 1605);
+  assert (picture_place (799, 0, 800, 1280, 3) == 0 && picture_place (799, 1279, 800, 1280, 3) == 1279);
+  assert (picture_place (0, 1279, 800, 1280, 1) == 0 && picture_place (0, 0, 800, 1280, 1) == 1279);
+  for (unsigned turn : {0u, 1u, 3u}) {
+    bool seen[6 * 4] = {};
+    for (uint32_t y = 0; y < 4; ++y)
+      for (uint32_t x = 0; x < 6; ++x) {
+        const uint32_t at = picture_place (x, y, 6, 4, turn);
+        assert (at < 24 && !seen[at]);
+        seen[at] = true;
+      }
+  }
+  puts ("PASS: picture record: a turned panel's picture is upright; 2 by 2 pixels average to one 565 pixel in every "
+        "channel and corner; a record and its "
         "data stay inside the log window, 14 pictures of 800 by 1280 fit unpacked");
 }

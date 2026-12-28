@@ -153,7 +153,7 @@ struct Paths {
     char source[kPathBcms];
 };
 
-static const uint8_t kDescriptor[] = {
+static constexpr uint8_t kDescriptor[] = {
     0x05, 0x0d, 0x09, 0x04, 0xa1, 0x01, 0x85, 0x01,
 #define TOUCH_FINGER                                                                                                  \
     0x05, 0x0d, 0x09, 0x22, 0xa1, 0x02, 0x15, 0x00, 0x25, 0x01, 0x35, 0x00, 0x45, 0x00, 0x65, 0x00, 0x55, 0x00,      \
@@ -166,6 +166,50 @@ static const uint8_t kDescriptor[] = {
 #undef TOUCH_FINGER
     0x05, 0x0d, 0x45, 0x00, 0x65, 0x00, 0x55, 0x00, 0x25, 0x0a, 0x75, 0x08, 0x95, 0x01, 0x09, 0x54, 0x81, 0x02,
     0x85, 0x02, 0x09, 0x55, 0xb1, 0x02, 0xc0};
+
+struct Turned {
+    uint8_t bytes[sizeof(kDescriptor)];
+    unsigned ranges;
+};
+
+static constexpr Turned descriptorTurn()
+{
+    const uint8_t range[2][6] = {{0x26, kMaxX & 0xff, kMaxX >> 8, 0x46, 0x9c, 0x04},
+                                 {0x26, kMaxY & 0xff, kMaxY >> 8, 0x46, 0x6c, 0x07}};
+    Turned turned = {};
+    for (unsigned at = 0; at < sizeof(kDescriptor); at++) {
+        turned.bytes[at] = kDescriptor[at];
+    }
+    for (unsigned at = 0; at + 6 <= sizeof(kDescriptor); at++) {
+        for (unsigned axis = 0; axis < 2; axis++) {
+            unsigned same = 0;
+            while (same < 6 && kDescriptor[at + same] == range[axis][same]) {
+                same++;
+            }
+            for (unsigned byte = 0; same == 6 && byte < 6; byte++) {
+                turned.bytes[at + byte] = range[1 - axis][byte];
+            }
+            turned.ranges += same == 6;
+        }
+    }
+    return turned;
+}
+
+static constexpr Turned kTurned = descriptorTurn();
+static_assert(kTurned.ranges == 2 * kContacts, "each finger has one range across and one down");
+
+static constexpr Contact contactTurn(Contact contact, unsigned turn)
+{
+    return turn == 3   ? Contact{contact.id, contact.y, (uint16_t)(kMaxX - contact.x)}
+           : turn == 1 ? Contact{contact.id, (uint16_t)(kMaxY - contact.y), contact.x}
+                       : contact;
+}
+
+static_assert(contactTurn({1, kMaxX, 0}, 3).x == 0 && contactTurn({1, kMaxX, 0}, 3).y == 0,
+              "turn 3 begins at the panel's top right corner");
+static_assert(contactTurn({1, 0, kMaxY}, 1).x == 0 && contactTurn({1, 0, kMaxY}, 1).y == 0,
+              "turn 1 begins at the panel's bottom left corner");
+static_assert(contactTurn({1, 20, 30}, 0).x == 20 && contactTurn({1, 20, 30}, 0).y == 30, "no turn");
 
 static inline uint16_t be16(const uint8_t *at)
 {

@@ -25,6 +25,7 @@ static_assert(sizeof(IOHIDDevice) == TB321FU_HID_DEVICE_SIZE, "IOHIDDevice as th
 extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" unsigned native_legacy_turn(void);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" void native_tb321fu_touch_counts(uint32_t out[8]);
 extern "C" volatile uint32_t native_ufs_touch_stream __attribute__((weak_import));
@@ -146,7 +147,8 @@ IOReturn Tb321fuTouch::newReportDescriptor(IOMemoryDescriptor **descriptor) cons
     if (!descriptor) {
         return kIOReturnBadArgument;
     }
-    *descriptor = IOBufferMemoryDescriptor::withBytes(touch::kDescriptor, sizeof(touch::kDescriptor), kIODirectionNone);
+    *descriptor = IOBufferMemoryDescriptor::withBytes(native_legacy_turn() ? touch::kTurned.bytes : touch::kDescriptor,
+                                                      sizeof(touch::kDescriptor), kIODirectionNone);
     return *descriptor ? kIOReturnSuccess : kIOReturnNoMemory;
 }
 
@@ -1010,6 +1012,10 @@ static bool frameTake(const uint8_t *frame, touch::Frame &held)
     }
     counts.good++;
     held = parsed;
+    const unsigned turn = native_legacy_turn();
+    for (unsigned index = 0; index < held.count; index++) {
+        held.contacts[index] = touch::contactTurn(held.contacts[index], turn);
+    }
     return true;
 }
 

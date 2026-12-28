@@ -27,7 +27,9 @@ int main (int argc, char **argv)
   for (int other = 2; other < argc; other++) {
     std::ifstream more (argv[other], std::ios::binary);
     const std::string lines ((std::istreambuf_iterator<char> (more)), std::istreambuf_iterator<char> ());
-    assert (!lines.empty () && !parse (lines) && script.steps[0].at == 400000);
+    assert (!lines.empty () && !tour::scriptParse (lines.data (), static_cast<uint32_t> (lines.size ()), script,
+                                                   strstr (argv[other], "/wide.txt") != nullptr));
+    assert (script.steps[0].at == 400000);
   }
   std::ifstream file (argv[1], std::ios::binary);
   const std::string text ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());
@@ -45,6 +47,9 @@ int main (int argc, char **argv)
                           "5 drag 1 2 3 4 1000 500", "5 drag 1 2 3 4 1000 1000 101",
                           "5 drag 1 2 3 4 1000 1000 8 9", "5 drag 1 2 3 4 1000 1000 x", "5 swipe 1 2", "05x picture a", "9999999999 picture a"})
     assert (parse (bad));
+  const std::string across = "5 tap 25599 15999 100", down = "5 tap 15999 25599 100";
+  assert (parse (across) && !tour::scriptParse (across.data (), static_cast<uint32_t> (across.size ()), script, true));
+  assert (!parse (down) && tour::scriptParse (down.data (), static_cast<uint32_t> (down.size ()), script, true));
   assert (refused ("5 picture a\n4 picture b\n", 2));
   assert (refused ("5 mark a 1000\n1004 mark b 1000\n", 2) && !parse ("5 mark a 1000\n1005 mark b 1000\n"));
   assert (refused ("5 mark a 1000\n1004 picture b\n", 2) && !parse ("5 mark a 1000\n1005 picture b\n"));
@@ -75,6 +80,6 @@ int main (int argc, char **argv)
   assert (!parse ("0 drag 15999 0 0 25599 60000 60000\n") && tour::touchPlace (script.steps[0], 59999, x, y));
   assert (x == 1 && y == 25598);
   printf ("PASS: tour script: %u steps of tour.txt parse; another form, order or overlap is refused with its line; "
-          "a tap holds its place, a drag goes there and back without a lift "
+          "a wide script takes the places of a turned panel; a tap holds its place, a drag goes there and back without a lift "
           "and with an odd number of passes lifts at the far end\n", steps);
 }

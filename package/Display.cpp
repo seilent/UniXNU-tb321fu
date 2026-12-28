@@ -45,6 +45,7 @@ extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_gpu_waits[3];
 extern "C" bool native_legacy_map_keep(void);
+extern "C" unsigned native_legacy_turn(void);
 extern "C" volatile uint64_t native_legacy_maps[12];
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
@@ -607,6 +608,17 @@ void native_legacy_held_observed(unsigned event, int status)
         printf("tb321fu display: copier hand back with no work loop, copy %llu\n",
                (unsigned long long)(unsigned)status);
     }
+}
+
+unsigned native_legacy_turn(void)
+{
+    static int turn = -1;
+    if (turn < 0) {
+        unsigned wanted = 0;
+        PE_parse_boot_argn("fb-turn", &wanted, sizeof(wanted));
+        turn = wanted == 1 || wanted == 3 ? static_cast<int>(wanted) : 0;
+    }
+    return static_cast<unsigned>(turn);
 }
 
 bool native_legacy_map_keep(void)

@@ -124,12 +124,12 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
   scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
   lines, of the log's `[show]`, `[start]`, `[touch]` and `[mark]` rows, the panic text of the copier, and the
-  `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-map` and `tb321fu-cores` strings, so the
-  display, its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings and
-  the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel
-  holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are
-  compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:`
-  formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so
+  the display, its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings
+  and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the
+  kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock
+  lines are compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu
+  picture:` formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -369,12 +369,13 @@ earlier boot's.
 The blocks between the slots and block 8175 hold pictures of the panel memory. `package/Picture.c` reads the framebuffer
 through the display's own mapping, 8 bytes a load, averages 2 by 2 pixels to 800x1280 in 16 bits and packs them with the
 kernel's `deflate`. The log's thread writes the packed pixels first and then, in the block before them, a record with
-this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). A picture that a copy to the framebuffer overlapped
-is read once more, and is marked torn when that happens again. Each picture prints a `tb321fu picture:` line. A picture
-that cannot be written says why and does not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes
-the pictures of the last boot as PNG files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with
-a wrong CRC. It also writes the kernel log's first lines to `head.txt`. The pictures show what was copied to the
-framebuffer and not the light of the panel.
+this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). With `fb-turn` the picture is turned back, so it is
+1280x800 and upright. A picture that a copy to the framebuffer overlapped is read once more, and is marked torn when
+that happens again. Each picture prints a `tb321fu picture:` line. A picture that cannot be written says why and does
+not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes the pictures of the last boot as PNG
+files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with a wrong CRC. It also writes the
+kernel log's first lines to `head.txt`. The pictures show what was copied to the framebuffer and not the light of the
+panel.
 
 `log.bin` holds these pictures unencrypted, those of earlier boots included, until later ones overwrite them. They show
 the desktop and the account's name, so do not publish `log.bin`, `head.txt` or the PNG files.
@@ -518,52 +519,57 @@ gives its memory back within about a second. A mapping also goes when its surfac
 s passed without it, when the system is short of free pages and 5 s passed, and as the oldest when a fifth surface
 comes. `fb-half-keep=0` maps each frame anew. A full frame of a System Settings scroll took 6.5 ms with a kept mapping
 and 16.4 with a new one (2026-12-29). The copy stays on core 7: split over cores 4 to 7 it took 19.0 ms, and 6.5 on core
-7 alone. The package run applies all fourteen, in order, to UniXNU's checkout before the kernel build. `Display.cpp`
-also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`. With
-`offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers
-the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
-display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service
-carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a
-display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
-registered, a line every 10 s counts the swaps by format and path, whether or not the display started, and the next line
-gives IOKit's busy count, which is 0 once every service has finished matching. Then come cpu 0's idle, user and system
-ticks, its idle thread's time and idle entries, with the times of the report and of the last swap and the copies' time;
-a line for each core, up to 8, with its MPIDR, the same ticks and idle counts, ArmCpu's timer and IPI interrupts on it,
-whether XNU still refuses to signal it, and the copier's calls and the swap thread's samples on it; ArmCpu's own
-counters; the swap thread's process, run state, wait, CPU time and last core; the half float rows converted and skipped,
-the full passes and the hash and map times; the held copies by how they ended, the swap timeouts and the rate; the held
-frames' waits for their copy and for the hand back, the kicks refused while a copy was owed and the kicks from outside
-the work loop; the time between two accepted frames, counted by range in milliseconds; the summed times of the frames
-shown, each from the frame's acceptance: to the hand over, to the copy's start, to its end and to the next accepted
-frame; the core of WindowServer's swap thread at each accepted frame and its priority; the flush, release, conversion
-and second hash times, the copier thread's CPU time and the swap thread's state at the copies; the mappings the copier
-made and used again, those it dropped by reason, and the most memory they covered at once, in all and of freed surfaces;
-from the first accepted swap, the frames checked against their swap's GPU fence when the copier took them, not finished
-by then and unknown, the largest gap, the copies that waited for the GPU with their summed and longest wait, with
-`fb-half-checks=1` the rows whose hash moved during their copy, the skipped rows checked and moved, and the copies with
-a moved row by how they began, with the last one's rows, time and kind, or `none` before the first; once, the first half
-float swap's stride, allocation, length and size; the CPU time of WindowServer, loginwindow, Dock, Finder, `log`, `logd`
-and kernel_task; the page-ins and decompressions of the system and WindowServer's own faults and page-ins; the 8 other
-processes whose CPU time rose most since the last report; with `tb321fu-cores`, the scheduler's preferred and avoided
-cores; the threads of Dock and Finder by run state, with the first thread's state, wait and last core; for each of the
-two, the first thread's wait and its owner from an in-kernel stackshot of the process, with the stackshot's time; a
-shots line; and a `tb321fu heat:` line (below). Once a minute a `core mhz` line gives each core's clock, from the time
-one million dependent additions take on it, the fastest of three runs. A core that does not run reads 0, and so does
-core 7 when a frame was accepted in the last 100 ms. A stackshot stops the other cores with an IPI and leaves out a core
-it cannot signal, so while more than one core runs a report takes none if a running core still refuses signals. With one
-core running there is no other core to signal, and the report takes its stackshots. With more than one core the two
-process stackshots come at most once a minute. The shots line gives the stackshots taken, their inner and outer times
-and the longest outer one, whether they waited for the minute, the reports held by a core that refuses signals, the
-stackshots refused while another one held the stackshot lock, and the running cores and those that refuse signals. The
-first report that may take stackshots also takes one of kernel_task and prints its time, its result and its inner and
-outer times. The first report prints the scheduler's name once, and the first report at 60 s or later prints the GIC's
-line count and each core's IPI SPI as the distributor then holds it: set, group, edge, enabled and route. The first
-report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit words. The copier prints its
-start once. While the busy count is above 0, up to 8 of the busy services with no busy child follow, 3 to a line, each
-with its class and its own count. The third report in a row with the same busy services also prints, once, the first
-one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each with its class,
-bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one. Each of these
-lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
+7 alone. `0015-quarter-turn.patch` adds landscape: with `fb-turn=3` or `fb-turn=1` macOS is given a display of 2560x1600
+and the copier turns each frame by a quarter as it converts it. With 3 the panel's right edge is up, as in MicroOS's
+desktop, and with 1 its left edge. The copier hashes the rows of a frame in groups of 16, takes up to four groups, 64
+rows, at a time and writes those with a changed row, eight frame columns at a time. Eight columns of a group are 16
+pixels, one cache line, in each of eight panel rows. The panel scans in portrait, and Linux names no quarter turn for
+the display pipes of this chip. The package run applies all fifteen, in order, to UniXNU's checkout before the kernel
+build. `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without
+`fb-gpu`. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily
+and registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and
+starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`.
+The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2`
+publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the
+classes have registered, a line every 10 s counts the swaps by format and path, whether or not the display started, and
+the next line gives IOKit's busy count, which is 0 once every service has finished matching. Then come cpu 0's idle,
+user and system ticks, its idle thread's time and idle entries, with the times of the report and of the last swap and
+the copies' time; a line for each core, up to 8, with its MPIDR, the same ticks and idle counts, ArmCpu's timer and IPI
+interrupts on it, whether XNU still refuses to signal it, and the copier's calls and the swap thread's samples on it;
+ArmCpu's own counters; the swap thread's process, run state, wait, CPU time and last core; the half float rows converted
+and skipped, the full passes and the hash and map times; the held copies by how they ended, the swap timeouts and the
+rate; the held frames' waits for their copy and for the hand back, the kicks refused while a copy was owed and the kicks
+from outside the work loop; the time between two accepted frames, counted by range in milliseconds; the summed times of
+the frames shown, each from the frame's acceptance: to the hand over, to the copy's start, to its end and to the next
+accepted frame; the core of WindowServer's swap thread at each accepted frame and its priority; the flush, release,
+conversion and second hash times, the copier thread's CPU time and the swap thread's state at the copies; the mappings
+the copier made and used again, those it dropped by reason, and the most memory they covered at once, in all and of
+freed surfaces; from the first accepted swap, the frames checked against their swap's GPU fence when the copier took
+them, not finished by then and unknown, the largest gap, the copies that waited for the GPU with their summed and
+longest wait, with `fb-half-checks=1` the rows whose hash moved during their copy, the skipped rows checked and moved,
+and the copies with a moved row by how they began, with the last one's rows, time and kind, or `none` before the first;
+once, the first half float swap's stride, allocation, length and size; the CPU time of WindowServer, loginwindow, Dock,
+Finder, `log`, `logd` and kernel_task; the page-ins and decompressions of the system and WindowServer's own faults and
+page-ins; the 8 other processes whose CPU time rose most since the last report; with `tb321fu-cores`, the scheduler's
+preferred and avoided cores; the threads of Dock and Finder by run state, with the first thread's state, wait and last
+core; for each of the two, the first thread's wait and its owner from an in-kernel stackshot of the process, with the
+stackshot's time; a shots line; and a `tb321fu heat:` line (below). Once a minute a `core mhz` line gives each core's
+clock, from the time one million dependent additions take on it, the fastest of three runs. A core that does not run
+reads 0, and so does core 7 when a frame was accepted in the last 100 ms. A stackshot stops the other cores with an IPI
+and leaves out a core it cannot signal, so while more than one core runs a report takes none if a running core still
+refuses signals. With one core running there is no other core to signal, and the report takes its stackshots. With more
+than one core the two process stackshots come at most once a minute. The shots line gives the stackshots taken, their
+inner and outer times and the longest outer one, whether they waited for the minute, the reports held by a core that
+refuses signals, the stackshots refused while another one held the stackshot lock, and the running cores and those that
+refuse signals. The first report that may take stackshots also takes one of kernel_task and prints its time, its result
+and its inner and outer times. The first report prints the scheduler's name once, and the first report at 60 s or later
+prints the GIC's line count and each core's IPI SPI as the distributor then holds it: set, group, edge, enabled and
+route. The first report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit words. The
+copier prints its start once. While the busy count is above 0, up to 8 of the busy services with no busy child follow, 3
+to a line, each with its class and its own count. The third report in a row with the same busy services also prints,
+once, the first one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each
+with its class, bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one.
+Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
@@ -592,33 +598,35 @@ same directory, a line for each step with its time in milliseconds since boot: `
 panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one finger, and `drag <x> <y>
 <x> <y> <pass ms> <total ms> <report ms>` moves one finger to a place and back without lifting. The last number is the
 time between two touch reports, 8 ms when absent or 0. `restart.txt` opens System Settings from the Apple menu, scrolls
-its side list, moves its window there and back and then taps Restart. A script with an unknown form, a step out of
-order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before one is refused with its line
-number. The touch thread adds the scripted finger to the controller's own contacts as contact 10, at each turn of its
-loop that comes at least that time after the last report, so the rest of the path is that of a finger. A mark prints
-eleven `tb321fu mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer
-and the GPU, then the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those
-swaps ran on the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took
-over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the
-last one, rounded, and for each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose
-submits could not be read, which go to the next one, and the touch reports sent. The `top` line names the 8 processes
-still running at the mark's end that used the most CPU time from a second before the mark, and the `crowd` line those
-that ran on a preferred core each time a foreground thread went to a core to avoid because no preferred one was free: 8
-of them by name, `gone` for a process that ended, `coming` for the cores only woken, and `rest` for all others. The
-`maps` line gives the mappings the copier began to keep, used again and dropped during the mark. The `copies` line gives
-the copies, the frames' rows and the converted ones, and the summed times of the whole copies, of their flush, hashes,
-conversion and second hashes, and of the mapping. The two `waits` lines take all sleeps of WindowServer's swap thread in
-the mark, for the frames up to 25 ms after the last one and those 25 to 100 ms after it: the frames, the time the thread
-did not run, the time it slept, and the six threads that ended most of it, each as name, process, thread and kind of
-wait, then the number and the time of the sleeps in ms. Process -1 stands for an interrupt, and -2 for the rest once 11
-pairs of a thread and a kind of wait were seen between two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2
-a port or a port set, 6 a semaphore, 8 a kernel lock. The log's slots repeat the `maps`, `copies` and `waits` lines in
-turn as `[mark]` rows until the end, since the message buffer loses them within half a minute of a busy system. During a
-mark the kernel reads the temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU
-reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it
-was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the
-scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Scripts 2 to 4 touch nothing until
-`kern.tb321fu_tour_size` is 1: without it each touch prints `tb321fu tour: skipped` with `display size not set`.
+its side list, moves its window there and back and then taps Restart. With `fb-turn` the kernel reads `wide.txt` in
+place of `restart.txt`. Its places are those of the turned display, and it opens System Settings, drags in the middle of
+the display and taps Restart. A script with an unknown form, a step out of order, a mark or a touch inside another, or a
+picture inside a mark or less than 5 s before one is refused with its line number. The touch thread adds the scripted
+finger to the controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the
+last report, so the rest of the path is that of a finger. A mark prints eleven `tb321fu mark:` lines at its end: its
+measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the gaps between accepted
+frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core the scheduler chose,
+that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then
+the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and for each of the four the
+swap thread's CPU time and the GPU submits a frame, the frames whose submits could not be read, which go to the next
+one, and the touch reports sent. The `top` line names the 8 processes still running at the mark's end that used the most
+CPU time from a second before the mark, and the `crowd` line those that ran on a preferred core each time a foreground
+thread went to a core to avoid because no preferred one was free: 8 of them by name, `gone` for a process that ended,
+`coming` for the cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier began to
+keep, used again and dropped during the mark. The `copies` line gives the copies, the frames' rows and the converted
+ones, and the summed times of the whole copies, of their flush, hashes, conversion and second hashes, and of the
+mapping. The two `waits` lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms
+after the last one and those 25 to 100 ms after it: the frames, the time the thread did not run, the time it slept, and
+the six threads that ended most of it, each as name, process, thread and kind of wait, then the number and the time of
+the sleeps in ms. Process -1 stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait
+were seen between two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore,
+8 a kernel lock. The log's slots repeat the `maps`, `copies` and `waits` lines in turn as `[mark]` rows until the end,
+since the message buffer loses them within half a minute of a busy system. During a mark the kernel reads the
+temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its sensor,
+how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90 percent
+busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and
+the mark ends early, so its lines cover a shorter time. Scripts 2 to 4 touch nothing until `kern.tb321fu_tour_size` is
+1: without it each touch prints `tb321fu tour: skipped` with `display size not set`.
 `patches/xnu-12377/tb321fu-tour-size.patch` adds that sysctl, which any user may write while such a script runs and
 nobody otherwise. Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or
 GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is
@@ -796,14 +804,15 @@ firmware, not that the panel senses a finger. Stages 7y-first to 7y-off may carr
 At the first accepted swap the thread waits up to 5 s for `IOHIDResource`, then attaches the `Tb321fuTouch` HID device
 to it, starts it and registers it. A device that does not read registered within 5 s stays registered for IOKit's
 matching, and the thread refuses `hid device`. The device is a built in touch screen of ten fingers, each with tip, in
-range, confidence, contact id, X and Y, in the controller's raw range of 16000 by 25600 over 118 x 190 mm. A read of its
-feature report 2 gives the maximum of 10 contacts. Every contact goes to macOS at its place on the whole panel, also
-when the display shows a frame smaller than the panel (Kernel): macOS knows where that frame lies and drops a finger
-that comes down beside it (`[Letterbox]` lines of WindowServer, 2026-12-28). The device's `displayUUID` and
-`kUSBContainerID` are the display's `IOMFBUUID`. A thread of its own then sets `Built-In`, `DisplayIntegrated`,
-`displayUUID` and the Digitizer usage pair on the first IOHIDEventDriver below the device and on that driver's provider,
-as UniXNU-sheng's HID probe does, until that service has been registered for 10 s, 180 s at most, and then names the
-classes below the device.
+range, confidence, contact id, X and Y, in the controller's raw range of 16000 by 25600 over 118 x 190 mm. With
+`fb-turn` the thread turns each contact as the copier turns the frame, and the device's ranges and lengths of X and Y
+change places. A read of its feature report 2 gives the maximum of 10 contacts. Every contact goes to macOS at its place
+on the whole panel, also when the display shows a frame smaller than the panel (Kernel): macOS knows where that frame
+lies and drops a finger that comes down beside it (`[Letterbox]` lines of WindowServer, 2026-12-28). The device's
+`displayUUID` and `kUSBContainerID` are the display's `IOMFBUUID`. A thread of its own then sets `Built-In`,
+`DisplayIntegrated`, `displayUUID` and the Digitizer usage pair on the first IOHIDEventDriver below the device and on
+that driver's provider, as UniXNU-sheng's HID probe does, until that service has been registered for 10 s, 180 s at
+most, and then names the classes below the device.
 
 Each step prints a `tb321fu touch:` line, and a refusal prints `tb321fu touch: not started (<step>)`. A GPI command or
 transfer that fails prints a `tb321fu touch: gpi fault` line first, with the SMMU's global fault status and both touch
@@ -1102,14 +1111,16 @@ no other stage takes it; their GPU addon must carry the job beside the boot shim
 
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
 stage of a rule, the rule holds for them too, `routine` without the console, the log stream, the trace arguments and
-`fb-half-checks`. All five may carry `fb-half-keep=0` and carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot
-menu waits 5 s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only
-7y-first carries `data-reset=1`; the other three test stages start from the Data store it leaves, which takes an image
-with the same Data seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU
-refuses each sleep, which this port could not wake from; the payload check asks for it at these five. Their GPU addon
-also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt`
-and `tour/shutdown.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
-builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`fb-half-checks`. 7y-restart and `routine` may carry `fb-turn=1` or `fb-turn=3` (Kernel), and no other stage takes it.
+All five may carry `fb-half-keep=0` and carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and
+names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
+`data-reset=1`; the other three test stages start from the Data store it leaves, which takes an image with the same Data
+seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
+which this port could not wake from; the payload check asks for it at these five. Their GPU addon also holds the two
+login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt`,
+`tour/shutdown.txt` and `tour/wide.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives
+UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
+its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1231,17 +1242,17 @@ boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
-the job's script saves 800x1280 points at 1600x2560 pixels as the user's display setting, also when the display is
-already in that mode. The script then reads the mode every 5 s until it has held for 60 s, and stops after 180 s. The
-script sets the mode a second time when the mode changed, or after 60 s when the first try failed. Each read and each
-try runs in a process of its own. After the first login where the mode held, the script leaves
-`~/Library/Preferences/org.unixnu.tb321fu.scaled` and at each later login on the same Data only reads the mode, so a
-size picked in Settings stays. The script writes one line to `~/Library/Logs/tb321fu-scale.log`, with the boot's session
-id, the first and the last mode and the result of each try. Before that the script copies the user's saved display
-settings to `tb321fu-displays.log` beside it and writes every display mode macOS lists to `tb321fu-modes.log`. The
-package run runs the same script on the runner's display: the script lists the modes, begins a display change and
-cancels it, writes the mode list, copies the display settings and writes a result file. A missing or failed call stops
-the run.
+the job's script saves 800x1280 points at 1600x2560 pixels, or with `fb-turn` 1280x800 at 2560x1600, as the user's
+display setting, also when the display is already in that mode. The script then reads the mode every 5 s until it has
+held for 60 s, and stops after 180 s. The script sets the mode a second time when the mode changed, or after 60 s when
+the first try failed. Each read and each try runs in a process of its own. After a login where the mode held, the script
+writes that size to `~/Library/Preferences/org.unixnu.tb321fu.scaled` and at each later login on the same Data only
+reads the mode, so a size picked in Settings stays until a start with the display turned the other way. The script
+writes one line to `~/Library/Logs/tb321fu-scale.log`, with the boot's session id, the first and the last mode and the
+result of each try. Before that the script copies the user's saved display settings to `tb321fu-displays.log` beside it
+and writes every display mode macOS lists to `tb321fu-modes.log`. The package run runs the same script on the runner's
+display: the script lists the modes, begins a display change and cancels it, writes the mode list, copies the display
+settings and writes a result file. A missing or failed call stops the run.
 
 The test script's job, `package/LaunchAgents/org.unixnu.tb321fu.tour.plist`, is in the store's Data seed too. Its script
 first reads the kernel arguments and without `tb321fu-tour=` writes `off` and ends. With 1 it draws the movement the
@@ -1254,15 +1265,15 @@ the driver shows in the middle of it (Kernel). While it stands, a second process
 over the whole display and writes down where it was clicked, from the top left in points: the kernel's script taps the
 panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them to
 AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2, 3 and 4 the job first
-looks at the display's size at 385 s and sets 800x1280 points for the session when another one is saved, since the
-scripts' taps and marks are for that size. Once the display reads that size the job sets `kern.tb321fu_tour_size` to 1.
-The saved size stays and comes back at the next login. Before each step the job reads `kern.tb321fu_heat` and skips the
-step at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and closes the
-window at 100 degrees. The result, one word or error for each step and for the last one also `tap 399 219`, `tap none in
-1598x998` with whether this window or another lay on top at that place when it opened and at the end, and the count of
-each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package
-run opens both windows for a second on its runner, reads a click of its own at 399, 219, and runs the job there as at
-login, where it has to write `off` within 2 s.
+looks at the display's size at 385 s and sets 800x1280 points, or 1280x800 with `fb-turn`, for the session when another
+one is saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
+`kern.tb321fu_tour_size` to 1. The saved size stays and comes back at the next login. Before each step the job reads
+`kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second while a
+window is open too, and closes the window at 100 degrees. The result, one word or error for each step and for the last
+one also `tap 399 219`, `tap none in 1598x998` with whether this window or another lay on top at that place when it
+opened and at the end, and the count of each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log`
+with the boot's session id. The package run opens both windows for a second on its runner, reads a click of its own at
+399, 219, and runs the job there as at login, where it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
 with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local

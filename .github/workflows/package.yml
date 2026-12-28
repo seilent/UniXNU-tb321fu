@@ -399,6 +399,8 @@ jobs:
               right = [given, *fast] if stage in check.KEPT_STAGES else [given]
               wrong += [] if stage in check.KEPT_STAGES else fast
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-keep': '0'})
+              (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
+              wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               failures = [check.argument_failures([f'{name}={value}' for name, value in line.items()], stage)
                           for line in (*right, *wrong)]
               if any(failures[:len(right)]) or not all(failures[len(right):]):
@@ -619,7 +621,7 @@ jobs:
                                    f'{"with" if blob == tour else "without"} the test script at a stage '
                                    f'{"with" if scripted else "without"} it')
           agents = ('Library/LaunchAgents', device / 'package/LaunchAgents')
-          scripts = picked('tours', 'tour', {f'{name}.txt': 0o644 for name in ('kept', 'restart', 'shutdown')})
+          scripts = picked('tours', 'tour', {f'{name}.txt': 0o644 for name in ('kept', 'restart', 'shutdown', 'wide')})
           stays = (*daemons('daemons-kept', {stream: 0o644, kept: 0o644, awake: 0o644}), *agents,
                    'kept', device / 'package/kept', 'tour', scripts)
           plain = ('Library/LaunchDaemons', picked('daemons-routine', 'LaunchDaemons', {awake: 0o644}), *agents)
