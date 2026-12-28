@@ -26,6 +26,7 @@ extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
+extern "C" void native_tb321fu_touch_counts(uint32_t out[6]);
 extern "C" volatile uint32_t native_ufs_touch_stream __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_stream_a3 __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_iova __attribute__((weak_import));
@@ -55,7 +56,7 @@ static const uint32_t kSpiFunction = 1u << 2, kSpiDrive = 2u << 6, kIoIn = 1u <<
 static const uint32_t kCfgPolarity = 1u << 1, kCfgRising = 1u << 2, kCfgRaw = 1u << 4, kCfgFields = 0x1f;
 static const uint32_t kIsEnabler9 = 0x124, kIsEnabler12 = 0x130, kIsEnabler18 = 0x148;
 static const uint32_t kGpiIrq = 1u << 25, kSe4Irq = 1u << 5, kPdcIrq = 1u << 22;
-static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000, kGradeMs = 1000;
+static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000;
 static const unsigned kGpiiId = 2, kContactLines = 64, kPublishLines = 8, kBelow = 4, kFaultWords = 9;
 static const int kTouchCpu = 5, kBeatCpu = 6, kBeatPending = -2;
 static const uint32_t kBeatMs = 20, kBeats = 100, kBindMs = 1000;
@@ -77,8 +78,8 @@ struct Gpi {
 };
 
 struct Counts {
-    uint32_t frames, latches, rises, unlatched, good, fresh, gap, last;
-    uint32_t reports, contacts, releases, faults, sums, status, idle, errors;
+    uint32_t frames, latches, rises, good, gap, last;
+    uint32_t reports, contacts, releases, faults, sums, status, idle, errors, reloads, failed;
 };
 
 struct Upload {
@@ -149,6 +150,7 @@ static Window gccVote, gccSe4, gccAhb, tlmm[kPinCount], se4, wrapper;
 static Gpi gpi;
 static Counts counts;
 static char uuid[40];
+static uint8_t *touchFirmware;
 static uint64_t phase = kPhaseNone;
 static int beatCpu = kBeatPending;
 
@@ -634,6 +636,86 @@ static bool uploadSteps(const uint8_t *file, const touch::Image &image, Upload &
     return true;
 }
 
+static const char *firmwareTake(void)
+{
+    if (touchFirmware) {
+        return nullptr;
+    }
+    const uint8_t *addon = nullptr;
+    uint64_t addonBytes = 0;
+    uint32_t entries = 0;
+    uint8_t *copy = nullptr;
+    const char *verdict = addonFind(addon, addonBytes, entries)
+                              ? firmwareRead(addon, addonBytes, entries, kTouchFirmware, copy)
+                              : kTouchFirmware.absent;
+    printf("tb321fu touch: firmware %.32s, %u bytes mode %o, sha256 %.16s, %.32s\n", kTouchFirmwareName,
+           kTouchFirmwareBytes, kTouchFirmwareMode, kTouchFirmwareSha256, verdict ? verdict : "ok");
+    if (!verdict) {
+        touchFirmware = copy;
+    }
+    return verdict;
+}
+
+static bool firmwareUp(touch::Image &image, Upload &up)
+{
+    if (!touch::imageParse(touchFirmware, kTouchFirmwareBytes, image)) {
+        up.step = 8;
+        up.rc = kFailTable;
+        return false;
+    }
+    return uploadSteps(touchFirmware, image, up);
+}
+
+static int versionWait(uint8_t *version, unsigned &tries)
+{
+    for (tries = 1; tries <= 3; tries++) {
+        if (tries > 1) {
+            IOSleep(10);
+        }
+        const int rc = chipRead(touch::kEventVersion, version, touch::kVersionBytes);
+        if (rc || touch::versionGood(version)) {
+            return rc;
+        }
+    }
+    tries = 3;
+    return kFailPoll;
+}
+
+static bool reload(uint8_t byte)
+{
+    const uint64_t start = mach_absolute_time();
+    touch::Image image = {};
+    Upload up = {};
+    uint8_t version[touch::kVersionBytes] = {};
+    unsigned tries = 0;
+    int rc = 0;
+    if (byte == touch::kResetError) {
+        rc = chipByte(touch::kLoader, touch::kIdleKey);
+        if (!rc) {
+            IOSleep(15);
+            rc = chipByte(touch::kErrorClear, touch::kErrorKey);
+        }
+    }
+    bool good = !rc && !firmwareTake();
+    if (good) {
+        good = firmwareUp(image, up);
+        rc = up.rc;
+    }
+    if (good) {
+        rc = versionWait(version, tries);
+        good = !rc;
+    }
+    if (transferFailure(rc)) {
+        faultLine("reload");
+    }
+    mmioWrite(tlmm[kIrq], kIntrStatus, 0);
+    counts.reloads++;
+    counts.failed += !good;
+    printf("tb321fu touch: controller reset %02x, reload %u %.8s, step %u rc %d, %u ms, at %u ms\n", byte,
+           counts.reloads, good ? "ok" : "failed", up.step, rc, sinceUs(start) / 1000, uptimeMs());
+    return good;
+}
+
 static IORegistryEntry *eventDriver(IORegistryEntry *parent, unsigned depth)
 {
     if (!depth) {
@@ -869,6 +951,7 @@ static bool frameTake(const uint8_t *frame, touch::Frame &held)
     default:
         break;
     }
+    counts.good++;
     held = parsed;
     return true;
 }
@@ -878,16 +961,16 @@ static void touchLoop(uint32_t started, uint32_t product)
     touch::Slots slots = {};
     touch::Taps taps = {};
     touch::Frame held = {}, whole = {};
+    touch::Recovery recovery = {};
     uint16_t tourX = 0, tourY = 0;
     uint32_t tourAt = 0;
     bool toured = false;
-    uint8_t frame[touch::kFrameBytes], last[touch::kFrameBytes] = {};
+    uint8_t frame[touch::kFrameBytes];
     Tb321fuTouch *device = nullptr;
     IOBufferMemoryDescriptor *report = nullptr;
     unsigned lines = 0;
-    bool stopped = false, faulted = false, readOnce = false;
-    uint32_t io = mmioRead(tlmm[kIrq], kIo), now = uptimeMs(), lastLine = now, lastRead = now, lastLatch = 0;
-    bool latchedSince = false;
+    bool stopped = false;
+    uint32_t io = mmioRead(tlmm[kIrq], kIo), now = uptimeMs(), lastLine = now, lastLatch = 0;
     for (;;) {
         IOSleep(kPollMs);
         now = uptimeMs();
@@ -896,32 +979,17 @@ static void touchLoop(uint32_t started, uint32_t product)
             counts.rises++;
         }
         io = level;
-        bool grade = false, fresh = false;
+        bool fresh = false;
         if (status & 1) {
             mmioWrite(tlmm[kIrq], kIntrStatus, 0);
             counts.latches++;
-            latchedSince = true;
-        } else if (!latchedSince && now - lastRead >= kGradeMs) {
-            grade = true;
         }
-        if (!stopped && ((status & 1) || grade)) {
+        if (!stopped && (status & 1)) {
             const int rc = chipRead(touch::kEventBase, frame, sizeof(frame));
-            lastRead = now;
             if (rc) {
                 counts.errors++;
                 stopped = true;
-                if (!faulted) {
-                    faulted = true;
-                    faultLine("frames");
-                }
-            } else if (grade) {
-                counts.unlatched++;
-                if (touch::frameSum(frame)) {
-                    counts.good++;
-                    if (!readOnce || memcmp(frame, last, sizeof(frame))) {
-                        counts.fresh++;
-                    }
-                }
+                faultLine("frames");
             } else {
                 if (counts.frames && now - lastLatch > counts.gap) {
                     counts.gap = now - lastLatch;
@@ -929,14 +997,12 @@ static void touchLoop(uint32_t started, uint32_t product)
                 counts.frames++;
                 lastLatch = now;
                 counts.last = now;
-                latchedSince = false;
                 fresh = frameTake(frame, held);
-            }
-            if (!rc) {
-                memcpy(last, frame, sizeof(frame));
-                readOnce = true;
+                touch::recoveryFrame(recovery, frame);
             }
         }
+        const bool due = !stopped && touch::recoveryDue(recovery, now);
+        fresh = touch::recoveryLift(recovery, stopped, held) || fresh;
         const uint32_t every = native_tb321fu_tour_touch(now, &tourX, &tourY);
         const bool touring = every != 0;
         if (fresh || touring != toured || (touring && now - tourAt >= every)) {
@@ -947,6 +1013,12 @@ static void touchLoop(uint32_t started, uint32_t product)
             contactsUse(whole, slots, taps, device, report, lines);
             toured = touring;
             tourAt = now;
+        }
+        if (due) {
+            const bool good = reload(recovery.byte);
+            now = uptimeMs();
+            touch::recoveryDone(recovery, good, now);
+            io = mmioRead(tlmm[kIrq], kIo);
         }
         if (!device && native_legacy_swap_accepted_count) {
             device = hidStart(product, report);
@@ -962,12 +1034,11 @@ static void touchLoop(uint32_t started, uint32_t product)
         }
         if (now - lastLine >= kReportMs) {
             lastLine = now;
-            printf("tb321fu touch: frames %u latches %u rises %u unlatched %u good %u fresh %u, gap %u ms, last %u "
-                   "ms\n", counts.frames, counts.latches, counts.rises, counts.unlatched, counts.good, counts.fresh,
-                   counts.gap, counts.last);
+            printf("tb321fu touch: frames %u latches %u rises %u good %u, gap %u ms, last %u ms\n", counts.frames,
+                   counts.latches, counts.rises, counts.good, counts.gap, counts.last);
             printf("tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors "
-                   "%u\n", counts.reports, counts.contacts, counts.releases, counts.faults, counts.sums, counts.status,
-                   counts.idle, counts.errors);
+                   "%u, reloads %u failed %u\n", counts.reports, counts.contacts, counts.releases, counts.faults,
+                   counts.sums, counts.status, counts.idle, counts.errors, counts.reloads, counts.failed);
             counts.gap = 0;
         }
     }
@@ -1409,33 +1480,17 @@ static void touchMain(void *, wait_result_t)
     snprintf(reason, sizeof(reason), "state %02x sum %02x", state, static_cast<uint8_t>(version[0] + version[1]));
     printf("tb321fu touch: branch %.16s, %.32s\n", run ? "run" : "upload", reason);
     if (!run) {
-        const uint8_t *addon = nullptr, *file = nullptr;
-        uint64_t addonBytes = 0;
-        uint32_t entries = 0;
-        uint8_t *copy = nullptr;
-        const char *verdict = addonFind(addon, addonBytes, entries)
-                                  ? firmwareRead(addon, addonBytes, entries, kTouchFirmware, copy)
-                                  : kTouchFirmware.absent;
-        printf("tb321fu touch: firmware %.32s, %u bytes mode %o, sha256 %.16s, %.32s\n", kTouchFirmwareName,
-               kTouchFirmwareBytes, kTouchFirmwareMode, kTouchFirmwareSha256, verdict ? verdict : "ok");
+        const char *verdict = firmwareTake();
         if (verdict == kTouchFirmware.absent) {
             refuse("firmware absent");
         }
         if (verdict) {
             refuse("firmware not pinned");
         }
-        file = copy;
         touch::Image image = {};
         Upload up = {};
         const uint64_t uploadStart = mach_absolute_time();
-        bool uploaded = false;
-        if (touch::imageParse(file, kTouchFirmwareBytes, image)) {
-            uploaded = uploadSteps(file, image, up);
-        } else {
-            up.step = 8;
-            up.rc = kFailTable;
-        }
-        IOFreeData(copy, kTouchFirmwareBytes);
+        const bool uploaded = firmwareUp(image, up);
         printf("tb321fu touch: upload, halt %d, detect try %u id %02x %02x %02x %02x, segments %u dual %u dma %u, "
                "step %u rc %d, segment %u, mirror %02x after %u, state %02x after %u, %u ms\n", up.halt, up.detect,
                up.id[0], up.id[3], up.id[4], up.id[5], image.count, static_cast<unsigned>(image.dual),
@@ -1448,23 +1503,8 @@ static void touchMain(void *, wait_result_t)
             refuse("upload");
         }
     }
-    unsigned tries = 1;
-    int versionReadRc = 0;
-    for (; tries <= 3; tries++) {
-        if (tries > 1) {
-            IOSleep(10);
-        }
-        if ((versionReadRc = chipRead(touch::kEventVersion, version, sizeof(version)))) {
-            break;
-        }
-        if (touch::versionGood(version)) {
-            break;
-        }
-    }
-    if (tries > 3) {
-        tries = 3;
-        versionReadRc = kFailPoll;
-    }
+    unsigned tries = 0;
+    const int versionReadRc = versionWait(version, tries);
     const uint32_t product = touch::le16(version + 34);
     printf("tb321fu touch: running, version %02x %02x pid %04x, try %u, rc %d\n", version[0], version[1], product,
            tries, versionReadRc);
@@ -1487,6 +1527,16 @@ static void touchMain(void *, wait_result_t)
         refuse("armed");
     }
     touchLoop(started, product);
+}
+
+void native_tb321fu_touch_counts(uint32_t out[6])
+{
+    out[0] = counts.frames;
+    out[1] = counts.contacts;
+    out[2] = counts.faults;
+    out[3] = counts.reloads;
+    out[4] = counts.failed;
+    out[5] = counts.good;
 }
 
 uint32_t native_tb321fu_touch_reports(void)

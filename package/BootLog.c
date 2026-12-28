@@ -23,6 +23,7 @@ extern volatile uint32_t native_data_persist_state, native_data_persist_header, 
 extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, native_data_persist_writes,
   native_data_persist_syncs, native_data_persist_errors, native_data_persist_first_lba, native_data_persist_present;
 extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
+extern void native_tb321fu_touch_counts(uint32_t *);
 extern void native_tb321fu_tasks_swap_thread(int *, uint64_t *, int *, uint32_t *, uint32_t *, uint32_t *, int *);
 
 struct boot_log_msgbuf {int msg_magic, msg_size, msg_bufx, msg_bufr; char *msg_bufc;};
@@ -132,6 +133,13 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
              (unsigned long long)frames, (unsigned long long)late, (unsigned long long)slow,
              (unsigned long long)started, (unsigned long long)(ended > started ? ended - started : 0),
              user + system);
+    at = put(out, at, cap, row, sizeof row);
+  }
+  uint32_t touch[6] = {0};
+  native_tb321fu_touch_counts(touch);
+  if (touch[0] || touch[1] || touch[3]) {
+    snprintf(row, sizeof row, "[touch] frames=%u good=%u faults=%u contacts=%u reloads=%u failed=%u", touch[0],
+             touch[5], touch[2], touch[1], touch[3], touch[4]);
     at = put(out, at, cap, row, sizeof row);
   }
   snprintf(row, sizeof row, "[log] rounds=%u errors=%u gpt=%x/%x", h->rounds, h->write_errors, h->gpt_open,

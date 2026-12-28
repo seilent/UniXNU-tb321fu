@@ -244,9 +244,11 @@ TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
          b'tb321fu touch: tap at %u %u, held %u ms, moved %u, fingers %u, skipped %u\n',
          b'tb321fu touch: gpi fault at %.16s, rc %08x, gfsr %08x, b6 fsr %08x far %016llx fsynr0 %08x, a3 fsr %08x '
          b'far %016llx fsynr0 %08x, glob %08x gpii %08x error %08x\n',
-         b'tb321fu touch: frames %u latches %u rises %u unlatched %u good %u fresh %u, gap %u ms, last %u '
-         b'ms\n',
-         b'tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors %u\n',
+         b'tb321fu touch: frames %u latches %u rises %u good %u, gap %u ms, last %u ms\n',
+         b'tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors %u, '
+         b'reloads %u failed %u\n',
+         b'tb321fu touch: controller reset %02x, reload %u %.8s, step %u rc %d, %u ms, at %u ms\n',
+         b'[touch] frames=%u good=%u faults=%u contacts=%u reloads=%u failed=%u\0',
          b'tb321fu touch: contact %u %.4s at %u %u, frame %u, %u ms\n',
          *(b'\0' + step.encode() + b'\0' for step in TOUCH_STEPS),
          *(text.encode() + b'\0' for pin, _ in TOUCH_PIN for text in (pin[0], pin[3])))

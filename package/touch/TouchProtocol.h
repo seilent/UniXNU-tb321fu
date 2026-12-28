@@ -54,6 +54,10 @@ static const uint8_t kHaltKey = 0x5a, kLoaderKey = 0x69, kMirrorOn = 0x69, kVeri
 static const uint8_t kRunFirst = 0xa0, kRunLast = 0xaf;
 static const unsigned kVersionBytes = 38, kBlock = 4096, kTable = 0x30, kEntry = 16, kSegments = 32;
 static const uint32_t kChunk = 64512;
+static const uint32_t kErrorClear = 0x3f705;
+static const uint8_t kIdleKey = 0xaa, kErrorKey = 0xa5, kResetError = 0xfe;
+static const unsigned kFaultFrames = 3, kQuickReloads = 5;
+static const uint32_t kReloadMs = 2000, kSlowReloadMs = 60000, kSteadyMs = 10000;
 
 enum Kind { kFrameContacts, kFrameFault, kFrameIdle, kFrameSum, kFrameStatus };
 
@@ -66,6 +70,13 @@ struct Frame {
     Kind kind;
     unsigned count;
     Contact contacts[kContacts];
+};
+
+struct Recovery {
+    unsigned faults, tries;
+    uint32_t last;
+    uint8_t byte;
+    bool failed;
 };
 
 struct Slots {
@@ -181,18 +192,23 @@ static inline bool sixOf(const uint8_t *frame, uint8_t first, uint8_t second)
     return true;
 }
 
-static inline Frame frameParse(const uint8_t *frame)
+static inline bool frameSum(const uint8_t *frame)
 {
-    Frame out = {};
     uint8_t sum = 0;
     for (unsigned at = 0; at < kSumBytes; at++) {
         sum = (uint8_t)(sum + frame[at]);
     }
+    return !sum;
+}
+
+static inline Frame frameParse(const uint8_t *frame)
+{
+    Frame out = {};
     if (sixOf(frame, 0xfd, 0xfe)) {
         out.kind = kFrameFault;
     } else if (sixOf(frame, 0x77, 0x77)) {
         out.kind = kFrameIdle;
-    } else if (sum) {
+    } else if (!frameSum(frame)) {
         out.kind = kFrameSum;
     } else if ((frame[0] >> 3) == kStatusId) {
         out.kind = kFrameStatus;
@@ -211,13 +227,44 @@ static inline Frame frameParse(const uint8_t *frame)
     return out;
 }
 
-static inline bool frameSum(const uint8_t *frame)
+static inline void recoveryFrame(Recovery &state, const uint8_t *frame)
 {
-    uint8_t sum = 0;
-    for (unsigned at = 0; at < kSumBytes; at++) {
-        sum = (uint8_t)(sum + frame[at]);
+    const Frame parsed = frameParse(frame);
+    if (parsed.kind != kFrameFault) {
+        state.faults = 0;
+        state.failed = state.failed && !parsed.count;
+        return;
     }
-    return !sum;
+    state.faults++;
+    state.byte = frame[0];
+}
+
+static inline bool recoveryDue(Recovery &state, uint32_t now)
+{
+    if (state.tries && !state.failed && !state.faults && now - state.last >= kSteadyMs) {
+        state.tries = 0;
+    }
+    if (!state.failed && state.faults < kFaultFrames) {
+        return false;
+    }
+    return !state.tries || now - state.last >= (state.tries < kQuickReloads ? kReloadMs : kSlowReloadMs);
+}
+
+static inline bool recoveryLift(const Recovery &state, bool stopped, Frame &held)
+{
+    if (!held.count || (!stopped && !state.failed && state.faults < kFaultFrames)) {
+        return false;
+    }
+    held = {};
+    return true;
+}
+
+static inline void recoveryDone(Recovery &state, bool good, uint32_t now)
+{
+    state.faults = 0;
+    state.tries++;
+    state.last = now;
+    state.failed = !good;
 }
 
 static inline void slotFill(uint8_t *report, unsigned slot, uint8_t flags, uint8_t id, uint16_t x, uint16_t y)

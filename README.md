@@ -123,20 +123,21 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   rows, first half swap, held copies, held waits, copy parts, copy slices, copy fences, copy rows, copy skips, copy
   band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
   scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
-  lines, of the log's `[show]` row, of its copy helpers' starts and their silence, the panic texts of the copier and the
-  helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-slices`, `fb-map` and `tb321fu-cores`
-  strings, so the display, its report lines, the core preference, the row compare, the held copies, their checks, the
-  copier's core and its helpers are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and
-  the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock
-  lines are compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu
-  picture:` formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
-  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
-  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
-  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
-  first page tables fit a window of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB
-  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
-  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
-  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  lines, of the log's `[show]` and `[touch]` rows, of its copy helpers' starts and their silence, the panic texts of the
+  copier and the helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-slices`, `fb-map` and
+  `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
+  their checks, the copier's core and its helpers are compiled in. `_native_tb321fu_heat` and
+  `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so
+  the temperature line, its sysctl and the clock lines are compiled in. `_native_tb321fu_picture` and
+  `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so the pictures of the panel
+  memory are compiled in. `_native_tb321fu_tour_start` is defined, `native_legacy_display_late_probe` calls it, and the
+  kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and the `tb321fu-tour` and `tour/tour.txt` strings, so
+  the test script is compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and stops both first
+  maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window of 8 GiB. The
+  kernel also holds the two `text-fixup:` lines and the format of the USB console's status line for stages with a
+  storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
+  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
   registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
   are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
@@ -151,7 +152,7 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
   `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
   `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 38 `tb321fu
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 39 `tb321fu
   touch:` line formats and the names of the touch thread's 33 refusals, so the touch thread, its beat thread and its HID
   device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`,
   `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and
@@ -340,11 +341,13 @@ write it refuses a window other than 8192 blocks and a GPT check other than 0 (`
 log: not started, <reason>`. Every 2 s it writes a text slot, one block of 1024 in turn, the kernel message buffer, then
 the version 2 `SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The header counts the message bytes of a
 round only when their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has
-tried the store, its `D st=` row. Once a frame has been shown, the `[show]` row gives the totals since the boot: the
-frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's
-acceptance to its copy (`wait`), the time of its copy (`copy`) and the CPU time of WindowServer's swap thread. The
-difference of two slots is what happened between them, over the last 34 minutes. The writer reads the GPT back every 30
-rounds and stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a row.
+tried the store, its `D st=` row. Once the touch controller has sent a frame or a contact went to macOS, a `[touch]` row
+gives the frames, those with a good finger state, those of a reset, the contacts, the firmware reloads and failed
+reloads since the boot. Once a frame has been shown, the `[show]` row gives the totals since the boot: the frames, those
+that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's acceptance to its
+copy (`wait`), the time of its copy (`copy`) and the CPU time of WindowServer's swap thread. The difference of two slots
+is what happened between them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and stops for
+good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -742,8 +745,15 @@ the cable.
 The first transfers read the controller's identity, state and version, with no write. A controller that already runs
 takes no upload. Otherwise the thread reads `firmware/novatek_ts_boe_fw.bin` from the GPU addon, refuses it unless its
 mode, size and sha256 are the pin of `check-tb321fu-payload.py`, and loads it with the controller's upload sequence.
-Then the thread arms GPIO 162 to latch rising edges, polls the latch every 4 ms and reads one frame per latch. Once a
-second with no latch it reads one more frame, which is only counted.
+Then the thread arms GPIO 162 to latch rising edges, polls the latch every 4 ms and reads one frame per latch. Between
+two latches it sends nothing. The controller runs from its own RAM and can reset itself. From then on every frame holds
+0xfd or 0xfe and no finger, until the firmware is loaded again. After three such frames in a row the thread lifts every
+finger, loads the firmware again with the same upload and prints a `tb321fu touch: controller reset` line with the
+frame's byte, the number of loads so far, the result and the uptime. For 0xfe it first stops the controller's processor
+and clears its error flag, as MicroOS's driver does. A load that failed is tried again after 2 s unless a finger comes,
+and after five loads in a row without 10 s of rest the thread waits 60 s before each further one. An SPI error in a
+frame read lifts every finger and stops touch for the boot. Of 20 boots with touch, two had such a reset, about 200 and
+620 s after the upload (2026-12-28).
 
 At the first accepted swap the thread waits up to 5 s for `IOHIDResource`, then attaches the `Tb321fuTouch` HID device
 to it, starts it and registers it. A device that does not read registered within 5 s stays registered for IOKit's
@@ -760,18 +770,19 @@ classes below the device.
 Each step prints a `tb321fu touch:` line, and a refusal prints `tb321fu touch: not started (<step>)`. A GPI command or
 transfer that fails prints a `tb321fu touch: gpi fault` line first, with the SMMU's global fault status and both touch
 banks' fault words, which ShengUfs reads under its host lock, and the return of that read. Once armed the thread prints
-its frame and report counts every 10 s, the first 64 contacts down and up, and a tap line for each finger that lifts:
-where the finger went down, how long it stayed, the longest distance from that place, the most fingers down at once and
-how many tap lines were left out. Places and distances are in the device's range. At most 5 tap lines a second and 400 a
-boot are printed. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host cases: the frame
-parse, the DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback, the TREs and
-their ring positions, the IOVAs, the event walk, Linux's values for the two paths and the words written for them, the
-beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the reports, the tap records and
-the descriptor. `Tasks.c` binds both threads to their cores, as it binds the display copier.
-`scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at commit
-e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers the SDK
-lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code and binds
-`Tb321fuTouch` to macOS 27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
+its frame, report, fault and reload counts every 10 s, the first 64 contacts down and up, and a tap line for each finger
+that lifts: where the finger went down, how long it stayed, the longest distance from that place, the most fingers down
+at once and how many tap lines were left out. Places and distances are in the device's range. At most 5 tap lines a
+second and 400 a boot are printed. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host
+cases: the frame parse, the DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback,
+the TREs and their ring positions, the IOVAs, the event walk, Linux's values for the two paths and the words written for
+them, the beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the reset count and the
+times between two loads, the reports, the tap records and the descriptor. `Tasks.c` binds both threads to their cores,
+as it binds the display copier. `scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's
+IOHIDFamily-2238.120.5 headers at commit e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's
+`IOHIDDevice.h` includes three headers the SDK lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The
+build compiles none of QcomGeniSpi's code and binds `Tb321fuTouch` to macOS 27.3's IOHIDDevice with
+`scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no
