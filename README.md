@@ -1099,19 +1099,20 @@ carries the touch controller's firmware beside the GPU's three files (Payload). 
 `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait status and
 reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. Stages 7u-first to 7x also carry
 `fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to 7w-first and 380 at 7w to 7x, and may carry
-`fb-half-checks=1` (Kernel); no other stage takes them. Stages 7y-first to 7y-off take `vsync=60` or `vsync=120`. With
-120 the display tick and the published mode run at 120 Hz and WindowServer is offered refresh rates from 24 to 120 Hz,
-or 120 Hz alone with `vsync-fixed=1`. The copier still makes at most 60 copies a second. The other display stages take
-only `vsync=60`. Stages 7u and 7w-8bit alone carry `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`,
-which turns one branch of QuartzCore in macOS 27.3 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place
-of the half float ones it picks on a virtual machine. At 7u WindowServer asked for a 10 bit texture the Metal device has
-no format for and did not start (2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). WindowServer asked
-for the same texture there and did not start either (2026-12-28). Stage 7x alone carries `tb321fu-measure=1`, with which
-the Metal device logs what its threads spend (CI) and the log stream job samples WindowServer and System Settings (USB
-console). All seven start from a fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and the check
-refuses a line of more than 1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages
-7g-first, 7g and 7m-first to 7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and
-no other stage takes it; their GPU addon must carry the job beside the boot shim (Payload).
+`fb-half-checks=1` (Kernel); no other stage takes them. Stages 7y-first to 7y-off and `routine` take `vsync=60` or
+`vsync=120`. With 120 the display tick and the published mode run at 120 Hz and WindowServer is offered refresh rates
+from 24 to 120 Hz, or 120 Hz alone with `vsync-fixed=1`, and `routine` takes 120 only with it. The copier still makes at
+most 60 copies a second. The other display stages take only `vsync=60`. Stages 7u and 7w-8bit alone carry
+`text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of QuartzCore in macOS 27.3
+(26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it picks on a virtual
+machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not start
+(2026-12-27), so 7w-8bit alone also carries `tb321fu-xr10=0` (CI). WindowServer asked for the same texture there and did
+not start either (2026-12-28). Stage 7x alone carries `tb321fu-measure=1`, with which the Metal device logs what its
+threads spend (CI) and the log stream job samples WindowServer and System Settings (USB console). All seven start from a
+fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and the check refuses a line of more than
+1000. The numbers are decimals with no leading zero: XNU reads a leading 0 as octal. Stages 7g-first, 7g and 7m-first to
+7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage takes it; their
+GPU addon must carry the job beside the boot shim (Payload).
 
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
 stage of a rule, the rule holds for them too, `routine` without the console, the log stream, the trace arguments and

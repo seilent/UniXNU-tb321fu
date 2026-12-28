@@ -396,8 +396,9 @@ jobs:
               fast = [{**given, 'vsync': '120'}, {**given, 'vsync': '120', 'vsync-fixed': '1'}]
               wrong += [{**given, 'fb-half-keep': '1'}]
               wrong += [{**given, 'vsync': '90'}, {**given, 'vsync-fixed': '1'}, {**fast[0], 'vsync-fixed': '0'}]
-              right = [given, *fast] if stage in check.KEPT_STAGES else [given]
-              wrong += [] if stage in check.KEPT_STAGES else fast
+              taken = 2 if stage in check.KEPT_STAGES else int(stage in check.HOLD_STAGES)
+              right = [given, *fast[2 - taken:]]
+              wrong += fast[:2 - taken]
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-keep': '0'})
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
