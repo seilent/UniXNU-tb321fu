@@ -33,7 +33,6 @@ const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 const SCALE = '/Library/LaunchAgents/org.unixnu.tb321fu.scale.js'
 const TOUR = '/Library/LaunchAgents/org.unixnu.tb321fu.tour.js'
 const MOUSE_DOWN = 1
-const DIRECT_TOUCH = 37
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
 
@@ -103,10 +102,13 @@ function click(until, sent) {
                 MOUSE_DOWN, $.NSMakePoint(sent[0], whole.size.height - sent[1]), 0, 0, window.windowNumber, $(), 0, 1,
                 1), true)
     }
-    let touches = 0
+    const over = () => Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber(
+        $.NSMakePoint(399, whole.size.height - 219), 0)) === Number(window.windowNumber) ? 'own' : 'another'
+    const first = over()
+    const seen = {}
     try {
         while (uptime() < until) {
-            const event = app.nextEventMatchingMaskUntilDateInModeDequeue(2 ** MOUSE_DOWN + 2 ** DIRECT_TOUCH,
+            const event = app.nextEventMatchingMaskUntilDateInModeDequeue(Number.MAX_SAFE_INTEGER,
                 $.NSDate.dateWithTimeIntervalSinceNow(Math.min(until - uptime(), 250) / 1000), $.NSDefaultRunLoopMode,
                 true)
             if (event.isNil()) {
@@ -116,10 +118,13 @@ function click(until, sent) {
                 const at = event.locationInWindow
                 return `${Math.round(at.x)} ${Math.round(whole.size.height - at.y)}`
             }
-            touches++
+            const type = Number(event.type)
+            seen[type] = (seen[type] || 0) + 1
             app.sendEvent(event)
         }
-        return `none in ${whole.size.width}x${whole.size.height}, ${touches} touch events`
+        const types = Object.entries(seen).map(([type, count]) => `${type}x${count}`).join(' ')
+        return `none in ${whole.size.width}x${whole.size.height}, ${first} window there at first and ${over()} at the end, ` +
+            `events ${types || 'none'}`
     } finally {
         window.orderOut($())
         window.close

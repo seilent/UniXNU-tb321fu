@@ -1159,13 +1159,14 @@ Each window opens 3 s before its mark and closes 1 s after. After the last mark 
 points for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back, a size smaller than the panel,
 which the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an almost clear
 window over the whole display and writes down where it was clicked, from the top left in points: the kernel's script
-taps the panel at pixel 400, 1000, which is 399, 219 in that frame. With `tb321fu-tour=2` the job takes this last step
-alone, at 695 s of uptime. Before each step the job reads `kern.tb321fu_heat` and skips the step at 90 degrees or more
-or with no value. The job reads it once a second while a window is open too, and closes the window at 100 degrees. The
-result, one word or error for each step and for the last one also `tap 399 219`, `tap none in 1598x998` with the touch
-events seen, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens
-both windows for a second on its runner, reads a click of its own at 399, 219, and runs the job there as at login, where
-it has to write `off` within 2 s.
+taps the panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them
+to AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. Before each step the job reads
+`kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second while a
+window is open too, and closes the window at 100 degrees. The result, one word or error for each step and for the last
+one also `tap 399 219`, `tap none in 1598x998` with whether this window or another lay on top at that place when it
+opened and at the end, and the count of each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log`
+with the boot's session id. The package run opens both windows for a second on its runner, reads a click of its own at
+399, 219, and runs the job there as at login, where it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
 with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local
