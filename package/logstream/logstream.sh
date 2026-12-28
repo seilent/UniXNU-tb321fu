@@ -325,5 +325,5 @@ waited=60
     printf '%s\n' "$session" >"$reported"
 } 2>&1 | LC_ALL=C /usr/bin/sed -l 's/[^ -~]//g' >/dev/console 2>&1 &
 exec /usr/bin/log stream --style compact \
-    --predicate 'process IN {"WindowServer", "loginwindow", "SecurityAgent", "Dock", "Finder", "WindowManager", "ControlCenter", "Setup Assistant", "mbuseragent", "Language Chooser", "UserNotificationCenter"} AND NOT (eventMessage CONTAINS "GestureEventCollector" OR eventMessage CONTAINS "Invalid event type")' \
+    --predicate 'process IN {"WindowServer", "loginwindow", "SecurityAgent", "Dock", "Finder", "WindowManager", "ControlCenter", "Setup Assistant", "mbuseragent", "Language Chooser", "UserNotificationCenter", "usermanagerd"} AND NOT (eventMessage CONTAINS "GestureEventCollector" OR eventMessage CONTAINS "Invalid event type")' \
     >/dev/console 2>&1

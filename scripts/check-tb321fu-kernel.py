@@ -73,7 +73,8 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
-TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n')
+TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n',
+         b'call-trace: pid %d call %u error %d, %#llx %#llx %#llx\n', b'call-trace: pid %d lookup error %d %s\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
            b'last swap %u ms, copy %u ms longest %u ms\n',
@@ -252,6 +253,8 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'),
          ('_sheng_boot_watchdog_policy', '_native_tb321fu_beat_start'), ('_beat_main', '_native_tb321fu_clock_write'),
          ('_bsd_init', '_native_key_store_start'),
          ('_proc_prepareexit', '_native_initproc_trace'), ('_proc_prepareexit', '_native_crash_exit_trace'),
+         ('_proc_prepareexit', '_native_failed_calls_print'), ('_unix_syscall', '_native_failed_call'),
+         ('_namei', '_native_failed_lookup'),
          (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),
          ('_bsd_autoconf', '_native_legacy_display_late_probe'),
          ('_native_legacy_display_probe', '_native_software_aes_load'),
@@ -801,7 +804,7 @@ def main():
           ' in the kernel; each with a changed byte refused')
     print('AppleKeyStore: ' + ', '.join(repr(text) for text in KEY_STORE) +
           ' in the kernel; each with a changed byte refused')
-    print('initproc and crash traces: ' + ', '.join(repr(text) for text in TRACE) +
+    print('initproc, crash and call traces: ' + ', '.join(repr(text) for text in TRACE) +
           ' in the kernel; each with a changed byte refused')
     print('text fixup: ' + ', '.join(repr(text) for text in FIXUP) + ' in the kernel; each with a changed byte refused')
     print('pictures and tour: ' + ', '.join(repr(text) for text in PICTURE + TOUR) +

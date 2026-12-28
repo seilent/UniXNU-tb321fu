@@ -523,13 +523,13 @@ def main():
                device / 'package/SourceRootPolicies.cpp', device / 'package/SourceRootBinding.cpp',
                device / 'package/BootWatchdogPolicy.c', device / 'package/BootLog.c', device / 'package/KeyStore.cpp',
                device / 'package/InitprocTrace.c', device / 'package/KeptClock.c',
-               device / 'package/Beat.c',
+               device / 'package/Beat.c', device / 'package/CallTrace.c',
                unixnu / 'kits/VerifiedRoot/src/verified_root.c',
                unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c', anchor]
     objcopy, objdump, nm = tool('llvm-objcopy'), tool('llvm-objdump'), tool('llvm-nm')
     objects, inputs = [], {}
     for source in sources:
-        bsd_file = source.name in ('BootWatchdogPolicy.c', 'InitprocTrace.c', 'KeptClock.c', 'Beat.c')
+        bsd_file = source.name in ('BootWatchdogPolicy.c', 'InitprocTrace.c', 'KeptClock.c', 'Beat.c', 'CallTrace.c')
         record = (bsd if bsd_file else c) if source.suffix == '.c' else cpp
         output = out / ((source.parent.name if source == unpatched else '') + source.stem + '.o')
         command = build.compile_command(record, source, output, includes, flags)
