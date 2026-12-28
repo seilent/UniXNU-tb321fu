@@ -2952,7 +2952,6 @@ static void runLadder(void *, wait_result_t)
         levelOne, levelTwo, levelThree, levelFour, levelFive, levelSix, levelSeven, levelEight, levelNine, levelTen};
     char fields[224];
     unsigned passed = 0;
-    IOSleep(10000);
     for (unsigned level = 1; level <= ladder.last; level++) {
         if (level != 3) {
             printf("tb321fu gpu: level %u start\n", level);

@@ -581,28 +581,28 @@ The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb91
 IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
 The Adreno 750 GPU has no chip id register: its identity comes from the device tree. With `tb321fu-gpu=<n>` the late
-probe also starts `package/gpu/Gpu.cpp` on a thread of its own. After 10 s it climbs the GPU's power ladder to level
-`<n>`, 1 to 10, and prints one `tb321fu gpu: level <n> ok, ...` line per level, or `refused (<reason>)` on the level
-that stops it. Every level but 3 starts with a `tb321fu gpu: level <n> start` line. Level 1 only reads: the GCC's GPU
-clock branches and its GPLL0 vote, the GPU clock controller's power and clock registers when its configuration clock
-counts as on, the state of the apps RSC's DRV 2 and its TCS 0, whether the GIC has the apps RSC's interrupts enabled,
-and the CX level resource `cx.lvl` in the AOP's command database. Level 2 turns the configuration clock
-`gcc_gpu_cfg_ahb_clk` on, as Linux's clock driver does at start, and it has no clock source to set. It then reads the
-GPU clock controller's words and the configuration clock again, and refuses only when the enable bit stays clear, the
-configuration clock or the CX power word reads ffffffff, or a window does not map. Under hardware clock gating the
-configuration clock reads as off while nothing uses it, so with its enable and gating bits set it counts as on at levels
-1 and 2, as in Linux, which never reads its off bit. Level 3 votes `cx.lvl` through TCS 0 at 0x180, the level the
-tablet's own device tree gives the GPU clock controller's CX supply, only when `cx.lvl` lists that level and none of the
-apps RSC's interrupts is enabled. It then powers the GPU's CX domain and turns on the GPU SMMU's clocks in its device
-tree order. Before the AHB clock it sets the GPU clock controller's hub clock to 200 MHz from GPLL0, the rate Linux's
-GPU driver sets for this GPU. Its AHB step line also shows `gpu_cc_crc_ahb_clk`, `gpu_cc_hub_aon_clk`,
-`gpu_cc_hub_cx_int_clk`, `gpu_cc_cxo_aon_clk` and `gpu_cc_demet_clk`, read before the AHB clock's write. Linux sets the
-AHB clock's enable bit, waits 10 us and reads nothing back, and on this tablet Linux runs the GPU's management unit
-(GMU) and the GPU SMMU while that bit reads clear. So level 3 counts the AHB clock as on when its word is not ffffffff
-and its off bit is clear, and it prints the enable bit without testing it. That test and the order of the SMMU read
-follow breezeczz/UniXNU-caihong: the read starts with the first identity register and refuses when it reads 0 or
-ffffffff, before the other two identity registers and the control and fault registers. Linux's probe of this SMMU finds
-24 stream match groups and 22 context banks, the low bytes of the first two identity registers.
+probe also starts `package/gpu/Gpu.cpp` on a thread of its own. The thread climbs the GPU's power ladder to level `<n>`,
+1 to 10, and prints one `tb321fu gpu: level <n> ok, ...` line per level, or `refused (<reason>)` on the level that stops
+it. Every level but 3 starts with a `tb321fu gpu: level <n> start` line. Level 1 only reads: the GCC's GPU clock
+branches and its GPLL0 vote, the GPU clock controller's power and clock registers when its configuration clock counts as
+on, the state of the apps RSC's DRV 2 and its TCS 0, whether the GIC has the apps RSC's interrupts enabled, and the CX
+level resource `cx.lvl` in the AOP's command database. Level 2 turns the configuration clock `gcc_gpu_cfg_ahb_clk` on,
+as Linux's clock driver does at start, and it has no clock source to set. It then reads the GPU clock controller's words
+and the configuration clock again, and refuses only when the enable bit stays clear, the configuration clock or the CX
+power word reads ffffffff, or a window does not map. Under hardware clock gating the configuration clock reads as off
+while nothing uses it, so with its enable and gating bits set it counts as on at levels 1 and 2, as in Linux, which
+never reads its off bit. Level 3 votes `cx.lvl` through TCS 0 at 0x180, the level the tablet's own device tree gives the
+GPU clock controller's CX supply, only when `cx.lvl` lists that level and none of the apps RSC's interrupts is enabled.
+It then powers the GPU's CX domain and turns on the GPU SMMU's clocks in its device tree order. Before the AHB clock it
+sets the GPU clock controller's hub clock to 200 MHz from GPLL0, the rate Linux's GPU driver sets for this GPU. Its AHB
+step line also shows `gpu_cc_crc_ahb_clk`, `gpu_cc_hub_aon_clk`, `gpu_cc_hub_cx_int_clk`, `gpu_cc_cxo_aon_clk` and
+`gpu_cc_demet_clk`, read before the AHB clock's write. Linux sets the AHB clock's enable bit, waits 10 us and reads
+nothing back, and on this tablet Linux runs the GPU's management unit (GMU) and the GPU SMMU while that bit reads clear.
+So level 3 counts the AHB clock as on when its word is not ffffffff and its off bit is clear, and it prints the enable
+bit without testing it. That test and the order of the SMMU read follow breezeczz/UniXNU-caihong: the read starts with
+the first identity register and refuses when it reads 0 or ffffffff, before the other two identity registers and the
+control and fault registers. Linux's probe of this SMMU finds 24 stream match groups and 22 context banks, the low bytes
+of the first two identity registers.
 
 Level 4 votes the MX level resource `mx.lvl` at 0x180 the same way, the level the tablet's own device tree gives the GPU
 clock controller's MX supply. It then starts the clock controller's PLL1 at Linux's configuration, 520 MHz, unless it
