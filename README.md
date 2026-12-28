@@ -571,7 +571,8 @@ With `tb321fu-tour=1` the kernel runs a test script without a person at the tabl
 same directory, a line for each step with its time in milliseconds since boot: `picture <name>` takes a picture of the
 panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one finger, and `drag <x> <y>
 <x> <y> <pass ms> <total ms> <report ms>` moves one finger to a place and back without lifting. The last number is the
-time between two touch reports, 8 ms when absent or 0. A script with an unknown form, a step out of order, a mark or a
+time between two touch reports, 8 ms when absent or 0. `restart.txt` opens System Settings from the Apple menu, scrolls
+its side list, moves its window and then taps Restart. A script with an unknown form, a step out of order, a mark or a
 touch inside another, or a picture inside a mark or less than 5 s before one is refused with its line number. The touch
 thread adds the scripted finger to the controller's own contacts as contact 10, at each turn of its loop that comes at
 least that time after the last report, so the rest of the path is that of a finger. A mark prints seven `tb321fu mark:`
