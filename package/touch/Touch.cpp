@@ -34,7 +34,6 @@ extern "C" volatile uint64_t native_ufs_touch_pa __attribute__((weak_import));
 extern "C" volatile uint32_t native_ufs_touch_bytes __attribute__((weak_import));
 extern "C" const char *native_ufs_touch_error __attribute__((weak_import));
 extern "C" IOReturn native_ufs_touch_faults(uint32_t words[9]) __attribute__((weak_import));
-extern "C" int tb321fu_usb_console_shipped(unsigned ms);
 extern "C" int native_tb321fu_tasks_bind(int cpu);
 
 static const uint32_t kTouchFirmwareMode = 0644, kTouchFirmwareBytes = 196608;
@@ -59,7 +58,7 @@ static const uint32_t kGpiIrq = 1u << 25, kSe4Irq = 1u << 5, kPdcIrq = 1u << 22;
 static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000, kGradeMs = 1000;
 static const unsigned kGpiiId = 2, kContactLines = 64, kPublishLines = 8, kBelow = 4, kFaultWords = 9;
 static const int kTouchCpu = 5, kBeatCpu = 6, kBeatPending = -2;
-static const uint32_t kBeatMs = 20, kBeats = 100, kBindMs = 1000, kDrainMs = 1000;
+static const uint32_t kBeatMs = 20, kBeats = 100, kBindMs = 1000;
 static const uint64_t kPhaseNone = UINT64_MAX;
 static const uint64_t kGpiiChannels = touch::gpiChannel(kGpiiId, 0), kGpiiEvents = touch::gpiEvent(kGpiiId);
 static const uint64_t kGpiiDoorbells = touch::gpiDoorbell(kGpiiId, 0);
@@ -350,7 +349,7 @@ static bool walk(uint32_t tre, uint32_t length, touch::Event &found)
     return done;
 }
 
-static void firstEvent(uint64_t deadline, uint64_t stored, int drained)
+static void firstEvent(uint64_t deadline, uint64_t stored)
 {
     const uint32_t *at =
         reinterpret_cast<const uint32_t *>(gpi.va + touch::kEventRing + touch::kElement * gpi.ring.read);
@@ -364,8 +363,8 @@ static void firstEvent(uint64_t deadline, uint64_t stored, int drained)
         IODelay(10);
     }
     phaseSet(3);
-    printf("tb321fu touch: event 0 %08x %08x %08x %08x, at %u ms, %u us after the store, drained %d ms\n", words[0],
-           words[1], words[2], words[3], uptimeMs(), sinceUs(stored), drained);
+    printf("tb321fu touch: event 0 %08x %08x %08x %08x, at %u ms, %u us after the store\n", words[0], words[1],
+           words[2], words[3], uptimeMs(), sinceUs(stored));
     const uint32_t type = mmioRead(gpi.glob, globWord(touch::kTypeIrq));
     const uint32_t rp = mmioRead(gpi.events, touch::kRpLow);
     printf("tb321fu touch: type %08x rp %08x\n", type, rp);
@@ -398,16 +397,10 @@ static int send(uint32_t length, bool duplex)
     }
     const uint32_t doorbell = ringIova(touch::kTxRing, gpi.tx);
     const bool first = gpi.first;
-    int drained = 0;
     gpi.first = false;
     if (first) {
         printf("tb321fu touch: doorbell a1a000 %08x, tre %08x, at %u ms\n", doorbell,
                static_cast<uint32_t>(touch::partIova(gpi.iova, tre)), uptimeMs());
-        phaseSet(1);
-        drained = tb321fu_usb_console_shipped(kDrainMs);
-        if (drained < 0) {
-            refuse("console drain");
-        }
         phaseSet(2);
     }
     mmioWrite(gpi.doorbells, doorbellWord(0), doorbell);
@@ -416,7 +409,7 @@ static int send(uint32_t length, bool duplex)
     nanoseconds_to_absolutetime((2ull * length * 8 * 1000000000ull) / gpi.hz + 200000000ull, &deadline);
     deadline += stored;
     if (first) {
-        firstEvent(deadline, stored, drained);
+        firstEvent(deadline, stored);
     }
     touch::Event event = {};
     bool done = false;

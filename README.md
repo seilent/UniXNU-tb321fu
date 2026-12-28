@@ -149,15 +149,14 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   pin's mode and size. `_native_touch_load`, `_native_touch_start` and `_native_gpu_ladder` are defined,
   `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the touch device's static
   initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel
-  holds the `tb321fu-touch` string, the 38 `tb321fu touch:` line formats and the names of the touch thread's 34
+  holds the `tb321fu-touch` string, the 38 `tb321fu touch:` line formats and the names of the touch thread's 33
   refusals, so the touch thread, its beat thread and its HID device are compiled in. `_native_ufs_touch_stream`,
   `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`,
   `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds
   the `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
   stream route and the touch banks, so ShengUfs's two touch streams are compiled in. `ArmSmmu4KBuild`,
   `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references
-  the storage build finds in `NativeUfs.o`. `_tb321fu_usb_console_shipped` is defined, so the USB console's wait before
-  the first touch transfer is compiled in. The kernel holds the name and the sha256 of the touch firmware that
+  the storage build finds in `NativeUfs.o`. The kernel holds the name and the sha256 of the touch firmware that
   `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's
   performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and
   refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`,
@@ -258,16 +257,16 @@ these rules, and `scripts/ufs-cases/Hold.cpp` runs them at every build. A `tb321
 reason, and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the kernel resets
 at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
 `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
-the log on Data, stops the other cores and makes the call. In a panic it does nothing, so the panic text stays until the
-bite. The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At
-once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then
-counts a sign of life when a process named WindowServer has the process id of a minute ago. A write that does not come
-back, a missing WindowServer and one that restarts within about a minute each time therefore end the pings. A
-WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can start no new
-process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's
-clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it, right
-after the Data mount, to 240 s after the time in the first line of that file when that is later. A missing or odd file
-changes nothing.
+the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in the `tb321fu power:`
+line before that wait, so the log holds it. In a panic it does nothing, so the panic text stays until the bite. The sign
+of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At once and then
+every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then counts a sign
+of life when a process named WindowServer has the process id of a minute ago. A write that does not come back, a missing
+WindowServer and one that restarts within about a minute each time therefore end the pings. A WindowServer that hangs
+but lives does not, nor one that restarts more slowly, nor a system that can start no new process while WindowServer
+lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's
+build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it, right after the Data mount, to 240 s
+after the time in the first line of that file when that is later. A missing or odd file changes nothing.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -687,10 +686,10 @@ Before the first transfer the thread binds itself to core 5 and starts a beat th
 beat thread prints a `tb321fu touch: beat` line every 20 ms, 100 at most, with the touch thread's phase and the time
 since the phase began, and stops once the identify read ends or the touch thread refuses. A beat thread that does not
 get core 6 ends with no line, and a core that is not running stops the touch thread.
-The identify read's first transfer prints its doorbell, then waits up to 1000 ms until the USB console has sent every
-byte placed before the wait. Then the thread rings the doorbell and reads the event ring's first element from memory
-every 10 us until the GPI writes it, before any GPI register read, and prints the element and the first `TYPE_IRQ` and
-RP words it reads.
+The identify read's first transfer prints its doorbell, rings it and reads the event ring's first element from memory
+every 10 us until the GPI writes it, before any GPI register read. The thread then prints the element and the first
+`TYPE_IRQ` and RP words it reads. No step waits for the USB console, so touch needs no `usb-console=1` and no host at
+the cable.
 
 The first transfers read the controller's identity, state and version, with no write. A controller that already runs
 takes no upload. Otherwise the thread reads `firmware/novatek_ts_boe_fw.bin` from the GPU addon, refuses it unless its
@@ -1095,11 +1094,6 @@ is opened and drops them when it is closed; the console answers these requests a
 never opened, 3 when it opened and sent nothing.
 
 The console cuts a kernel line after 255 bytes. Lines from user space, such as launchd's, arrive whole.
-
-`tb321fu_usb_console_shipped` waits, 1 ms a poll and up to the time it is given, until the host has taken every byte
-placed in the console's ring before the call. The call returns the time it waited, -1 at the bound, -2 when the console
-is not running or not configured, and -3 when a line was dropped meanwhile. The touch thread calls it before its first
-transfer (Kernel).
 
 The port needs read access for the user, and ModemManager kept off it:
 

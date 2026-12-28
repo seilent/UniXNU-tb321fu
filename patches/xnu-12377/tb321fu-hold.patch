@@ -247,10 +247,10 @@ index 0000000..9d0a4d6
 +}
 diff --git a/osfmk/arm64/tb321fu_power.c b/osfmk/arm64/tb321fu_power.c
 new file mode 100644
-index 0000000..f99641e
+index 0000000..6cbf0df
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_power.c
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,89 @@
 +// SPDX-License-Identifier: MIT
 +#include <arm/cpu_data_internal.h>
 +#include <arm64/tb321fu_hold.h>
@@ -266,7 +266,6 @@ index 0000000..f99641e
 +#define TB321FU_POWER_LOG_MS	5000U
 +
 +extern void tb321fu_usb_console_panic_drain(void);
-+extern int tb321fu_usb_console_shipped(unsigned ms);
 +
 +volatile uint32_t tb321fu_power_returned;
 +
@@ -290,12 +289,10 @@ index 0000000..f99641e
 +	if (function == 0) {
 +		return -1;
 +	}
-+	printf("tb321fu power: %s asked\n", type == kPEHaltCPU ? "halt" : "restart");
++	printf("tb321fu power: %s asked, PSCI %x\n", type == kPEHaltCPU ? "halt" : "restart", function);
 +	for (; waited < TB321FU_POWER_LOG_MS && boot_log_rounds - rounds < 2; waited += 100) {
 +		delay_for_interval(100, NSEC_PER_MSEC);
 +	}
-+	printf("tb321fu power: PSCI %x after %u ms\n", function, waited);
-+	(void)tb321fu_usb_console_shipped(500);
 +	disable_preemption();
 +	for (int cpu = 0; cpu <= ml_get_max_cpu_number(); cpu++) {
 +		if (cpu != cpu_number() && CpuDataEntries[cpu].cpu_data_vaddr != NULL) {
