@@ -1,0 +1,79 @@
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index 3ba58b3..be422c8 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-28: a core of the migration mask leaves queued threads to the other cores. */
++/* Changed by UniXNU-tb321fu on 2026-12-29: the longest sleep of one watched thread is kept with the thread that ended it. */
+ /*
+  * @OSF_FREE_COPYRIGHT@
+  */
+@@ -114,6 +115,7 @@
+ #include <kern/waitq.h>
+ #include <kern/policy_internal.h>
+ #include <kern/tb321fu_leave.h>
++#include <kern/tb321fu_wake.h>
+ 
+ #include <vm/pmap.h>
+ #include <vm/vm_kern.h>
+@@ -150,12 +152,33 @@ static struct {
+ 	_Atomic uint64_t task;
+ } __attribute__((aligned(128))) tb321fu_on_core[MAX_CPUS];
+ static uint64_t tb321fu_sent_at[MAX_CPUS];
++volatile uint64_t tb321fu_wake_watched __attribute__((aligned(128)));
++struct tb321fu_wake tb321fu_wake_longest __attribute__((aligned(128)));
+ static bool tb321fu_declined[MAX_CPUS];
+ enum {
+ 	TB321FU_DECLINED, TB321FU_SENT, TB321FU_TOOK, TB321FU_PRESSED,
+ 	TB321FU_SIGNALS, TB321FU_OVER_1_MS, TB321FU_OVER_10_MS
+ };
+ 
++static void
++tb321fu_woken(thread_t thread, thread_t waker, bool interrupt)
++{
++	if ((uint64_t)(uintptr_t)thread != tb321fu_wake_watched) {
++		return;
++	}
++	const uint64_t now = mach_absolute_time(), stopped = thread->last_run_time;
++	if (now <= stopped || now - stopped <= tb321fu_wake_longest.slept) {
++		return;
++	}
++	tb321fu_wake_longest = (struct tb321fu_wake){
++		.slept = now - stopped,
++		.at = now,
++		.thread = (uint64_t)(uintptr_t)waker,
++		.task = (uint64_t)(uintptr_t)get_threadtask(waker),
++		.interrupt = interrupt,
++	};
++}
++
+ static void
+ tb321fu_signal_seen(processor_t processor)
+ {
+@@ -1049,6 +1072,7 @@ thread_unblock(
+ 		timer_start(&thread->runnable_timer, ctime);
+ 
+ 		ready_for_runq = TRUE;
++		tb321fu_woken(thread, cthread, aticontext);
+ 
+ 		if (old_thread_state & TH_WAIT_REPORT) {
+ 			(*thread->sched_call)(SCHED_CALL_UNBLOCK, thread);
+diff --git a/osfmk/kern/tb321fu_wake.h b/osfmk/kern/tb321fu_wake.h
+new file mode 100644
+index 0000000..0a479a3
+--- /dev/null
++++ b/osfmk/kern/tb321fu_wake.h
+@@ -0,0 +1,11 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <stdint.h>
++
++struct tb321fu_wake {
++	uint64_t slept, at, thread, task;
++	uint32_t interrupt;
++};
++
++extern volatile uint64_t tb321fu_wake_watched;
++extern struct tb321fu_wake tb321fu_wake_longest;

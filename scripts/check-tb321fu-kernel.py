@@ -24,7 +24,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
            '_native_tb321fu_tour_size', '_sysctl__kern_tb321fu_tour_size',
            '_native_tb321fu_picture', '_boot_log_picture', '_native_tb321fu_tour_start', '_native_tb321fu_tour_touch',
-           '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
+           '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest', '_tb321fu_wake_watched',
            '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts', '_tb321fu_smc',
            '_tb321fu_power_returned', '_tb321fu_power_reset_now', '_tb321fu_wdt_beats', '_native_tb321fu_heat_map',
            '_native_tb321fu_clock_set', '_native_tb321fu_clock_write', '_native_tb321fu_beat_start',
@@ -109,6 +109,9 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
            b'[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms '
            b'ones=%llu oneus=%llu mores=%llu moreus=%llu\0',
+           b'[start] late=%u frames=%llu copier=%llu,%u kernel=%llu,%u server=%llu,%u other=%llu,%u '
+           b'interrupt=%llu,%u ms tick=%llu shown=%llu grid=%llu queued=%llu,%llu,%llu,%llu off=%u after=%u ms '
+           b'ticks=%u\0',
            b'tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n',
            b'tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n',
            b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n',

@@ -15,6 +15,7 @@
 #include <kern/spl.h>
 #include <kern/task.h>
 #include <kern/tb321fu_leave.h>
+#include <kern/tb321fu_wake.h>
 #include <kern/thread.h>
 #include <kern/waitq.h>
 #include <mach/machine.h>
@@ -40,6 +41,10 @@
 #define TASKS_CLOCK_ADDS 1000000U
 #define TASKS_CLOCK_TRIES 3
 #define TASKS_CLOCK_QUIET_NS (100ULL * NSEC_PER_MSEC)
+#define TASKS_NEAR_NS (500ULL * NSEC_PER_USEC)
+#define TASKS_GRID_NS (NSEC_PER_SEC / 60)
+#define TASKS_REST_NS (100ULL * NSEC_PER_MSEC)
+#define TASKS_LATE_NS (25ULL * NSEC_PER_MSEC)
 #define TASKS_MEMORY_BYTES (8U << 20)
 #define TASKS_MEMORY_LINE 8U
 #define TASKS_MEMORY_LINES (TASKS_MEMORY_BYTES / (8 * TASKS_MEMORY_LINE))
@@ -149,6 +154,13 @@ static uint32_t tasks_accept_cpu[TASKS_CPUS];
 static uint64_t tasks_accept_at;
 static uint64_t tasks_placed[3];
 static uint64_t tasks_bins[13];
+enum { TASKS_BY_COPIER, TASKS_BY_KERNEL, TASKS_BY_SERVER, TASKS_BY_OTHER, TASKS_BY_INTERRUPT, TASKS_BYS };
+enum { TASKS_EVENTS = 8, TASKS_QUEUED = 4 };
+static struct tasks_sleeps {
+	uint64_t frames, wakes[TASKS_BYS], slept[TASKS_BYS], tick, shown, grid, queued[TASKS_QUEUED], off, after;
+} tasks_starts[2];
+static uint32_t tasks_events[2];
+static uint64_t tasks_ticks[TASKS_EVENTS], tasks_shown[TASKS_EVENTS];
 static struct tasks_total tasks_totals[TASKS_ENTRIES];
 static uint32_t tasks_total_count;
 extern volatile uint32_t tb321fu_sched_rule;
@@ -221,8 +233,86 @@ native_tb321fu_tasks_copy_thread(void)
 	return thread == kept;
 }
 
+void
+native_tb321fu_tasks_event(int shown)
+{
+	uint64_t *const events = shown ? tasks_shown : tasks_ticks;
+	const uint32_t at = __atomic_fetch_add(&tasks_events[shown != 0], 1, __ATOMIC_RELAXED) % TASKS_EVENTS;
+	__atomic_store_n(&events[at], mach_absolute_time(), __ATOMIC_RELEASE);
+}
+
+static int
+tasks_near(uint64_t *events, uint64_t at, uint64_t near)
+{
+	for (unsigned i = 0; i < TASKS_EVENTS; i++) {
+		const uint64_t event = __atomic_load_n(&events[i], __ATOMIC_ACQUIRE);
+		if (event && (at > event ? at - event : event - at) <= near) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static void
-tasks_bin(uint32_t submitted, int known)
+tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting)
+{
+	static uint64_t before;
+	const struct tb321fu_wake wake = tb321fu_wake_longest;
+	uint64_t rest = 0, near = 0, grid = 0, late = 0;
+	tb321fu_wake_longest = (struct tb321fu_wake){0};
+	__atomic_store_n(&tb321fu_wake_watched, (uint64_t)(uintptr_t)current_thread(), __ATOMIC_RELEASE);
+	nanoseconds_to_absolutetime(TASKS_REST_NS, &rest);
+	nanoseconds_to_absolutetime(TASKS_LATE_NS, &late);
+	nanoseconds_to_absolutetime(TASKS_NEAR_NS, &near);
+	nanoseconds_to_absolutetime(TASKS_GRID_NS, &grid);
+	if (!wake.slept || gap > rest) {
+		before = wake.at;
+		return;
+	}
+	const uint64_t copier = (uint64_t)(uintptr_t)__atomic_load_n(&tasks_copier, __ATOMIC_ACQUIRE);
+	const int by = wake.interrupt ? TASKS_BY_INTERRUPT :
+	    copier && wake.thread == copier ? TASKS_BY_COPIER :
+	    wake.task == (uint64_t)(uintptr_t)kernel_task ? TASKS_BY_KERNEL :
+	    wake.task == (uint64_t)(uintptr_t)current_task() ? TASKS_BY_SERVER : TASKS_BY_OTHER;
+	const uint64_t since = before && wake.at > before ? wake.at - before : 0;
+	struct tasks_sleeps *const start = &tasks_starts[gap > late];
+	start->frames++;
+	start->wakes[by]++;
+	start->slept[by] += wake.slept;
+	start->off += gap > ran ? gap - ran : 0;
+	start->after += accepted > wake.at ? accepted - wake.at : 0;
+	start->tick += tasks_near(tasks_ticks, wake.at, near);
+	start->shown += tasks_near(tasks_shown, wake.at, near);
+	start->grid += since > near && (since + near) % grid <= 2 * near;
+	before = wake.at;
+	for (unsigned i = 0; i < TASKS_EVENTS; i++) {
+		waiting += __atomic_load_n(&tasks_shown[i], __ATOMIC_ACQUIRE) > wake.at;
+	}
+	start->queued[waiting < TASKS_QUEUED ? waiting : TASKS_QUEUED - 1]++;
+}
+
+int
+native_tb321fu_tasks_start_row(unsigned late, char *row, size_t bytes)
+{
+	const struct tasks_sleeps start = tasks_starts[late];
+	if (!start.frames) {
+		return 0;
+	}
+	uint32_t slept[TASKS_BYS];
+	for (unsigned i = 0; i < TASKS_BYS; i++) {
+		slept[i] = tasks_ms(start.slept[i]);
+	}
+	return snprintf(row, bytes, "[start] late=%u frames=%llu copier=%llu,%u kernel=%llu,%u server=%llu,%u other=%llu,%u "
+	    "interrupt=%llu,%u ms tick=%llu shown=%llu grid=%llu queued=%llu,%llu,%llu,%llu off=%u after=%u ms ticks=%u",
+	    late, start.frames, start.wakes[TASKS_BY_COPIER], slept[TASKS_BY_COPIER], start.wakes[TASKS_BY_KERNEL],
+	    slept[TASKS_BY_KERNEL], start.wakes[TASKS_BY_SERVER], slept[TASKS_BY_SERVER], start.wakes[TASKS_BY_OTHER],
+	    slept[TASKS_BY_OTHER], start.wakes[TASKS_BY_INTERRUPT], slept[TASKS_BY_INTERRUPT], start.tick, start.shown,
+	    start.grid, start.queued[0], start.queued[1], start.queued[2], start.queued[3], tasks_ms(start.off),
+	    tasks_ms(start.after), __atomic_load_n(&tasks_events[0], __ATOMIC_RELAXED));
+}
+
+static void
+tasks_bin(uint32_t submitted, int known, uint32_t waiting)
 {
 	static uint32_t submits;
 	static uint64_t spent, last;
@@ -236,6 +326,7 @@ tasks_bin(uint32_t submitted, int known)
 	tasks_bins[4 + bin] += now > spent ? now - spent : 0;
 	tasks_bins[8 + bin] += known ? submitted - submits : 0;
 	tasks_bins[12] += !known;
+	tasks_start(accepted, accepted - last, now > spent ? now - spent : 0, waiting);
 	last = accepted;
 	spent = now;
 	submits = known ? submitted : submits;
@@ -250,13 +341,13 @@ native_tb321fu_tasks_bins(uint64_t bins[13])
 }
 
 void
-native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known)
+native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known, uint32_t waiting)
 {
 	__atomic_store_n(&tasks_accept_at, mach_absolute_time(), __ATOMIC_RELAXED);
 	if (!native_tb321fu_tasks_copy_thread()) {
 		return;
 	}
-	tasks_bin(submitted, known);
+	tasks_bin(submitted, known, waiting);
 	const thread_t thread = current_thread();
 	disable_preemption();
 	const processor_t processor = current_processor();

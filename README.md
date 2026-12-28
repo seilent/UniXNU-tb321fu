@@ -123,14 +123,14 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   rows, first half swap, held copies, held waits, copy parts, copy slices, copy fences, copy gpu waits, copy rows, copy
   skips, copy band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait,
   shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first
-  shot lines, of the log's `[show]`, `[touch]` and `[memory]` rows, of its copy helpers' starts and their silence, the
-  panic texts of the copier and the helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-slices`,
-  `fb-half-turns`, `fb-map`, `tb321fu-memory`, `tb321fu-l3` and `tb321fu-cores` strings, so the display, its report
-  lines, the core preference, the row compare, the held copies, their checks, the copier's core and its helpers are
-  compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu
-  heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
-  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  shot lines, of the log's `[show]`, `[start]`, `[touch]` and `[memory]` rows, of its copy helpers' starts, their
+  silence, the panic texts of the copier and the helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`,
+  `fb-half-slices`, `fb-half-turns`, `fb-map`, `tb321fu-memory`, `tb321fu-l3` and `tb321fu-cores` strings, so the
+  display, its report lines, the core preference, the row compare, the held copies, their checks, the copier's core and
+  its helpers are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds
+  the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are
+  compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:`
+  formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -345,10 +345,20 @@ tried the store, its `D st=` row. Once the touch controller has sent a frame or 
 gives the frames, those with a good finger state, those of a reset, the contacts, the firmware reloads and failed
 reloads since the boot, and the result of the touch reset test. Once a frame has been shown, the `[show]` row gives the
 totals since the boot: the frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`),
-the time from a frame's acceptance to its copy (`wait`), the time of its copy (`copy`) the CPU time of WindowServer's
-swap thread, and the copies and their time on one core (`ones`, `oneus`) and on more (`mores`, `moreus`). The difference
-of two slots is what happened between them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and
-stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a row.
+the time from a frame's acceptance to its copy (`wait`), the time of its copy (`copy`), the CPU time of WindowServer's
+swap thread, and the copies and their time on one core (`ones`, `oneus`) and on more (`mores`, `moreus`). The two
+`[start]` rows show what WindowServer's swap thread waited for between two frames, `late=0` for frames up to 25 ms after
+the last one and `late=1` for those 25 to 100 ms after it. `patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest
+sleep of that thread since the last frame and the thread that ended it. `frames` counts the frames with such a sleep. A
+row gives the number and the summed time of these sleeps by what ended them: the copier, another kernel thread (timers
+and the display tick included), a WindowServer thread, a thread of another process or an interrupt. `tick` counts the
+sleeps that ended within 0.5 ms of a display tick and `shown` those that ended within 0.5 ms of the end of a copy.
+`grid` counts those that ended a multiple of 1/60 s after the previous frame's sleep ended, within 0.5 ms. About 6
+percent do so by chance. `queued` counts the frames with 0, 1, 2 and more earlier frames not yet on the panel when the
+sleep ended. `off` is the whole time the thread did not run, and `after` the time from the end of the sleep to the
+frame, with later waits. `ticks` is the number of display ticks since the boot. The difference of two slots is what
+happened between them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and stops for good with a
+`tb321fu log:` line when the GPT changed or after 3 write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -1315,9 +1325,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
   `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
   `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`,
-  `tb321fu-avoided-cores.patch`, `tb321fu-failed-calls.patch` and the `osfmk/conf/files.arm64` and
-  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
-  with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch` and the
+  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
+  changes to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
   `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
   under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
@@ -1391,7 +1401,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
-  `patches/xnu-12377/tb321fu-avoided-cores.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
+  `patches/xnu-12377/tb321fu-avoided-cores.patch`, `osfmk/kern/tb321fu_wake.h` of
+  `patches/xnu-12377/tb321fu-swap-wake.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
   `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`, `package/Beat.c` and
   `package/CallTrace.c`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
   `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes

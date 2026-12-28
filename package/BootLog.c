@@ -24,6 +24,7 @@ extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, 
   native_data_persist_syncs, native_data_persist_errors, native_data_persist_first_lba, native_data_persist_present;
 extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8], native_legacy_slice_modes[2][3];
 extern int native_tb321fu_memory_row(unsigned after, char *row, size_t bytes);
+extern int native_tb321fu_tasks_start_row(unsigned late, char *row, size_t bytes);
 extern void native_tb321fu_touch_counts(uint32_t *);
 extern void native_tb321fu_tasks_swap_thread(int *, uint64_t *, int *, uint32_t *, uint32_t *, uint32_t *, int *);
 
@@ -141,6 +142,8 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
              (unsigned long long)(spent[0] / 1000), (unsigned long long)native_legacy_slice_modes[1][0],
              (unsigned long long)(spent[1] / 1000));
     at = put(out, at, cap, row, sizeof row);
+    for (unsigned after = 0; after < 2; ++after)
+      if (native_tb321fu_tasks_start_row(after, row, sizeof row)) at = put(out, at, cap, row, sizeof row);
   }
   uint32_t touch[8] = {0};
   native_tb321fu_touch_counts(touch);

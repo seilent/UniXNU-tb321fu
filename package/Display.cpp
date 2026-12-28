@@ -52,7 +52,8 @@ extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" int native_tb321fu_tasks_copy_thread(void);
-extern "C" void native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known);
+extern "C" void native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known, uint32_t waiting);
+extern "C" void native_tb321fu_tasks_event(int shown);
 extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired);
 extern "C" void native_tb321fu_tasks_swap_cores(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
@@ -550,6 +551,9 @@ void native_legacy_vsync_observed(unsigned event, unsigned hz)
 {
     __atomic_fetch_add(&native_legacy_vsync_events, 1, __ATOMIC_RELAXED);
     native_legacy_vsync_hz = hz;
+    if (event == 1) {
+        native_tb321fu_tasks_event(0);
+    }
 }
 
 void native_legacy_swap_validation_observed(bool accepted, unsigned reason, const void *request, const void *surface)
@@ -560,7 +564,8 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
         lastSwap = mach_absolute_time();
         uint32_t submitted = 0, retired = 0;
         const bool known = native_adreno_fences(&submitted, &retired);
-        native_tb321fu_tasks_swap_accepted(submitted, known);
+        const uint32_t waiting = native_legacy_swap_accepted_count - 1 - native_legacy_retirement_calls;
+        native_tb321fu_tasks_swap_accepted(submitted, known, waiting);
     } else {
         __atomic_fetch_add(&native_legacy_swap_rejected_count, 1, __ATOMIC_RELAXED);
         native_legacy_swap_rejected_reason = reason;
@@ -664,6 +669,7 @@ void native_legacy_transfer_observed(IOReturn status, const void *request, uint6
     __atomic_fetch_add(&native_legacy_transfer_calls, 1, __ATOMIC_RELAXED);
     if (status == kIOReturnSuccess) {
         native_legacy_swap_stage(2);
+        native_tb321fu_tasks_event(1);
     }
     native_legacy_transfer_status = status;
 }
