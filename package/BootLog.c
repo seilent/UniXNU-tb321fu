@@ -24,6 +24,7 @@ extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, 
   native_data_persist_syncs, native_data_persist_errors, native_data_persist_first_lba, native_data_persist_present;
 extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8], native_legacy_slice_modes[2][3];
 extern int native_tb321fu_memory_row(unsigned after, char *row, size_t bytes);
+extern uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes);
 extern int native_tb321fu_tasks_start_row(unsigned late, char *row, size_t bytes);
 extern void native_tb321fu_touch_counts(uint32_t *);
 extern void native_tb321fu_tasks_swap_thread(int *, uint64_t *, int *, uint32_t *, uint32_t *, uint32_t *, int *);
@@ -33,7 +34,7 @@ extern struct boot_log_msgbuf *msgbufp;
 
 enum {LogBlock = 4096, LogMsgFirst = 1, LogMsgBlocks = 32, LogSlotFirst = 33, LogSlotBlocks = 1, LogSlotCount = 1024,
       LogPictureFirst = LogSlotFirst + LogSlotCount * LogSlotBlocks, LogPeriodMs = 2000, LogStepMs = 100,
-      LogMaxErrors = 3};
+      LogMarkRoom = 160, LogMaxErrors = 3};
 
 struct boot_log_header {
   char magic[8];
@@ -154,6 +155,13 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
   }
   for (unsigned after = 0; after < 2; ++after)
     if (native_tb321fu_memory_row(after, row, sizeof row)) at = put(out, at, cap, row, sizeof row);
+  static uint32_t next;
+  for (uint32_t first = next, index = first; index - first < native_tb321fu_mark_row_read(index, row, sizeof row);
+       ++index) {
+    if (at + strnlen(row, sizeof row) + LogMarkRoom > cap) break;
+    at = put(out, at, cap, row, sizeof row);
+    next = index + 1;
+  }
   snprintf(row, sizeof row, "[log] rounds=%u errors=%u gpt=%x/%x", h->rounds, h->write_errors, h->gpt_open,
            h->gpt_last);
   return put(out, at, cap, row, sizeof row);

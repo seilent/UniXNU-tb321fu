@@ -73,7 +73,12 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'%d %u, lowest running %u %u %u %u MHz\n',
         b'tb321fu mark: %.24s, frames 0 %u 1 %u 2 %u more %u periods of 60 Hz after the last, swap thread %u %u %u %u '
         b'us, submits %u %u %u %u tenths, unread %u, touch reports %u\n', b'tb321fu mark: %.24s, top%s ms\n',
-        b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n')
+        b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n',
+        b'%.24s, waits late %u frames %u off %u slept %u ms, by%s\0',
+        b'%.24s, maps new %u used %u freed %u other drops %u\0',
+        b'%.24s, copies %s %s %u rows %u converted %u, whole %u flush %u load %u hash %u map %u us, '
+        b'aborts %u\0',
+        b'tb321fu mark: %s\n', b'[mark] %s\0')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n',
@@ -138,6 +143,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copy slices, %u a copy, copies %llu, own %u ms whole %u ms sum %u ms, latest '
            b'start %u us\n',
            b'tb321fu display: copy slice %u, cpu %u, flush %u hash %u convert %u checks %u ms\n', b'fb-half-turns\0',
+           b'tb321fu display: kept maps, new %llu used %llu, dropped freed %llu unused %llu idle %llu short %llu '
+           b'oldest %llu backing %llu uncached %llu turn %llu, most %u freed %u MB\n', b'fb-half-keep\0',
            b'tb321fu display: copy cores, one %llu copies %u ms %llu rows, more %llu copies %u ms %llu rows\n',
            b'[memory] l3=%u\0', b'tb321fu-memory\0', b'tb321fu-l3\0', b'tb321fu clocks: l3 not read\n',
            b'tb321fu clocks: l3 running %u MHz, vote %u of %u, state %u, table %u to %u MHz\n',

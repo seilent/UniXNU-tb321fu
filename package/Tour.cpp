@@ -10,7 +10,7 @@
 #include "TourScript.h"
 
 extern "C" volatile uint64_t native_legacy_half_rows[11], native_legacy_half_copies[13], native_legacy_copy_count;
-extern "C" volatile uint64_t native_legacy_gpu_waits[3];
+extern "C" volatile uint64_t native_legacy_gpu_waits[3], native_legacy_maps[12], native_legacy_map_sums[2][2][9];
 extern "C" volatile uint64_t native_legacy_frame_gaps[8], native_adreno_owner_time[4];
 extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
@@ -20,6 +20,8 @@ extern "C" void native_tb321fu_tasks_bins(uint64_t bins[13]);
 extern "C" void native_tb321fu_tasks_mark_ahead(void);
 extern "C" void native_tb321fu_tasks_crowd(int open);
 extern "C" void native_tb321fu_tasks_mark_lines(const char *name);
+extern "C" void native_tb321fu_mark_row(const char *row);
+extern "C" uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *sensors);
 extern "C" void native_tb321fu_picture(const char *name);
 extern "C" void native_tb321fu_tour_start(void);
@@ -35,14 +37,19 @@ static const char *scriptName;
 static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
+static const size_t kRowBytes = 384;
+static const uint32_t kRows = 32;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
-        bins[13];
+        bins[13], maps[12], sums[2][2][9];
     uint32_t rejected, reports, cores[8];
     int priority;
 };
+
+static char markRows[kRows][kRowBytes];
+static uint32_t markRowCount;
 
 static tour::Script script;
 static const tour::Step *touching;
@@ -83,6 +90,14 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     counts.reports = native_tb321fu_touch_reports();
     for (unsigned index = 0; index < 8; index++) {
         counts.gaps[index] = native_legacy_frame_gaps[index];
+    }
+    for (unsigned index = 0; index < 12; index++) {
+        counts.maps[index] = native_legacy_maps[index];
+    }
+    for (unsigned way = 0; way < 4; way++) {
+        for (unsigned index = 0; index < 9; index++) {
+            counts.sums[way / 2][way % 2][index] = native_legacy_map_sums[way / 2][way % 2][index];
+        }
     }
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
     native_tb321fu_tasks_placed(counts.placed, restart);
@@ -131,6 +146,33 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
            "%u us, submits %u %u %u %u tenths, unread %u, touch reports %u\n", name, frames[0], frames[1], frames[2],
            frames[3], spent[0], spent[1], spent[2], spent[3], submits[0], submits[1], submits[2], submits[3],
            static_cast<uint32_t>(to.bins[12] - from.bins[12]), to.reports - from.reports);
+}
+
+static void mapRows(const char *name, const Counts &from, const Counts &to)
+{
+    char row[kRowBytes];
+    uint32_t drops = 0;
+    for (unsigned index = 2; index < 9; index++) {
+        drops += static_cast<uint32_t>(to.maps[index] - from.maps[index]);
+    }
+    snprintf(row, sizeof(row), "%.24s, maps new %u used %u freed %u other drops %u", name,
+             static_cast<uint32_t>(to.maps[0] - from.maps[0]), static_cast<uint32_t>(to.maps[9] - from.maps[9]),
+             static_cast<uint32_t>(to.maps[1] - from.maps[1]), drops);
+    native_tb321fu_mark_row(row);
+    for (unsigned way = 0; way < 4; way++) {
+        const uint64_t *before = from.sums[way / 2][way % 2], *after = to.sums[way / 2][way % 2];
+        if (after[0] == before[0]) {
+            continue;
+        }
+        snprintf(row, sizeof(row), "%.24s, copies %s %s %u rows %u converted %u, whole %u flush %u load %u hash %u "
+                 "map %u us, aborts %u", name, way / 2 ? "new" : "kept", way % 2 ? "more" : "one",
+                 static_cast<uint32_t>(after[0] - before[0]), static_cast<uint32_t>(after[1] - before[1]),
+                 static_cast<uint32_t>(after[8] - before[8]),
+                 microseconds(after[2] - before[2]), microseconds(after[3] - before[3]),
+                 microseconds(after[4] - before[4]), microseconds(after[5] - before[5]),
+                 microseconds(after[7] - before[7]), static_cast<uint32_t>(after[6] - before[6]));
+        native_tb321fu_mark_row(row);
+    }
 }
 
 static bool coolEnough(const char *step)
@@ -245,6 +287,7 @@ static void tourMain(void *, wait_result_t)
             native_tb321fu_tasks_crowd(0);
             __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
             markLines(mark->name, from, to, peak, watch);
+            mapRows(mark->name, from, to);
             native_tb321fu_tasks_mark_lines(mark->name);
             mark = nullptr;
             continue;
@@ -270,6 +313,23 @@ static void tourMain(void *, wait_result_t)
     }
     printf("tb321fu tour: done at %u ms\n", uptimeMs());
     thread_terminate(current_thread());
+}
+
+void native_tb321fu_mark_row(const char *row)
+{
+    const uint32_t count = markRowCount;
+    strlcpy(markRows[count % kRows], row, kRowBytes);
+    __atomic_store_n(&markRowCount, count + 1, __ATOMIC_RELEASE);
+    printf("tb321fu mark: %s\n", row);
+}
+
+uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
+{
+    const uint32_t count = __atomic_load_n(&markRowCount, __ATOMIC_ACQUIRE), kept = count < kRows ? count : kRows;
+    if (kept) {
+        snprintf(row, bytes, "[mark] %s", markRows[(count - kept + index % kept) % kRows]);
+    }
+    return kept;
 }
 
 int native_tb321fu_tour_size(int *value, int set)

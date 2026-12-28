@@ -47,6 +47,8 @@ extern "C" volatile uint64_t native_legacy_slices[9];
 extern "C" volatile uint64_t native_legacy_gpu_waits[3];
 extern "C" volatile uint64_t native_legacy_slice_parts[4][5], native_legacy_slice_modes[2][3];
 extern "C" unsigned native_legacy_slice_turns(void);
+extern "C" unsigned native_legacy_map_keep(void);
+extern "C" volatile uint64_t native_legacy_maps[12];
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
@@ -398,6 +400,16 @@ static void loadReport(void)
                (uint32_t)part[4], milliseconds(part[0]), milliseconds(part[1]), milliseconds(part[2]),
                milliseconds(part[3]));
     }
+    uint64_t maps[12];
+    for (unsigned i = 0; i < 12; i++) {
+        maps[i] = native_legacy_maps[i];
+    }
+    printf("tb321fu display: kept maps, new %llu used %llu, dropped freed %llu unused %llu idle %llu short %llu oldest "
+           "%llu backing %llu uncached %llu turn %llu, most %u freed %u MB\n", (unsigned long long)maps[0],
+           (unsigned long long)maps[9], (unsigned long long)maps[1], (unsigned long long)maps[2],
+           (unsigned long long)maps[3], (unsigned long long)maps[4], (unsigned long long)maps[5],
+           (unsigned long long)maps[6], (unsigned long long)maps[7], (unsigned long long)maps[8],
+           (uint32_t)(maps[10] >> 20), (uint32_t)(maps[11] >> 20));
     printf("tb321fu display: copy cores, one %llu copies %u ms %llu rows, more %llu copies %u ms %llu rows\n",
            (unsigned long long)native_legacy_slice_modes[0][0], milliseconds(native_legacy_slice_modes[0][1]),
            (unsigned long long)native_legacy_slice_modes[0][2], (unsigned long long)native_legacy_slice_modes[1][0],
@@ -638,6 +650,13 @@ unsigned native_legacy_slice_turns(void)
 {
     unsigned turns = 0;
     return PE_parse_boot_argn("fb-half-turns", &turns, sizeof(turns)) && turns == 1;
+}
+
+unsigned native_legacy_map_keep(void)
+{
+    unsigned keep = 1;
+    PE_parse_boot_argn("fb-half-keep", &keep, sizeof(keep));
+    return keep > 2 ? 1 : keep;
 }
 
 void native_legacy_slice_bind(unsigned index)

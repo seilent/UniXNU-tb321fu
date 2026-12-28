@@ -24,6 +24,7 @@
 #include <os/atomic_private.h>
 #include <pexpert/pexpert.h>
 #include <string.h>
+#include <vm/pmap.h>
 
 #define TASKS_ALLPROCLIST 1U
 #define TASKS_NOWAITTRANS 4U
@@ -159,6 +160,15 @@ enum { TASKS_EVENTS = 8, TASKS_QUEUED = 4 };
 static struct tasks_sleeps {
 	uint64_t frames, wakes[TASKS_BYS], slept[TASKS_BYS], tick, shown, grid, queued[TASKS_QUEUED], off, after;
 } tasks_starts[2];
+enum { TASKS_WAITS = 24, TASKS_WAITS_SHOWN = 6, TASKS_ROW = 384 };
+extern void native_tb321fu_mark_row(const char *row);
+static struct tasks_waits {
+	uint32_t frames;
+	uint64_t off;
+	struct tb321fu_waker by[TASKS_WAITS];
+} tasks_waits[2];
+static uint32_t tasks_waits_fresh;
+extern unsigned int vm_page_free_count, vm_page_free_target;
 static uint32_t tasks_events[2];
 static uint64_t tasks_ticks[TASKS_EVENTS], tasks_shown[TASKS_EVENTS];
 static struct tasks_total tasks_totals[TASKS_ENTRIES];
@@ -254,11 +264,51 @@ tasks_near(uint64_t *events, uint64_t at, uint64_t near)
 }
 
 static void
+tasks_waits_fold(struct tasks_waits *waits, const struct tb321fu_waker *one)
+{
+	unsigned at = 0;
+	while (at < TASKS_WAITS - 1 && waits->by[at].count &&
+	    (waits->by[at].thread != one->thread || waits->by[at].hint != one->hint)) {
+		at++;
+	}
+	const uint64_t slept = waits->by[at].slept + one->slept;
+	const uint32_t count = waits->by[at].count + one->count;
+	waits->by[at] = *one;
+	waits->by[at].slept = slept;
+	waits->by[at].count = count;
+	if (at == TASKS_WAITS - 1) {
+		waits->by[at].thread = TB321FU_WAKERS_REST;
+		waits->by[at].hint = 0;
+		waits->by[at].pid = -2;
+	}
+}
+
+static void
+tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], unsigned late, uint64_t off)
+{
+	if (!__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	if (__atomic_exchange_n(&tasks_waits_fresh, 0, __ATOMIC_ACQ_REL)) {
+		memset(tasks_waits, 0, sizeof(tasks_waits));
+	}
+	struct tasks_waits *const waits = &tasks_waits[late];
+	waits->frames++;
+	waits->off += off;
+	for (unsigned i = 0; i < TB321FU_WAKERS && wakers[i].count; i++) {
+		tasks_waits_fold(waits, &wakers[i]);
+	}
+}
+
+static void
 tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting)
 {
 	static uint64_t before;
 	const struct tb321fu_wake wake = tb321fu_wake_longest;
+	struct tb321fu_waker wakers[TB321FU_WAKERS];
 	uint64_t rest = 0, near = 0, grid = 0, late = 0;
+	memcpy(wakers, tb321fu_wakers, sizeof(wakers));
+	memset(tb321fu_wakers, 0, sizeof(tb321fu_wakers));
 	tb321fu_wake_longest = (struct tb321fu_wake){0};
 	__atomic_store_n(&tb321fu_wake_watched, (uint64_t)(uintptr_t)current_thread(), __ATOMIC_RELEASE);
 	nanoseconds_to_absolutetime(TASKS_REST_NS, &rest);
@@ -280,6 +330,7 @@ tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting)
 	start->wakes[by]++;
 	start->slept[by] += wake.slept;
 	start->off += gap > ran ? gap - ran : 0;
+	tasks_waits_add(wakers, gap > late, gap > ran ? gap - ran : 0);
 	start->after += accepted > wake.at ? accepted - wake.at : 0;
 	start->tick += tasks_near(tasks_ticks, wake.at, near);
 	start->shown += tasks_near(tasks_shown, wake.at, near);
@@ -488,6 +539,31 @@ tasks_copier_bind(void)
 		bound = TASKS_COPIER_CPU;
 	}
 	printf("tb321fu display: copier cpu %d, bound %d\n", cpu_number(), bound);
+}
+
+bool
+native_legacy_map_cached(uint64_t at, uint64_t length)
+{
+	const uint64_t places[3] = {at, at + length / 2, at + (length ? length - 1 : 0)};
+	for (unsigned i = 0; i < 3; i++) {
+		const ppnum_t page = pmap_find_phys(kernel_pmap, places[i]);
+		if (page && (pmap_cache_attributes(page) & VM_MEM_NOT_CACHEABLE)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool
+native_legacy_memory_short(void)
+{
+	return vm_page_free_count < vm_page_free_target;
+}
+
+uint64_t
+native_legacy_aborts(void)
+{
+	return getCpuDatap()->cpu_stat.data_ex_cnt;
 }
 
 static uint32_t tasks_slice_cpus;
@@ -763,6 +839,62 @@ native_tb321fu_tasks_crowd(int open)
 		}
 	}
 	__atomic_store_n(&tb321fu_crowd_open, (uint32_t)open, __ATOMIC_RELEASE);
+	if (open) {
+		__atomic_store_n(&tasks_waits_fresh, 1, __ATOMIC_RELEASE);
+	}
+}
+
+static void
+tasks_thread_name(const struct tb321fu_waker *one, char name[MAXTHREADNAMESIZE])
+{
+	thread_t kept = __atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE) ? tasks_swap_thread : THREAD_NULL;
+	const task_t server = kept && !(kept->state & TH_TERMINATE) ? get_threadtask(kept) : TASK_NULL;
+	const task_t task = !one->pid ? kernel_task : one->pid == tasks_swap_pid ? server : TASK_NULL;
+	thread_t thread;
+	memset(name, 0, MAXTHREADNAMESIZE);
+	if (task == TASK_NULL) {
+		return;
+	}
+	task_lock(task);
+	queue_iterate(&task->threads, thread, thread_t, task_threads) {
+		if (thread_tid(thread) == one->thread && !(thread->state & TH_TERMINATE)) {
+			thread_get_thread_name(thread, name);
+			break;
+		}
+	}
+	task_unlock(task);
+}
+
+static void
+tasks_waits_row(const char *name, unsigned late)
+{
+	static struct tasks_waits waits;
+	char line[TASKS_LINE] = "", row[TASKS_ROW], title[MAXTHREADNAMESIZE];
+	size_t at = 0;
+	waits = tasks_waits[late];
+	if (__atomic_load_n(&tasks_waits_fresh, __ATOMIC_ACQUIRE)) {
+		memset(&waits, 0, sizeof(waits));
+	}
+	uint64_t whole = 0;
+	for (unsigned i = 0; i < TASKS_WAITS; i++) {
+		whole += waits.by[i].slept;
+	}
+	for (unsigned shown = 0; shown < TASKS_WAITS_SHOWN; shown++) {
+		struct tb321fu_waker *most = &waits.by[0];
+		for (unsigned i = 1; i < TASKS_WAITS; i++) {
+			most = waits.by[i].slept > most->slept ? &waits.by[i] : most;
+		}
+		if (!most->count) {
+			break;
+		}
+		tasks_thread_name(most, title);
+		at += scnprintf(line + at, sizeof(line) - at, " %.24s/%d/%llu/%u=%u,%u", title[0] ? title : "-", most->pid,
+		    most->thread == TB321FU_WAKERS_REST ? 0 : most->thread, most->hint, most->count, tasks_ms(most->slept));
+		*most = (struct tb321fu_waker){0};
+	}
+	snprintf(row, sizeof(row), "%.24s, waits late %u frames %u off %u slept %u ms, by%s", name, late, waits.frames,
+	    tasks_ms(waits.off), tasks_ms(whole), line);
+	native_tb321fu_mark_row(row);
 }
 
 void
@@ -803,6 +935,8 @@ native_tb321fu_tasks_mark_lines(const char *name)
 	}
 	printf("tb321fu mark: %.24s, top%s ms\n", name, top);
 	printf("tb321fu mark: %.24s, crowd%s coming %u rest %u\n", name, crowd, coming, rest);
+	tasks_waits_row(name, 0);
+	tasks_waits_row(name, 1);
 }
 
 static int

@@ -60,6 +60,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'fb-half-checks': (('1',), DESK_STAGES[:-1]),
             'fb-half-slices': (('4',), DESK_STAGES[:-1]),
             'fb-half-turns': (('1',), KEPT_STAGES),
+            'fb-half-keep': (('0', '2'), HOLD_STAGES),
             'tb321fu-memory': (('1',), KEPT_STAGES),
             'tb321fu-l3': (('1',), KEPT_STAGES),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
@@ -205,6 +206,8 @@ def argument_failures(arguments, stage):
     failures += [f'smp={values["smp"][0]} beside {name}, where storage runs on the boot core alone'
                  for name in ONE_CORE if name in values and 'smp' in values and stage not in SMP_STAGES]
     failures += [f'{name} without {other}' for name, other in NEEDS if name in values and other not in values]
+    if values.get('fb-half-keep') == ['2'] and stage not in KEPT_STAGES:
+        failures.append(f'fb-half-keep=2 at stage {stage}, which takes only fb-half-keep=0')
     if 'vsync-fixed' in values and values.get('vsync') != ['120']:
         failures.append('vsync-fixed without vsync=120')
     if len(' '.join(arguments).encode()) > ARGUMENT_BYTES:

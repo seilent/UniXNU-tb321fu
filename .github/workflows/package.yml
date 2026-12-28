@@ -394,9 +394,13 @@ jobs:
                   wrong += [{**given, 'autoreset': '900'}, {**given, 'tb321fu-tour': '1'}]
                   wrong += [{**given, 'data-reset': '1'}] if stage != '7y-first' else []
               fast = [{**given, 'vsync': '120'}, {**given, 'vsync': '120', 'vsync-fixed': '1'}]
+              wrong += [{**given, 'fb-half-keep': value} for value in ('1', '3')]
               wrong += [{**given, 'vsync': '90'}, {**given, 'vsync-fixed': '1'}, {**fast[0], 'vsync-fixed': '0'}]
               right = [given, *fast] if stage in check.KEPT_STAGES else [given]
               wrong += [] if stage in check.KEPT_STAGES else fast
+              keep = [{**given, 'fb-half-keep': value} for value in ('0', '2')]
+              taken = 2 if stage in check.KEPT_STAGES else int(stage in check.HOLD_STAGES)
+              right, wrong = right + keep[:taken], wrong + keep[taken:]
               failures = [check.argument_failures([f'{name}={value}' for name, value in line.items()], stage)
                           for line in (*right, *wrong)]
               if any(failures[:len(right)]) or not all(failures[len(right):]):

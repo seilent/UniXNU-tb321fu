@@ -1,12 +1,12 @@
 diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
-index 3ba58b3..be422c8 100644
+index 3ba58b3..8639016 100644
 --- a/osfmk/kern/sched_prim.c
 +++ b/osfmk/kern/sched_prim.c
 @@ -26,6 +26,7 @@
   * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
   */
  /* Changed by UniXNU-tb321fu on 2026-12-28: a core of the migration mask leaves queued threads to the other cores. */
-+/* Changed by UniXNU-tb321fu on 2026-12-29: the longest sleep of one watched thread is kept with the thread that ended it. */
++/* Changed by UniXNU-tb321fu on 2026-12-29: the sleeps of one watched thread are kept with the threads that ended them. */
  /*
   * @OSF_FREE_COPYRIGHT@
   */
@@ -18,12 +18,14 @@ index 3ba58b3..be422c8 100644
  
  #include <vm/pmap.h>
  #include <vm/vm_kern.h>
-@@ -150,12 +152,33 @@ static struct {
+@@ -150,12 +152,66 @@ static struct {
  	_Atomic uint64_t task;
  } __attribute__((aligned(128))) tb321fu_on_core[MAX_CPUS];
  static uint64_t tb321fu_sent_at[MAX_CPUS];
 +volatile uint64_t tb321fu_wake_watched __attribute__((aligned(128)));
 +struct tb321fu_wake tb321fu_wake_longest __attribute__((aligned(128)));
++struct tb321fu_waker tb321fu_wakers[TB321FU_WAKERS];
++static uint32_t tb321fu_wake_hint;
  static bool tb321fu_declined[MAX_CPUS];
  enum {
  	TB321FU_DECLINED, TB321FU_SENT, TB321FU_TOOK, TB321FU_PRESSED,
@@ -31,13 +33,44 @@ index 3ba58b3..be422c8 100644
  };
  
 +static void
++tb321fu_waits(thread_t thread)
++{
++	if ((uint64_t)(uintptr_t)thread == tb321fu_wake_watched) {
++		tb321fu_wake_hint = thread->block_hint;
++	}
++}
++
++static void
++tb321fu_waker_add(uint64_t thread, int pid, uint32_t hint, uint64_t slept)
++{
++	unsigned at = 0;
++	while (at < TB321FU_WAKERS - 1 && tb321fu_wakers[at].count &&
++	    (tb321fu_wakers[at].thread != thread || tb321fu_wakers[at].hint != hint)) {
++		at++;
++	}
++	const bool rest = at == TB321FU_WAKERS - 1;
++	tb321fu_wakers[at] = (struct tb321fu_waker){
++		.thread = rest ? TB321FU_WAKERS_REST : thread,
++		.slept = tb321fu_wakers[at].slept + slept,
++		.count = tb321fu_wakers[at].count + 1,
++		.hint = rest ? 0 : hint,
++		.pid = rest ? -2 : pid,
++	};
++}
++
++static void
 +tb321fu_woken(thread_t thread, thread_t waker, bool interrupt)
 +{
 +	if ((uint64_t)(uintptr_t)thread != tb321fu_wake_watched) {
 +		return;
 +	}
 +	const uint64_t now = mach_absolute_time(), stopped = thread->last_run_time;
-+	if (now <= stopped || now - stopped <= tb321fu_wake_longest.slept) {
++	if (now <= stopped) {
++		return;
++	}
++	tb321fu_waker_add(interrupt ? 0 : thread_tid(waker), interrupt ? -1 : task_pid(get_threadtask(waker)),
++	    tb321fu_wake_hint, now - stopped);
++	if (now - stopped <= tb321fu_wake_longest.slept) {
 +		return;
 +	}
 +	tb321fu_wake_longest = (struct tb321fu_wake){
@@ -52,7 +85,7 @@ index 3ba58b3..be422c8 100644
  static void
  tb321fu_signal_seen(processor_t processor)
  {
-@@ -1049,6 +1072,7 @@ thread_unblock(
+@@ -1049,6 +1105,7 @@ thread_unblock(
  		timer_start(&thread->runnable_timer, ctime);
  
  		ready_for_runq = TRUE;
@@ -60,12 +93,20 @@ index 3ba58b3..be422c8 100644
  
  		if (old_thread_state & TH_WAIT_REPORT) {
  			(*thread->sched_call)(SCHED_CALL_UNBLOCK, thread);
+@@ -1304,6 +1361,7 @@ thread_mark_wait_locked(
+ 		 * assert_wait just take a struct as an argument */
+ 		assert(!thread->block_hint);
+ 		thread->block_hint = thread->pending_block_hint;
++		tb321fu_waits(thread);
+ 		thread->pending_block_hint = kThreadWaitNone;
+ 
+ 		return thread->wait_result = THREAD_WAITING;
 diff --git a/osfmk/kern/tb321fu_wake.h b/osfmk/kern/tb321fu_wake.h
 new file mode 100644
-index 0000000..0a479a3
+index 0000000..6505675
 --- /dev/null
 +++ b/osfmk/kern/tb321fu_wake.h
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,21 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include <stdint.h>
@@ -75,5 +116,15 @@ index 0000000..0a479a3
 +	uint32_t interrupt;
 +};
 +
++#define TB321FU_WAKERS 12
++#define TB321FU_WAKERS_REST UINT64_MAX
++
++struct tb321fu_waker {
++	uint64_t thread, slept;
++	uint32_t count, hint;
++	int pid;
++};
++
 +extern volatile uint64_t tb321fu_wake_watched;
 +extern struct tb321fu_wake tb321fu_wake_longest;
++extern struct tb321fu_waker tb321fu_wakers[TB321FU_WAKERS];
