@@ -137,6 +137,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copy helpers silent for %u s, %u left',
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
+           b'tb321fu display: copy gpu waits, %llu copies %u ms, longest %u us\n',
+           b'tb321fu display: the copy waits %u s for the gpu, state %u fence %u submitted %u retired %u\n',
            b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
            b'tb321fu display: copy skips, after the fence moved %llu of %llu, last slice %u row %d\n',
            b'tb321fu display: copy rows, off\n', b'tb321fu display: copy band, off\n', b'fb-half-checks\0',

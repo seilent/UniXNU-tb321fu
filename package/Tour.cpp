@@ -10,6 +10,7 @@
 #include "TourScript.h"
 
 extern "C" volatile uint64_t native_legacy_half_rows[11], native_legacy_half_copies[13], native_legacy_copy_count;
+extern "C" volatile uint64_t native_legacy_gpu_waits[3];
 extern "C" volatile uint64_t native_legacy_frame_gaps[8], native_adreno_owner_time[4];
 extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
@@ -76,7 +77,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     counts.copier = native_legacy_half_rows[5] + ticks + native_legacy_half_rows[8];
     counts.convert = native_legacy_half_rows[9];
     counts.flush = native_legacy_half_rows[7];
-    counts.waited = native_legacy_half_copies[5];
+    counts.waited = native_legacy_half_copies[5] + native_legacy_gpu_waits[1];
     counts.gpu = native_adreno_owner_time[1];
     counts.rejected = native_legacy_swap_rejected_count;
     counts.reports = native_tb321fu_touch_reports();

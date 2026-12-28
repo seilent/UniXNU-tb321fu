@@ -44,6 +44,7 @@ extern "C" volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_g
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
 extern "C" volatile uint64_t native_legacy_slices[9];
+extern "C" volatile uint64_t native_legacy_gpu_waits[3];
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
@@ -399,6 +400,11 @@ static void loadReport(void)
         printf("tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n",
                (unsigned long long)checks[0], (unsigned long long)checks[1], (unsigned long long)checks[2],
                (unsigned long long)checks[3]);
+        uint64_t longest = 0;
+        absolutetime_to_nanoseconds(native_legacy_gpu_waits[2], &longest);
+        printf("tb321fu display: copy gpu waits, %llu copies %u ms, longest %u us\n",
+               (unsigned long long)native_legacy_gpu_waits[0], milliseconds(native_legacy_gpu_waits[1]),
+               (uint32_t)(longest / 1000));
         unsigned rowChecks = 0;
         PE_parse_boot_argn("fb-half-checks", &rowChecks, sizeof(rowChecks));
         if (rowChecks != 1) {
@@ -614,6 +620,16 @@ unsigned native_legacy_slice_count(void)
 void native_legacy_slice_bind(unsigned index)
 {
     native_tb321fu_tasks_slice_bind(index);
+}
+
+void native_legacy_gpu_wait_late(uint32_t fence, uint32_t state, uint32_t submitted, uint32_t retired,
+                                 unsigned seconds)
+{
+    if (seconds & (seconds - 1)) {
+        return;
+    }
+    printf("tb321fu display: the copy waits %u s for the gpu, state %u fence %u submitted %u retired %u\n", seconds,
+           state, fence, submitted, retired);
 }
 
 void native_legacy_slice_late(unsigned left, unsigned seconds)

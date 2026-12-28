@@ -120,12 +120,12 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
   inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the `tb321fu display: NativeLegacyDisplay
   start %u` and `offline-legacy-unit-scale` strings, the formats of the display's cpu, core, armcpu, swap thread, half
-  rows, first half swap, held copies, held waits, copy parts, copy slices, copy fences, copy rows, copy skips, copy
-  band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
-  scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
-  lines, of the log's `[show]` and `[touch]` rows, of its copy helpers' starts and their silence, the panic texts of the
-  copier and the helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-slices`, `fb-map` and
-  `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
+  rows, first half swap, held copies, held waits, copy parts, copy slices, copy fences, copy gpu waits, copy rows, copy
+  skips, copy band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait,
+  shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first
+  shot lines, of the log's `[show]` and `[touch]` rows, of its copy helpers' starts and their silence, the panic texts
+  of the copier and the helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-slices`, `fb-map`
+  and `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
   their checks, the copier's core and its helpers are compiled in. `_native_tb321fu_heat` and
   `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so
   the temperature line, its sysctl and the clock lines are compiled in. `_native_tb321fu_picture` and
@@ -501,35 +501,42 @@ memory, and the frame retires only after all four are done. A helper that is sil
 line, and after 4 s the kernel panics with the same text, before IOMobileGraphicsFamily cancels the frame at 5 s, so the
 watchdog ends the boot. The copy time and the longest copy include the flush since this patch. `fb-half-slices=1` leaves
 the whole copy to the copier. With one core running there are no helpers, and with `smp=1` a helper whose core is not
-running panics at its first slice. The package run applies all thirteen, in order, to UniXNU's checkout before the
-kernel build. `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off
-without `fb-gpu`. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads
-IOMobileGraphicsFamily and registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the
-IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named
-`gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm.
-`offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line
-with its result. Once the classes have registered, a line every 10 s counts the swaps by format and path, whether or not
-the display started, and the next line gives IOKit's busy count, which is 0 once every service has finished matching.
-Then come cpu 0's idle, user and system ticks, its idle thread's time and idle entries, with the times of the report and
-of the last swap and the copies' time; a line for each core, up to 8, with its MPIDR, the same ticks and idle counts,
-ArmCpu's timer and IPI interrupts on it, whether XNU still refuses to signal it, and the copier's calls and the swap
-thread's samples on it; ArmCpu's own counters; the swap thread's process, run state, wait, CPU time and last core; the
-half float rows converted and skipped, the full passes and the hash and map times; the held copies by how they ended,
-the swap timeouts and the rate; the held frames' waits for their copy and for the hand back, the kicks refused while a
-copy was owed and the kicks from outside the work loop; the time between two accepted frames, counted by range in
-milliseconds; the summed times of the frames shown, each from the frame's acceptance: to the hand over, to the copy's
+running panics at its first slice. `0014-wait-for-the-gpu.patch` makes the copier wait until the GPU has finished every
+job submitted before the frame's swap. WindowServer submits a swap when its GPU job is scheduled, not when it is done,
+and a copy that began earlier read rows the GPU had not drawn yet. When no other frame followed, those rows stayed on
+the panel (2026-12-28: an open menu without its first two entries). The copier looks every 200 us. A longer wait goes on
+and prints `the copy waits` after 1, 2, 4, 8 and so on seconds, with 2 as `state` when the fences could be read. A
+mark's `waited` includes the wait. In the report's copies with a moved row, `behind` stays 0 since this patch, and
+`unknown` counts only copies made without the copier's thread. The package run applies all fourteen, in order, to
+UniXNU's checkout before the kernel build. `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class,
+whose GPU hand-off stays off without `fb-gpu`. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the
+kernel loads IOMobileGraphicsFamily and registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up
+to 5 s for the IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer,
+named `gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190
+mm. `offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:`
+line with its result. Once the classes have registered, a line every 10 s counts the swaps by format and path, whether
+or not the display started, and the next line gives IOKit's busy count, which is 0 once every service has finished
+matching. Then come cpu 0's idle, user and system ticks, its idle thread's time and idle entries, with the times of the
+report and of the last swap and the copies' time; a line for each core, up to 8, with its MPIDR, the same ticks and idle
+counts, ArmCpu's timer and IPI interrupts on it, whether XNU still refuses to signal it, and the copier's calls and the
+swap thread's samples on it; ArmCpu's own counters; the swap thread's process, run state, wait, CPU time and last core;
+the half float rows converted and skipped, the full passes and the hash and map times; the held copies by how they
+ended, the swap timeouts and the rate; the held frames' waits for their copy and for the hand back, the kicks refused
+while a copy was owed and the kicks from outside the work loop; the time between two accepted frames, counted by range
+in milliseconds; the summed times of the frames shown, each from the frame's acceptance: to the hand over, to the copy's
 start, to its end and to the next accepted frame; the core of WindowServer's swap thread at each accepted frame and its
 priority; the flush, release, conversion and second hash times, the copier thread's CPU time and the swap thread's state
 at the copies; the slices a copy has, the copies made in them, the summed times of the copier's own slice, of the whole
 copies and of all slices, and the longest time a slice waited for its thread after the first copy; of the hash, flush,
-conversion and second hash times each copy adds its slowest slice's; from the first accepted swap, the copies checked
-against their swap's GPU fence, begun behind it and unknown, the largest gap, with `fb-half-checks=1` the rows whose
-hash moved during their copy, the skipped rows checked and moved in copies begun after the fence, with the slice and the
-row of the last moved one or row -1, and the copies with a moved row by how they began, with the last one's rows, time
-and kind, or `none` before the first; once, the first half float swap's stride, allocation, length and size; the CPU
-time of WindowServer, loginwindow, Dock, Finder, `log`, `logd` and kernel_task; the page-ins and decompressions of the
-system and WindowServer's own faults and page-ins; the 8 other processes whose CPU time rose most since the last report;
-with `tb321fu-cores`, the scheduler's preferred and avoided cores; the threads of Dock and Finder by run state, with the
+conversion and second hash times each copy adds its slowest slice's; from the first accepted swap, the frames checked
+against their swap's GPU fence when the copier took them, not finished by then and unknown, the largest gap, the copies
+that waited for the GPU with their summed and longest wait, with `fb-half-checks=1` the rows whose hash moved during
+their copy, the skipped rows checked and moved in copies begun after the fence, with the slice and the row of the last
+moved one or row -1, and the copies with a moved row by how they began, with the last one's rows, time and kind, or
+`none` before the first; once, the first half float swap's stride, allocation, length and size; the CPU time of
+WindowServer, loginwindow, Dock, Finder, `log`, `logd` and kernel_task; the page-ins and decompressions of the system
+and WindowServer's own faults and page-ins; the 8 other processes whose CPU time rose most since the last report; with
+`tb321fu-cores`, the scheduler's preferred and avoided cores; the threads of Dock and Finder by run state, with the
 first thread's state, wait and last core; for each of the two, the first thread's wait and its owner from an in-kernel
 stackshot of the process, with the stackshot's time; a shots line; and a `tb321fu heat:` line (below). Once a minute a
 `core mhz` line gives each core's clock, from the time one million dependent additions take on it, the fastest of three
