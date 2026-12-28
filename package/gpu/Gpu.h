@@ -115,7 +115,6 @@ inline void gpuWrite(uint32_t reg, uint32_t value)
 inline void stepLine(unsigned level, unsigned number, const char *what, const char *fields)
 {
     printf("tb321fu gpu: level %u step %u %s, %s\n", level, number, what, fields);
-    IOSleep(100);
 }
 
 inline void oobClear()

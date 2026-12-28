@@ -652,14 +652,14 @@ fault` line, then the job it hung on, the GPU's live registers when GX is on, th
 and 16 ring words around its read pointer, and ends the GPU for the boot, since the port makes no GPU reset.
 
 Before each step that touches the hardware, levels 3 to 10 print a `tb321fu gpu: level <n> step <m> <name>, ...` line
-with the values it starts from, seven of them at level 3. The ladder waits 100 ms after each start and step line, so the
-last line on the console names the step that stopped. The steps follow Linux's GCC, GPU clock, power domain, RSC, SMMU
-and GPU drivers, but for the MX vote and the ACTLR value, which come from the tablet's own device tree, and for what
-levels 7 to 10 take from breezeczz/UniXNU-caihong: GPU_INIT_REGS after GX is on, the perf vote at the lowest level by
-default, context bank 0 through UniXNU's GPU context with no stall, ASID 2 and 39 input bits, the zap's cached metadata
-buffer and the readback of its copy, and the Metal device's publish order, interrupt handler and copy tests. Levels 8
-and 9 leave the GPU's interrupts masked, and level 10 unmasks them. Every line fits in the 255 bytes the USB console
-keeps of a kernel line.
+with the values it starts from, seven of them at level 3. The ladder does not wait after a line, so a step that stops
+every core at once can end the console before its own line. The steps follow Linux's GCC, GPU clock, power domain, RSC,
+SMMU and GPU drivers, but for the MX vote and the ACTLR value, which come from the tablet's own device tree, and for
+what levels 7 to 10 take from breezeczz/UniXNU-caihong: GPU_INIT_REGS after GX is on, the perf vote at the lowest level
+by default, context bank 0 through UniXNU's GPU context with no stall, ASID 2 and 39 input bits, the zap's cached
+metadata buffer and the readback of its copy, and the Metal device's publish order, interrupt handler and copy tests.
+Levels 8 and 9 leave the GPU's interrupts masked, and level 10 unmasks them. Every line fits in the 255 bytes the USB
+console keeps of a kernel line.
 
 The touch controller is a Novatek NT36523N on GENI serial engine 4 (SE4) at 0xa90000, with its interrupt on TLMM GPIO
 162 and its reset on GPIO 161. SE4's FIFO interface is disabled on this tablet, so Linux runs it in GPI DMA mode on

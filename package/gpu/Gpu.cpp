@@ -2956,7 +2956,6 @@ static void runLadder(void *, wait_result_t)
     for (unsigned level = 1; level <= ladder.last; level++) {
         if (level != 3) {
             printf("tb321fu gpu: level %u start\n", level);
-            IOSleep(100);
         }
         fields[0] = '\0';
         const char *verdict = levels[level - 1](ladder, fields, sizeof(fields));
