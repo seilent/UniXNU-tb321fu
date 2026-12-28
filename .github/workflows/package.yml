@@ -387,6 +387,8 @@ jobs:
               wrong.append({**given, 'tb321fu-measure': '1'} if measured == given else measured)
               held = {key: given[key] for key in given if key != 'tb321fu-hold'}
               wrong.append({**given, 'tb321fu-hold': '1'} if held == given else held)
+              whole = {key: given[key] for key in given if key != 'cs-lazy'}
+              wrong.append({**given, 'cs-lazy': '1'} if whole == given else whole)
               wrong += [{**given, 'autoreset': '2401'}, {**given, 'data-reset': '2'}]
               if stage in check.HOLD_STAGES:
                   wrong += [{**given, 'autoreset': '900'}, {**given, 'tb321fu-tour': '1'}]

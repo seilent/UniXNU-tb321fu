@@ -404,6 +404,14 @@ before its console. `tb321fu-text-fixup-skip.patch` adds a line to UniXNU's `tex
 of signed code after its page passed the signature check: `text-fixup: <file>+<offset> skipped, found <bytes>`, once for
 each argument, when the bytes in the page are neither the ones to change nor the new ones.
 
+With `cs-lazy=1` the kernel checks a 16 KiB block of a signed file when one of its pages is first used, with UniXNU's
+`cshash-native4k-lazy.patch`. Without it a 4 KiB kernel reads and hashes every signed file whole when its signature is
+added, which for the dyld shared cache took 17 s of launchd's start at the boot of 2026-12-28. The check itself is the
+same: each block is hashed and compared with its slot in the signed code directory before one of its pages is mapped,
+and a page of a block that differs is refused. `sysctl vm.cs_native4k_stats` counts the blocks checked and the bad ones.
+`cs-lazy=1` goes only on lines without `text-fixup0` and `timebase-user=1`: both change code pages in memory, and a
+block with a changed page can fail its check.
+
 The display is UniXNU's GopFramebuffer driver, `NativeLegacyDisplay`, a subclass of macOS's own
 `IOMobileFramebufferLegacy`. The driver scans out to the boot framebuffer the ABL left lit, 1600x2560 at 0xd5100000:
 NativeLegacyDisplay copies each swap it accepts into it. `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` links the driver and calls
@@ -1010,14 +1018,14 @@ GPU addon must carry the job beside the boot shim (Payload).
 
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
 stage of a rule, the rule holds for them too, `routine` without the console, the log stream and the trace arguments. All
-five carry `tb321fu-hold=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is
-built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from
-the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage,
-has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check
-asks for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept
-store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place of `tour/tour.txt`.
-`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
-`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their
+firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test
+stages start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every
+image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake
+from; the payload check asks for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to
+7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place of
+`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
+from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1070,7 +1078,7 @@ store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place o
 | `7w` | the same, with cores 0, 1 and 7 kept from work they were not woken for | those of `7u-first`, with `tb321fu-cores=380` |
 | `7w-8bit` | the same as `7w` with 8 bit frames | those of `7w`, `text-fixup0` and `tb321fu-xr10=0` |
 | `7x` | the same as `7w`, with the cost of WindowServer's frames measured | those of `7w` and `tb321fu-measure=1` |
-| `7y-first` | the kept Data store, first boot, to a hang | those of `7w`, with `tb321fu-hold=1 autoreset=0 uefi-watchdog-hang=2460 tb321fu-tour=2` |
+| `7y-first` | the kept Data store, first boot, to a hang | those of `7w`, with `tb321fu-hold=1 cs-lazy=1 autoreset=0 uefi-watchdog-hang=2460 tb321fu-tour=2` |
 | `7y-heat` | the kept Data store, to the heat stop | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200 tb321fu-heat-test=600` |
 | `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
 | `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
