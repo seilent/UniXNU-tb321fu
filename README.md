@@ -267,8 +267,14 @@ of life when a process named WindowServer has the process id of a minute ago. A 
 WindowServer and one that restarts within about a minute each time therefore end the pings. A WindowServer that hangs
 but lives does not, nor one that restarts more slowly, nor a system that can start no new process while WindowServer
 lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's
-build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it, right after the Data mount, to 240 s
-after the time in the first line of that file when that is later. A missing or odd file changes nothing.
+build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it right after the Data mount. The
+PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last four bytes of a PMIC memory, the
+cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is not taken when it is earlier than a
+day before the kernel's build, more than ten years after that, or over an hour behind the kept file, so a date set by
+hand further ahead in macOS stays. Without a sum the clock is set to 240 s after the time in the first line of the kept
+file, when that is later, and a missing or odd file changes nothing. A `tb321fu rtc:` line gives the counter, the offset
+and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads both, so a time set in macOS stays
+in the kept file alone.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -1321,25 +1327,25 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
   `patches/xnu-12377/tb321fu-avoided-cores.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
-  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Beat.c` and `package/CallTrace.c`, written
-  for this port, and `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3
-  endpoint, control transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635,
-  itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and
-  `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c)
-  2026, UniXNU contributors), cut to the watchdogd policy, and `package/BootLog.c`, cut from `package/BootLog.c` of the
-  same commit to its header, message buffer and Data row, with its open rule in `package/BootLogOpen.h` and its compose
-  function at 083094d kept as `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of
-  `package/gpu/Gpu.cpp` follows `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026
-  NativeAdreno contributors, whose `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`,
-  `ArmSmmu4KProgram.c`, `ArmSmmu4KStreams.c`, `ArmSmmu4KMmio.c` and `ArmSmmu4KLive.c` of `kits/ArmSmmu4K` in
-  UniXNU@0c1bac3d, Copyright (c) 2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which
-  `scripts/build-tb321fu-legacy-display.py` compiles from the UniXNU checkout. ShengUfs's
-  `patches/ufs/0006-tb321fu-touch-translate.patch` calls `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and
-  `ArmSmmu4KValidateContextReadback` of that copy and compiles with the kit's headers alone, and
-  `scripts/ufs-cases/SmmuTranslate.cpp` compiles `ArmSmmu4K.c` and `ArmSmmu4KContext.c` for the host. The display
-  archive's Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them through that
-  script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose `LICENSE` is
-  MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit, Copyright (c) 2026
+  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`, `package/Beat.c` and
+  `package/CallTrace.c`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
+  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
+  from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
+  (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of
+  UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
+  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row, with
+  its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
+  `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
+  `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
+  `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
+  `ArmSmmu4KStreams.c`, `ArmSmmu4KMmio.c` and `ArmSmmu4KLive.c` of `kits/ArmSmmu4K` in UniXNU@0c1bac3d, Copyright (c)
+  2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which `scripts/build-tb321fu-legacy-display.py` compiles from the
+  UniXNU checkout. ShengUfs's `patches/ufs/0006-tb321fu-touch-translate.patch` calls `ArmSmmu4KBuild`,
+  `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` of that copy and compiles with the kit's headers
+  alone, and `scripts/ufs-cases/SmmuTranslate.cpp` compiles `ArmSmmu4K.c` and `ArmSmmu4KContext.c` for the host. The
+  display archive's Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them through
+  that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose `LICENSE`
+  is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit, Copyright (c) 2026
   NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links `AdrenoPM4.c` of `kits/AdrenoPM4`,
   Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache artifact's `apfs_boot_util` is built
   from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names MIT. The trustcache
@@ -1374,3 +1380,8 @@ rate of `drivers/clk/qcom/clk-rcg2.c`, the clock and pin words of `drivers/clk/q
 the clock domains, the place of each sensor and the cores of each domain from `arch/arm64/boot/dts/qcom/sm8650.dtsi`,
 whose SPDX line names BSD-3-Clause, the status word's place and format from `drivers/thermal/qcom/tsens-v2.c`, and the
 clock registers and the table's format from `drivers/cpufreq/qcom-cpufreq-hw.c`, whose SPDX lines name GPL-2.0.
+
+`package/Rtc.h` takes facts from four files of Linux v7.4-rc2 and no line of any: the arbiter's registers, its map and
+the owner rule from `drivers/spmi/spmi-pmic-arb.c`, the counter and its control register from
+`drivers/rtc/rtc-pm8xxx.c`, whose SPDX lines name GPL-2.0-only, and the addresses from
+`arch/arm64/boot/dts/qcom/sm8650.dtsi` and `pmk8550.dtsi`, whose SPDX lines name BSD-3-Clause.

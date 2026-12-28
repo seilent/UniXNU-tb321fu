@@ -40,7 +40,8 @@ STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/va
            b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
            b'%u %u %u, smr %u, %.32s\n', *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
 HOLD = (b'tb321fu clock: %llu at the start, kept file error %d, set to %llu\n',
-        b'tb321fu clock: kept file error %d\n', b'tb321fu beat: not started (%d)\n', b'/private/var/db/tb321fu-time\0', b'tb321fu-hold\0',
+        b'tb321fu rtc: counter %u offset %u, %s\n', b'not taken\0', b'tb321fu clock: kept file error %d\n',
+        b'tb321fu beat: not started (%d)\n', b'/private/var/db/tb321fu-time\0', b'tb321fu-hold\0',
         b'tb321fu-heat-test\0', b'tb321fu power: %s asked, PSCI %x\n',
         b'tb321fu power: returned %lld, the watchdog bites within 30 s\n',
         b'tb321fu power: PSCI off %d reset %d, handler %s\n', b'tb321fu %s: cpu %d gpu %d',
