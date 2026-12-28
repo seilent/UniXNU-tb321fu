@@ -77,6 +77,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'%.24s, waits late %u frames %u off %u slept %u ms, by%s\0',
         b'%.24s, maps new %u used %u freed %u other drops %u\0',
         b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
+        b'%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over %d %u\0',
         b'tb321fu mark: %s\n', b'[mark] %s\0')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')

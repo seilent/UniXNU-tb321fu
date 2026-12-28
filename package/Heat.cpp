@@ -15,6 +15,7 @@ static const uint64_t kTsens = 0x0c228000;
 static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kGroups = 3;
 static const int kNone = -9999, kHot = 900;
 enum { kCpu, kGpu, kDdr };
+static const char *const kNames[kGroups] = {"cpu", "gpu", "ddr"};
 static const uint32_t kClockBytes = 0x1000, kEnable = 0x0, kRunning = 0x20, kControl = 0xb0, kTable = 0x100,
                       kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000;
 
@@ -74,12 +75,12 @@ static volatile bool mapped, clocked;
 static bool claimed;
 static uint32_t tables[kClockDomains][kRows], plain[kClockDomains];
 
-static uint32_t readHeat(int hottest[kGroups], uint32_t &at)
+static uint32_t readHeat(int hottest[kGroups], uint32_t at[kGroups])
 {
     uint32_t valid = 0;
-    at = 0;
     for (uint32_t group = 0; group < kGroups; group++) {
         hottest[group] = kNone;
+        at[group] = 0;
     }
     for (const Span &span : kSpans) {
         for (uint32_t sensor = span.first; sensor <= span.last; sensor++) {
@@ -93,7 +94,7 @@ static uint32_t readHeat(int hottest[kGroups], uint32_t &at)
                 valid++;
                 if (tenths(word) > hottest[span.group]) {
                     hottest[span.group] = tenths(word);
-                    at = span.group == kCpu ? place(span.block, sensor) : at;
+                    at[span.group] = place(span.block, sensor);
                 }
             }
         }
@@ -221,8 +222,8 @@ void native_tb321fu_heat_report(void)
         return;
     }
     int hottest[kGroups];
-    uint32_t at = 0;
-    const uint32_t valid = readHeat(hottest, at);
+    uint32_t places[kGroups];
+    const uint32_t valid = readHeat(hottest, places), at = places[kCpu];
     printf("tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n", hottest[kCpu],
            hottest[kGpu], hottest[kDdr], valid, sensors(), at >> 8, at & 0xff, at ? coreOf(at) : 0);
     clocksReport();
@@ -234,7 +235,7 @@ int native_tb321fu_heat(void)
         return kNone;
     }
     int hottest[kGroups];
-    uint32_t at = 0;
+    uint32_t at[kGroups];
     readHeat(hottest, at);
     if (hottest[kCpu] == kNone || hottest[kGpu] == kNone) {
         return kNone;
@@ -246,7 +247,7 @@ void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count)
 {
     *count = sensors();
     if (__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
-        uint32_t at = 0;
+        uint32_t at[kGroups];
         *valid = readHeat(hottest, at);
         return;
     }
@@ -258,19 +259,24 @@ void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count)
 
 void tb321fu::heatWatch(HeatWatch &watch, bool start, int hottest[3])
 {
-    uint32_t at = 0, busy[kClockDomains];
+    uint32_t at[kGroups] = {}, busy[kClockDomains], warmest = kCpu;
     for (uint32_t group = 0; group < kGroups; group++) {
         hottest[group] = kNone;
     }
     if (start) {
-        watch = {{kNone, kNone, kNone}, 0, 0, 0, {}, {}, {}};
+        watch = {{}, {}, {kNone, kNone, kNone}, 0, 0, 0, {}, {}, {}};
     }
     if (__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
         readHeat(hottest, at);
     }
+    for (uint32_t group = 0; group < kGroups; group++) {
+        warmest = hottest[group] > hottest[warmest] ? group : warmest;
+    }
+    watch.last = {hottest[warmest], kNames[warmest], at[warmest]};
+    watch.first = start ? watch.last : watch.first;
     watch.reads++;
     watch.hot += hottest[kCpu] >= kHot || hottest[kGpu] >= kHot;
-    watch.place = hottest[kCpu] > watch.most[kCpu] ? at : watch.place;
+    watch.place = hottest[kCpu] > watch.most[kCpu] ? at[kCpu] : watch.place;
     for (uint32_t group = 0; group < kGroups; group++) {
         watch.most[group] = hottest[group] > watch.most[group] ? hottest[group] : watch.most[group];
     }

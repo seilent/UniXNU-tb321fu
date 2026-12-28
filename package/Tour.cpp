@@ -40,7 +40,7 @@ static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const size_t kRowBytes = 480;
-static const uint32_t kRows = 32;
+static const uint32_t kRows = 64;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -170,6 +170,16 @@ static void mapRows(const char *name, const Counts &from, const Counts &to)
     native_tb321fu_mark_row(row);
 }
 
+static void heatRow(const char *name, const tb321fu::HeatWatch &watch)
+{
+    char row[kRowBytes];
+    const tb321fu::HeatPoint &first = watch.first, &last = watch.last;
+    snprintf(row, sizeof(row), "%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over "
+             "%d %u", name, first.group, first.place >> 8, first.place & 0xff, first.heat, last.group,
+             last.place >> 8, last.place & 0xff, last.heat, watch.most[0], watch.most[1], watch.reads, kHot, watch.hot);
+    native_tb321fu_mark_row(row);
+}
+
 static bool coolEnough(const char *step)
 {
     int hottest[3];
@@ -195,8 +205,11 @@ static void sleepUntil(uint32_t at)
 
 static void markWait(const tour::Step &mark, uint32_t end, tb321fu::HeatWatch &watch)
 {
-    for (uint32_t now = uptimeMs(); now < end; now = uptimeMs()) {
-        IOSleep(end - now > 1000 ? 1000 : end - now);
+    for (bool open = true; open; open = uptimeMs() < end) {
+        const uint32_t now = uptimeMs();
+        if (now < end) {
+            IOSleep(end - now > 1000 ? 1000 : end - now);
+        }
         int hottest[3];
         tb321fu::heatWatch(watch, false, hottest);
         if (hottest[0] >= kCut || hottest[1] >= kCut) {
@@ -283,6 +296,7 @@ static void tourMain(void *, wait_result_t)
             __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
             markLines(mark->name, from, to, peak, watch);
             mapRows(mark->name, from, to);
+            heatRow(mark->name, watch);
             native_tb321fu_tasks_mark_lines(mark->name);
             mark = nullptr;
             continue;
