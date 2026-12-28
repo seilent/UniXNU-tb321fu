@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include "BootLogOpen.h"
 #include "PictureRecord.h"
 
 static_assert (sizeof (picture_record) == 104, "the TBPIC001 record");
@@ -32,8 +33,8 @@ int main ()
   assert (!picture_blocks (8191, 8192, 1) && !picture_blocks (8192, 8192, 1) && !picture_blocks (9000, 8192, 1));
   assert (!picture_blocks (1057, 8192, 0) && !picture_blocks (1057, 8192, UINT32_MAX));
   uint32_t next = 1057, count = 0;
-  while (const uint32_t blocks = picture_blocks (next, 8192, 2048000)) next += blocks, ++count;
-  assert (count == 14 && next <= 8192);
+  while (const uint32_t blocks = picture_blocks (next, LogHeadFirst, 2048000)) next += blocks, ++count;
+  assert (count == 14 && next <= LogHeadFirst);
   puts ("PASS: picture record: 2 by 2 pixels average to one 565 pixel in every channel and corner; a record and its "
         "data stay inside the log window, 14 pictures of 800 by 1280 fit unpacked");
 }

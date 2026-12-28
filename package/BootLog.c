@@ -40,6 +40,7 @@ struct boot_log_header {
   char tag[32];
 };
 _Static_assert(sizeof(struct boot_log_header) == 120, "the version 2 SHLOG001 header");
+_Static_assert(sizeof(struct boot_log_head) == 24, "the TBHEAD01 record");
 
 void boot_log_start(void);
 const char *boot_log_picture(struct picture_record *record, const void *data, uint32_t *block);
@@ -71,6 +72,25 @@ static uint32_t copy_msgbuf(uint8_t *out) {
     if (c) out[n++] = (uint8_t)c;
   }
   return n;
+}
+
+static const char *head_step(const struct boot_log_header *h, int *open) {
+  const struct boot_log_msgbuf *m = msgbufp;
+  *open = 0;
+  if (!m || !m->msg_bufc) return "no message buffer";
+  const uint32_t bytes = boot_log_head_bytes(m->msg_bufc, m->msg_size, m->msg_bufx);
+  memset(boot_log_buffer, 0, LogHeadBytes);
+  memcpy(boot_log_buffer, m->msg_bufc, bytes);
+  if (!bytes || m->msg_bufc[m->msg_size - 1]) return "the message buffer wrapped";
+  if (!native_ufs_log_write(LogHeadFirst + 1, LogHeadBlocks, boot_log_buffer) || !native_ufs_log_sync())
+    return "text not written";
+  const struct boot_log_head head = {{'T', 'B', 'H', 'E', 'A', 'D', '0', '1'}, h->boot_id, bytes,
+                                     bytes == LogHeadBytes};
+  memset(boot_log_buffer, 0, LogBlock);
+  memcpy(boot_log_buffer, &head, sizeof head);
+  if (!native_ufs_log_write(LogHeadFirst, 1, boot_log_buffer)) return "record not written";
+  *open = !head.whole;
+  return 0;
 }
 
 static size_t compose(char *out, size_t cap, const struct boot_log_header *h, unsigned now) {
@@ -110,7 +130,7 @@ static struct picture_request *boot_log_picture_asked;
 
 static const char *picture_write(const struct boot_log_header *h, struct picture_request *asked) {
   static uint32_t next = LogPictureFirst;
-  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, h->window_blocks, bytes);
+  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, LogHeadFirst, bytes);
   if (!blocks) return "no room in the log window";
   for (uint32_t at = 0; at < bytes; at += LogMsgBlocks * LogBlock) {
     const uint32_t left = bytes - at, part = left < LogMsgBlocks * LogBlock ? left : LogMsgBlocks * LogBlock;
@@ -187,6 +207,7 @@ static void writer(void *arg, wait_result_t result) {
   uint64_t f = 0; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); if (!f) f = 19200000;
   const uint64_t start = log_ticks();
   uint32_t errors = 0;
+  int head_open = 1;
   boot_log_state = 2;
   printf("tb321fu log: window at LBA %llu, %llu blocks, boot %llx, gpt %x\n", (unsigned long long)first,
          (unsigned long long)blocks, (unsigned long long)h.boot_id, h.gpt_open);
@@ -202,6 +223,8 @@ static void writer(void *arg, wait_result_t result) {
     const int message = native_ufs_log_write(LogMsgFirst, LogMsgBlocks, boot_log_buffer);
     if (message) h.msg_bytes = bytes;
     ok &= message;
+    const char *lost = head_open ? head_step(&h, &head_open) : 0;
+    if (lost) printf("tb321fu log: the first lines are not kept whole, %s\n", lost);
     if (ok) ++h.slots_written;
     else ++h.write_errors;
     h.uptime_s = now; h.rounds = boot_log_rounds + 1; h.state = boot_log_state;

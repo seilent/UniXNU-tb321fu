@@ -334,17 +334,24 @@ round only when their write succeeded. A slot holds the uptime and the root wind
 tried the store, its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:`
 line when the GPT changed or after 3 write errors in a row.
 
-The rest of the window holds pictures of the panel memory. `package/Picture.c` reads the framebuffer through the
-display's own mapping, 8 bytes a load, averages 2 by 2 pixels to 800x1280 in 16 bits and packs them with the kernel's
-`deflate`. The log's thread writes the packed pixels first and then, in the block before them, a record with this boot's
-id, the size and the CRC-32 (`package/PictureRecord.h`). A picture that a copy to the framebuffer overlapped is read
-once more, and is marked torn when that happens again. Each picture prints a `tb321fu picture:` line. A picture that
-cannot be written says why and does not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes the
-pictures of the last boot as PNG files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with a
-wrong CRC. The pictures show what was copied to the framebuffer and not the light of the panel.
+The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
+writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
+before that or a write fails, while the log goes on. The block before them, 8175, holds the text `TBHEAD01`, this boot's
+id (64 bits), the bytes kept and 1 once all 64 KiB are there (32 bits each, little endian). The id tells them from an
+earlier boot's.
+
+The blocks between the slots and block 8175 hold pictures of the panel memory. `package/Picture.c` reads the framebuffer
+through the display's own mapping, 8 bytes a load, averages 2 by 2 pixels to 800x1280 in 16 bits and packs them with the
+kernel's `deflate`. The log's thread writes the packed pixels first and then, in the block before them, a record with
+this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). A picture that a copy to the framebuffer overlapped
+is read once more, and is marked torn when that happens again. Each picture prints a `tb321fu picture:` line. A picture
+that cannot be written says why and does not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes
+the pictures of the last boot as PNG files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with
+a wrong CRC. It also writes the kernel log's first lines to `head.txt`. The pictures show what was copied to the
+framebuffer and not the light of the panel.
 
 `log.bin` holds these pictures unencrypted, those of earlier boots included, until later ones overwrite them. They show
-the desktop and the account's name, so do not publish `log.bin` or the PNG files.
+the desktop and the account's name, so do not publish `log.bin`, `head.txt` or the PNG files.
 
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's

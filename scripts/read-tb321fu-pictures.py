@@ -10,6 +10,7 @@ from pathlib import Path
 BLOCK = 4096
 LOG = struct.Struct('<8sIIQQ8I')
 RECORD = struct.Struct('<8sQ10I2Q32s')
+HEAD, HEAD_BLOCKS, HEAD_BYTES = struct.Struct('<8sQ2I'), 17, 65536
 FORMAT_565, STORED, DEFLATED = 1, 0, 1
 
 
@@ -40,6 +41,15 @@ def records(blob):
         found.append((block, number, uptime, width, height, form, packing, raw, packed, crc, torn, fields[14]))
         block += 1 + (packed + BLOCK - 1) // BLOCK
     return found, other
+
+
+def head(blob):
+    boot, _, blocks = window(blob)
+    at = (blocks - HEAD_BLOCKS) * BLOCK
+    magic, owner, size, whole = HEAD.unpack_from(blob, at)
+    if magic != b'TBHEAD01' or owner != boot or not 0 < size <= HEAD_BYTES:
+        return None, False
+    return blob[at + BLOCK:at + BLOCK + size], bool(whole)
 
 
 def pixels(blob, record):
@@ -84,6 +94,14 @@ def main():
     blob = args.log.read_bytes()
     found, other = records(blob)
     args.out.mkdir(parents=True, exist_ok=True)
+    first, whole = head(blob)
+    (args.out / 'head.txt').unlink(missing_ok=True)
+    if first is None:
+        print("the window holds no first lines of this boot's kernel log")
+    else:
+        (args.out / 'head.txt').write_bytes(first)
+        print(f"the first {len(first)} bytes of this boot's kernel log: {args.out / 'head.txt'}"
+              f'{"" if whole else ", not the full 64 KiB"}')
     bad = 0
     for record in found:
         block, number, uptime, width, height, _, _, raw, packed, _, torn, name = record
@@ -98,7 +116,7 @@ def main():
         print(f'picture {number} {name}: {width} by {height} at {uptime} ms, {packed} of {raw} bytes, torn {torn}, '
               f'{path}')
     print(f'{len(found) - bad} pictures of this boot written, {bad} refused, {other} records of other boots left out')
-    sys.exit(1 if bad or not found else 0)
+    sys.exit(1 if bad or not (found or first) else 0)
 
 
 if __name__ == '__main__':

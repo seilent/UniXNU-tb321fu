@@ -11,6 +11,24 @@ int main ()
   for (uint32_t gpt : {1U, 2U, 3U, 4U, 5U}) assert (boot_log_open_refusal (8192, gpt));
   for (uint64_t blocks : {0ULL, 1ULL, 33ULL, 48ULL, 49ULL, 8191ULL, 8193ULL, 16384ULL})
     assert (boot_log_open_refusal (blocks, 0));
+  static_assert (LogHeadFirst == 8175 && LogHeadFirst + 1 + LogHeadBlocks == LogWindowBlocks);
+  static char text[131072] = {'x'};
+  assert (!boot_log_head_bytes (text, 0, 1) && !boot_log_head_bytes (text, sizeof text, 0));
+  assert (!boot_log_head_bytes (text, sizeof text, sizeof text) && !boot_log_head_bytes (text, sizeof text, -1));
+  for (int at : {1, 4096, 65535, 65536, 65537, 131071}) {
+    __builtin_memset (text, 'x', at);
+    assert (boot_log_head_bytes (text, sizeof text, at) == static_cast<uint32_t> (at < 65536 ? at : 65536));
+  }
+  __builtin_memset (text, 'x', sizeof text);
+  for (int at : {0, 1, 4096, 65536, 131071}) assert (!boot_log_head_bytes (text, sizeof text, at));
+  __builtin_memset (text, 0, sizeof text);
+  __builtin_memset (text, 'x', 4097);
+  assert (boot_log_head_bytes (text, sizeof text, 4096) == 4096);
+  assert (boot_log_head_bytes (text, 8192, 4096) == 4096 && !boot_log_head_bytes (text, 4096, 4095));
+  __builtin_memset (text, 0, sizeof text);
+  __builtin_memset (text + 60000, 'x', 6000);
+  assert (!boot_log_head_bytes (text, sizeof text, 66000));
   puts ("PASS: log open: the 8192 block window with the GPT check at 0 opens; a GPT check of 1 to 5 and "
-        "any other window size are refused before the first write");
+        "any other window size are refused before the first write; the first 64 KiB of the kernel log are kept until "
+        "the buffer wraps");
 }
