@@ -22,6 +22,8 @@ extern volatile uint32_t native_data_persist_state, native_data_persist_header, 
   native_data_persist_gpt_after;
 extern volatile uint64_t native_data_persist_pages, native_data_persist_loaded, native_data_persist_writes,
   native_data_persist_syncs, native_data_persist_errors, native_data_persist_first_lba, native_data_persist_present;
+extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
+extern void native_tb321fu_tasks_swap_thread(int *, uint64_t *, int *, uint32_t *, uint32_t *, uint32_t *, int *);
 
 struct boot_log_msgbuf {int msg_magic, msg_size, msg_bufx, msg_bufr; char *msg_bufc;};
 extern struct boot_log_msgbuf *msgbufp;
@@ -112,6 +114,24 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
              (unsigned long long)native_data_persist_syncs, (unsigned long long)native_data_persist_errors,
              (unsigned long long)native_data_persist_pages);
     at = put(out, at, cap, "[data]", 8);
+    at = put(out, at, cap, row, sizeof row);
+  }
+  const uint64_t frames = native_legacy_frame_waits[0];
+  if (frames) {
+    const uint64_t started = native_legacy_frame_waits[2], ended = native_legacy_frame_waits[3];
+    uint64_t late = 0, slow = 0, tid = 0;
+    for (unsigned i = 1; i < 7; ++i) {
+      const uint64_t gaps = native_legacy_frame_gaps[i];
+      late += gaps;
+      if (i > 2) slow += gaps;
+    }
+    int pid = 0, state = 0, cpu = 0;
+    uint32_t hint = 0, user = 0, system = 0;
+    native_tb321fu_tasks_swap_thread(&pid, &tid, &state, &hint, &user, &system, &cpu);
+    snprintf(row, sizeof row, "[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms",
+             (unsigned long long)frames, (unsigned long long)late, (unsigned long long)slow,
+             (unsigned long long)started, (unsigned long long)(ended > started ? ended - started : 0),
+             user + system);
     at = put(out, at, cap, row, sizeof row);
   }
   snprintf(row, sizeof row, "[log] rounds=%u errors=%u gpt=%x/%x", h->rounds, h->write_errors, h->gpt_open,

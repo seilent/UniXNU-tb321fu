@@ -122,13 +122,13 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   start %u` and `offline-legacy-unit-scale` strings, the formats of the display's cpu, core, armcpu, swap thread, half
   rows, first half swap, held copies, held waits, copy parts, copy fences, copy rows, copy band, panel map, refused
   swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi
-  and ipi route lines, of its copier start, copier cpu, copier hand back and first shot lines, the copier's panic text,
-  and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map` and `tb321fu-cores` strings, so the display, its
-  report lines, the core preference, the row compare, the held copies, their checks and the copier's core are compiled
-  in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
-  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
-  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  and ipi route lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`
+  row, the copier's panic text, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map` and `tb321fu-cores`
+  strings, so the display, its report lines, the core preference, the row compare, the held copies, their checks and the
+  copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel
+  holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are
+  compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:`
+  formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -339,8 +339,11 @@ write it refuses a window other than 8192 blocks and a GPT check other than 0 (`
 log: not started, <reason>`. Every 2 s it writes a text slot, one block of 1024 in turn, the kernel message buffer, then
 the version 2 `SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The header counts the message bytes of a
 round only when their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has
-tried the store, its `D st=` row. It reads the GPT back every 30 rounds, and it stops for good with a `tb321fu log:`
-line when the GPT changed or after 3 write errors in a row.
+tried the store, its `D st=` row. Once a frame has been shown, the `[show]` row gives the totals since the boot: the
+frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's
+acceptance to its copy (`wait`), the time of its copy (`copy`) and the CPU time of WindowServer's swap thread. The
+difference of two slots is what happened between them, over the last 34 minutes. The writer reads the GPT back every 30
+rounds and stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped

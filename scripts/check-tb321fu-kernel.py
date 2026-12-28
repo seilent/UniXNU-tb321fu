@@ -105,6 +105,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'owned %u, gate running %u disabled %u\n',
            b'tb321fu display: gaps, under 17 %u 25 %u 34 %u 50 %u 67 %u 100 %u 200 %u over %u\n',
            b'tb321fu display: waits, frames %llu handed %llu started %llu retired %llu next %llu us\n',
+           b'[show] frames=%llu late=%llu slow=%llu wait=%llu copy=%llu us swap=%u ms\0',
            b'tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n',
            b'tb321fu display: faults, pageins %llu decompressions %llu, %.16s faults %llu pageins %llu\n',
            b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n',
