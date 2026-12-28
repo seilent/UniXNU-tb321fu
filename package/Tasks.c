@@ -35,6 +35,7 @@
 	(STACKSHOT_KCDATA_FORMAT | STACKSHOT_THREAD_WAITINFO | STACKSHOT_TRYLOCK | STACKSHOT_NO_IO_STATS)
 #define TASKS_CPUS 8
 #define TASKS_COPIER_CPU 7
+#define TASKS_SLICE_CPU 4
 #define TASKS_SHOT_GAP_NS (60ULL * NSEC_PER_SEC)
 #define TASKS_CLOCK_ADDS 1000000U
 #define TASKS_CLOCK_TRIES 3
@@ -392,6 +393,22 @@ tasks_copier_bind(void)
 		bound = TASKS_COPIER_CPU;
 	}
 	printf("tb321fu display: copier cpu %d, bound %d\n", cpu_number(), bound);
+}
+
+static uint32_t tasks_slice_cpus;
+
+void
+native_tb321fu_tasks_slice_bind(unsigned index)
+{
+	const int cpu = index >= 1 && index <= TASKS_COPIER_CPU - TASKS_SLICE_CPU ? TASKS_SLICE_CPU + (int)index - 1 : -1;
+	cpu_data_t *cdp = cpu >= 0 && cpu <= ml_get_max_cpu_number() ? cpu_datap(cpu) : NULL;
+	if (!cdp || !cdp->cpu_running) {
+		panic("tb321fu display: copy helper %u, cpu %d not running", index, cpu);
+	}
+	thread_bind(cpu_to_processor(cpu));
+	thread_block(THREAD_CONTINUE_NULL);
+	__atomic_fetch_or(&tasks_slice_cpus, 1U << cpu, __ATOMIC_RELAXED);
+	printf("tb321fu display: copy helper %u, cpu %d\n", index, cpu_number());
 }
 
 int
@@ -905,7 +922,7 @@ tasks_clocks(void *arg, wait_result_t result)
 		if (__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
 			break;
 		}
-		if (cpu == TASKS_COPIER_CPU &&
+		if ((cpu == TASKS_COPIER_CPU || __atomic_load_n(&tasks_slice_cpus, __ATOMIC_RELAXED) & (1U << cpu)) &&
 		    mach_absolute_time() - __atomic_load_n(&tasks_accept_at, __ATOMIC_RELAXED) < quiet) {
 			continue;
 		}

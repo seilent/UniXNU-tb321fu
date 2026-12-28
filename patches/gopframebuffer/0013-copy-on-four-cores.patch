@@ -1,0 +1,496 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 9122b13..6cb4134 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -83,6 +83,10 @@ extern "C" {volatile uint64_t native_legacy_frame_waits[5],native_legacy_frame_g
+ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t native_legacy_half_rate;}
+ extern "C" {volatile uint64_t native_legacy_half_checks[13];volatile uint64_t native_legacy_half_first[5];}
+ extern "C" void native_legacy_held_observed(unsigned event,int status);
++extern "C" {volatile uint64_t native_legacy_slices[9];}
++extern "C" unsigned native_legacy_slice_count(void);
++extern "C" void native_legacy_slice_bind(unsigned index);
++extern "C" void native_legacy_slice_late(unsigned left,unsigned seconds);
+ extern "C" volatile uint64_t native_gop_transfers __attribute__((weak_import));
+ static inline void countFormat(unsigned index) {native_legacy_formats[index]=native_legacy_formats[index]+1;}
+ extern "C" uint32_t native_ufs_dpu_map(unsigned slot,const uint64_t *pages,unsigned count) __attribute__((weak_import));
+@@ -205,6 +209,21 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     };
+     IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval,heldStarted,acceptedLast;bool heldEnding,heldEnded,heldBacking,heldBehind,heldKnown;
+     const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
++    struct SliceWork {
++        uint64_t source,length,stride,rowBytes,began;
++        native_legacy_target target;
++        uint32_t width,height,pixel;
++        const uint8_t *table;
++        unsigned count;
++        bool full,checks;
++    };
++    struct SliceResult {
++        uint64_t counts[4],flush,convert,checks,wall,delay,rows[4];
++        uint32_t movedFirst,movedLast,skippedLast;
++        bool good;
++    };
++    SliceWork sliceWork;SliceResult sliceResults[NATIVE_LEGACY_SLICES];
++    IOLock *sliceLock;uint64_t sliceRound;unsigned sliceHelpers,sliceNext,sliceLeft,sliceAlive;bool sliceEnding;
+     bool primary=false;
+     bool logicalPM=false;
+     bool transferred=false;
+@@ -511,6 +530,7 @@ public:
+     }
+     void free() override {
+         endHeld();
++        if(sliceLock){IOLockFree(sliceLock);sliceLock=nullptr;}
+         if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
+         stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);
+         if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*8);
+@@ -654,6 +674,168 @@ public:
+         for(unsigned i=0;i<count;++i)if(!native_legacy_place_fill(panel,length,rowBytes,&border[i],0xff000000U))return false;
+         return true;
+     }
++    void checkSlice(const native_legacy_slice &slice,SliceResult &result) {
++        uint32_t skipped=0;
++        for(uint32_t y=slice.first;y<slice.end;++y) {
++            const bool converted=halfChanged[y>>3]&(1U<<(y&7));
++            if(!converted && (skipped++&7))continue;
++            const uint64_t row=sliceWork.source+sliceWork.stride*y;
++            flush_dcache64((addr64_t)row,sliceWork.width*sliceWork.pixel,false);
++            const unsigned at=converted?0:2;
++            ++result.rows[at];
++            if(native_legacy_row_hash(reinterpret_cast<const uint64_t *>(row),sliceWork.width,sliceWork.pixel)==halfHashes[y])continue;
++            ++result.rows[at+1];
++            if(!converted){result.skippedLast=y+1;continue;}
++            if(!result.movedLast)result.movedFirst=y;
++            result.movedLast=y+1;
++        }
++    }
++    static void flushSlice(uint64_t at,uint64_t bytes) {flush_dcache64((addr64_t)at,(unsigned)bytes,false);}
++    void copySlice(unsigned index) {
++        const uint64_t start=halfClock();
++        SliceResult &result=sliceResults[index];
++        result={};
++        result.delay=start-sliceWork.began;
++        const native_legacy_slice slice=native_legacy_slice_at(sliceWork.source,sliceWork.length,sliceWork.stride,sliceWork.height,
++            sliceWork.count,index);
++        uint64_t flushed=start;
++        result.good=native_legacy_slice_pass(&slice,flushSlice,&flushed,sliceWork.target.out,sliceWork.target.length,sliceWork.rowBytes,
++            reinterpret_cast<const void *>(sliceWork.source),sliceWork.length,sliceWork.stride,sliceWork.width,sliceWork.height,
++            sliceWork.pixel,sliceWork.table,halfHashes,halfChanged,!sliceWork.full,sliceWork.target.wide,halfClock,result.counts);
++        __asm__ volatile("dsb sy" ::: "memory");
++        const uint64_t passed=halfClock();
++        if(result.good && sliceWork.checks)checkSlice(slice,result);
++        const uint64_t end=halfClock();
++        result.flush=flushed-start;
++        result.convert=passed-flushed-result.counts[2];
++        result.checks=end-passed;
++        result.wall=end-start;
++    }
++    bool copySlices(uint64_t counts[4]) {
++        if(sliceHelpers) {
++            IOLockLock(sliceLock);
++            sliceWork.began=halfClock();
++            sliceLeft=sliceHelpers;++sliceRound;
++            IOLockWakeup(sliceLock,&sliceRound,false);
++            IOLockUnlock(sliceLock);
++        } else {
++            sliceWork.began=halfClock();
++        }
++        copySlice(0);
++        if(sliceHelpers)waitSlices();
++        const uint64_t wall=halfClock()-sliceWork.began;
++        uint64_t flush=0,convert=0,checks=0,work=0,skipped=0,rows[4]={0,0,0,0};
++        uint32_t first=0,last=0;
++        bool good=true;
++        for(unsigned i=0;i<sliceWork.count;++i) {
++            const SliceResult &part=sliceResults[i];
++            good=good && part.good;
++            native_legacy_slice_add(counts,part.counts);
++            if(part.flush>flush)flush=part.flush;
++            if(part.convert>convert)convert=part.convert;
++            if(part.checks>checks)checks=part.checks;
++            if(native_legacy_slices[0] && part.delay>native_legacy_slices[4])native_legacy_slices[4]=part.delay;
++            work+=part.wall;
++            for(unsigned k=0;k<4;++k)rows[k]+=part.rows[k];
++            if(part.skippedLast)skipped=uint64_t(part.skippedLast)<<8|i;
++            if(part.movedLast) {
++                if(!last)first=part.movedFirst;
++                last=part.movedLast;
++            }
++        }
++        native_legacy_slices[0]=native_legacy_slices[0]+1;
++        native_legacy_slices[1]=native_legacy_slices[1]+sliceResults[0].wall;
++        native_legacy_slices[2]=native_legacy_slices[2]+wall;
++        native_legacy_slices[3]=native_legacy_slices[3]+work;
++        native_legacy_slices[5]=sliceWork.count;
++        if(heldKnown && !heldBehind) {
++            native_legacy_slices[6]=native_legacy_slices[6]+rows[2];
++            native_legacy_slices[7]=native_legacy_slices[7]+rows[3];
++            if(skipped)native_legacy_slices[8]=skipped;
++        }
++        native_legacy_half_rows[7]=native_legacy_half_rows[7]+flush;
++        native_legacy_half_rows[9]=native_legacy_half_rows[9]+convert;
++        native_legacy_half_rows[10]=native_legacy_half_rows[10]+checks;
++        native_legacy_half_checks[4]=native_legacy_half_checks[4]+rows[0];
++        native_legacy_half_checks[5]=native_legacy_half_checks[5]+rows[1];
++        native_legacy_half_checks[7]=native_legacy_half_checks[7]+rows[2];
++        native_legacy_half_checks[8]=native_legacy_half_checks[8]+rows[3];
++        if(last) {
++            const uint64_t kind=heldBehind?1:heldKnown?2:3;
++            native_legacy_half_checks[8+kind]=native_legacy_half_checks[8+kind]+1;
++            native_legacy_half_checks[12]=(nowUs()/1000)<<28|kind<<26|uint64_t(first&0x1fff)<<13|((last-1)&0x1fff);
++            native_legacy_half_checks[6]=native_legacy_half_checks[6]+1;
++        }
++        return good;
++    }
++    void waitSlices() {
++        uint64_t second=0;nanoseconds_to_absolutetime(1000000000ull,&second);
++        const uint64_t began=mach_absolute_time();
++        unsigned seconds=0;
++        IOLockLock(sliceLock);
++        while(sliceLeft) {
++            if(mach_absolute_time()-began<second*(seconds+1)) {
++                IOLockSleepDeadline(sliceLock,&sliceLeft,began+second*(seconds+1),THREAD_UNINT);
++                continue;
++            }
++            ++seconds;
++            const unsigned left=sliceLeft;
++            IOLockUnlock(sliceLock);
++            native_legacy_slice_late(left,seconds);
++            IOLockLock(sliceLock);
++        }
++        IOLockUnlock(sliceLock);
++    }
++    static void sliceMain(void *owner,wait_result_t) {
++        static_cast<NativeLegacyDisplay *>(owner)->sliceLoop();
++        thread_terminate(current_thread());
++    }
++    void sliceLoop() {
++        IOLockLock(sliceLock);
++        const unsigned index=++sliceNext;
++        uint64_t seen=0;
++        while(true) {
++            while(!sliceEnding && sliceRound==seen)IOLockSleep(sliceLock,&sliceRound,THREAD_UNINT);
++            if(sliceEnding)break;
++            const bool first=!seen;
++            seen=sliceRound;
++            IOLockUnlock(sliceLock);
++            if(first)native_legacy_slice_bind(index);
++            copySlice(index);
++            IOLockLock(sliceLock);
++            if(!--sliceLeft)IOLockWakeup(sliceLock,&sliceLeft,false);
++        }
++        if(!--sliceAlive)IOLockWakeup(sliceLock,&sliceAlive,false);
++        IOLockUnlock(sliceLock);
++    }
++    bool startSlices() {
++        unsigned count=native_legacy_slice_count();
++        if(count>NATIVE_LEGACY_SLICES)count=NATIVE_LEGACY_SLICES;
++        if(count<2)return true;
++        sliceLock=IOLockAlloc();
++        if(!sliceLock)return false;
++        while(sliceHelpers+1<count) {
++            thread_t thread=nullptr;
++            IOLockLock(sliceLock);++sliceAlive;IOLockUnlock(sliceLock);
++            if(kernel_thread_start(sliceMain,this,&thread)!=KERN_SUCCESS) {
++                IOLockLock(sliceLock);--sliceAlive;IOLockUnlock(sliceLock);
++                endSlices();
++                return false;
++            }
++            thread_deallocate(thread);
++            ++sliceHelpers;
++        }
++        return true;
++    }
++    void endSlices() {
++        if(!sliceLock)return;
++        IOLockLock(sliceLock);
++        sliceEnding=true;
++        IOLockWakeup(sliceLock,&sliceRound,false);
++        while(sliceAlive)IOLockSleep(sliceLock,&sliceAlive,THREAD_UNINT);
++        IOLockUnlock(sliceLock);
++        sliceHelpers=0;
++    }
+     bool convertHalf(IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,const native_legacy_place &place,uint32_t pixel,
+                      uint64_t mapTicks) {
+         static int rowsOff=-1;
+@@ -683,43 +865,19 @@ public:
+         if((reasons&2) && !paintBorder(panel,bootMapping->getLength(),rowBytes,place))return false;
+         if(rowsOff || !halfRows) {
+             halfValid=false;
++            const uint64_t flushStart=halfClock();
++            flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+             const uint64_t rowsStart=halfClock();
++            native_legacy_half_rows[7]=native_legacy_half_rows[7]+(rowsStart-flushStart);
+             if(!convertHalfRows(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,target.wide))return false;
+             native_legacy_half_rows[9]=native_legacy_half_rows[9]+(halfClock()-rowsStart);
+         } else {
+             halfValid=false;
+-            const uint64_t passStart=halfClock();
+-            if(!native_legacy_rows_pass(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,
+-                pixel==8?halfTable():nullptr,
+-                halfHashes,halfChanged,!full,target.wide,halfClock,counts))return false;
+-            const uint64_t passEnd=halfClock();
+-            native_legacy_half_rows[9]=native_legacy_half_rows[9]+(passEnd-passStart-counts[2]);
++            sliceWork={source->getVirtualAddress(),source->getLength(),sourceStride,rowBytes,0,target,width,height,pixel,
++                pixel==8?halfTable():nullptr,1+sliceHelpers,full,rowChecks()};
++            counts[0]=counts[1]=counts[2]=counts[3]=0;
++            if(!copySlices(counts))return false;
+             halfValid=true;halfKey=key;halfSince=full?0:halfSince+1;
+-            bool moved=false;
+-            uint32_t skipped=0,first=0,last=0;
+-            for(uint32_t y=0;y<height && rowChecks();++y) {
+-                const bool converted=halfChanged[y>>3]&(1U<<(y&7));
+-                if(!converted && (!heldBehind || (skipped++&7)))continue;
+-                const uint64_t *row=reinterpret_cast<const uint64_t *>(static_cast<const uint8_t *>(src)+sourceStride*y);
+-                flush_dcache64((addr64_t)row,width*pixel,false);
+-                const unsigned at=converted?4:7;
+-                native_legacy_half_checks[at]=native_legacy_half_checks[at]+1;
+-                if(native_legacy_row_hash(row,width,pixel)!=halfHashes[y]) {
+-                    native_legacy_half_checks[at+1]=native_legacy_half_checks[at+1]+1;
+-                    if(converted) {
+-                        if(!moved)first=y;
+-                        last=y;
+-                        moved=true;
+-                    }
+-                }
+-            }
+-            if(moved) {
+-                const uint64_t kind=heldBehind?1:heldKnown?2:3;
+-                native_legacy_half_checks[8+kind]=native_legacy_half_checks[8+kind]+1;
+-                native_legacy_half_checks[12]=(nowUs()/1000)<<28|kind<<26|uint64_t(first&0x1fff)<<13|(last&0x1fff);
+-                native_legacy_half_checks[6]=native_legacy_half_checks[6]+1;
+-            }
+-            native_legacy_half_rows[10]=native_legacy_half_rows[10]+(halfClock()-passEnd);
+         }
+         native_legacy_half_rows[0]=native_legacy_half_rows[0]+counts[0];
+         native_legacy_half_rows[1]=native_legacy_half_rows[1]+counts[1];
+@@ -741,17 +899,14 @@ public:
+         if(!source || !source->getVirtualAddress() || source->getLength()<allocation) {
+             OSSafeReleaseNULL(source);return kIOReturnNoMemory;
+         }
+-        const uint64_t flushStart=halfClock();
+-        flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+-        const uint64_t mapEnd=halfClock(),copyStart=halfClock();
+-        if(!convertHalf(source,sourceStride,rowBytes,place,pixel,mapEnd-mapStart)) {
++        const uint64_t copyStart=halfClock();
++        if(!convertHalf(source,sourceStride,rowBytes,place,pixel,copyStart-mapStart)) {
+             OSSafeReleaseNULL(source);halfValid=false;return kIOReturnBadArgument;
+         }
+         __asm__ volatile("dsb sy" ::: "memory");
+         native_legacy_copy_timing_observed(halfClock()-copyStart,length);
+         const uint64_t releaseStart=halfClock();
+         OSSafeReleaseNULL(source);
+-        native_legacy_half_rows[7]=native_legacy_half_rows[7]+(mapEnd-flushStart);
+         native_legacy_half_rows[8]=native_legacy_half_rows[8]+(halfClock()-releaseStart);
+         return kIOReturnSuccess;
+     }
+@@ -763,9 +918,12 @@ public:
+         nanoseconds_to_absolutetime(1000000000ull/rate,&heldInterval);
+         heldLock=IOLockAlloc();
+         thread_t thread=nullptr;
+-        const kern_return_t status=heldLock?kernel_thread_start(heldMain,this,&thread):KERN_RESOURCE_SHORTAGE;
++        const bool sliced=heldLock && startSlices();
++        const kern_return_t status=sliced?kernel_thread_start(heldMain,this,&thread):KERN_RESOURCE_SHORTAGE;
+         native_legacy_held_observed(0,status);
+         if(status!=KERN_SUCCESS) {
++            endSlices();
++            if(sliceLock){IOLockFree(sliceLock);sliceLock=nullptr;}
+             if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
+             return false;
+         }
+@@ -780,6 +938,7 @@ public:
+         while(!heldEnded)IOLockSleep(heldLock,&heldEnded,THREAD_UNINT);
+         const HeldFrame left=heldNext;heldNext=HeldFrame();
+         IOLockUnlock(heldLock);
++        endSlices();
+         if(left.request) {
+             left.surface->release();left.memory->release();
+             __atomic_fetch_add(&native_legacy_half_copies[4],1,__ATOMIC_RELAXED);
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index 9e6a972..212fe6d 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -390,18 +390,51 @@ static inline uint64_t native_legacy_row_hash(const uint64_t *row, uint32_t widt
+     return pixel == 4 ? native_legacy_bgra_row(0, row, width, 1, 0) : native_legacy_half_row_hash(row, width);
+ }
+ 
+-static inline int native_legacy_rows_pass(volatile void *dst, uint64_t dstLength,
++enum { NATIVE_LEGACY_SLICES = 4, NATIVE_LEGACY_SLICE_ROWS = 16, NATIVE_LEGACY_CACHE_LINE = 64 };
++
++struct native_legacy_slice {
++    uint32_t first, end;
++    uint64_t from, to;
++};
++
++static inline struct native_legacy_slice native_legacy_slice_at(uint64_t base, uint64_t length, uint64_t stride,
++    uint32_t height, unsigned count, unsigned index) {
++    const uint64_t groups = ((uint64_t)height + NATIVE_LEGACY_SLICE_ROWS - 1) / NATIVE_LEGACY_SLICE_ROWS;
++    const uint64_t first = groups * index / count * NATIVE_LEGACY_SLICE_ROWS,
++        end = groups * (index + 1) / count * NATIVE_LEGACY_SLICE_ROWS, line = NATIVE_LEGACY_CACHE_LINE - 1;
++    struct native_legacy_slice slice = {(uint32_t)(first < height ? first : height), (uint32_t)(end < height ? end : height),
++        0, length};
++    if (index) {
++        const uint64_t at = base + stride * slice.first;
++        slice.from = (at & ~line) > base ? (at & ~line) - base : 0;
++    }
++    if (index + 1 < count) slice.to = ((base + stride * slice.end + line) & ~line) - base;
++    if (slice.to > length) slice.to = length;
++    if (slice.from > slice.to) slice.from = slice.to;
++    return slice;
++}
++
++static inline void native_legacy_slice_add(uint64_t total[4], const uint64_t part[4]) {
++    const uint64_t first = part[3] >> 32, last = (uint32_t)part[3], known = total[3] >> 32;
++    total[0] += part[0];
++    total[1] += part[1];
++    if (part[2] > total[2]) total[2] = part[2];
++    if (first) total[3] = (known && known < first ? known : first) << 32 | ((uint32_t)total[3] > last ? (uint32_t)total[3] : last);
++}
++
++static inline int native_legacy_rows_range(volatile void *dst, uint64_t dstLength,
+     uint64_t dstStride, const void *src, uint64_t srcLength, uint64_t srcStride,
+-    uint32_t width, uint32_t height, uint32_t pixel, const uint8_t *table, uint64_t *hashes,
+-    uint8_t *changed, int valid, int wide, uint64_t (*clock)(void), uint64_t counts[4]) {
++    uint32_t width, uint32_t height, uint32_t begin, uint32_t end, uint32_t pixel, const uint8_t *table,
++    uint64_t *hashes, uint8_t *changed, int valid, int wide, uint64_t (*clock)(void), uint64_t counts[4]) {
+     if ((pixel != 4 && pixel != 8) || (pixel == 8 && !table) || !hashes || !changed || dstStride < (uint64_t)width * 4 ||
+         (wide && !native_legacy_wide_layout((uint64_t)(uintptr_t)dst, dstStride, width)) ||
+         srcStride < (uint64_t)width * pixel || !height ||
+         dstStride * (height - 1) + (uint64_t)width * 4 > dstLength ||
+-        srcStride * (height - 1) + (uint64_t)width * pixel > srcLength) return 0;
++        srcStride * (height - 1) + (uint64_t)width * pixel > srcLength ||
++        (begin & 7) || begin > end || end > height || ((end & 7) && end != height)) return 0;
+     uint64_t converted = 0, skipped = 0, ticks = 0, first = 0, last = 0;
+-    for (uint32_t i = 0; i < (height + 7) / 8; ++i) changed[i] = 0;
+-    for (uint32_t y = 0; y < height; ++y) {
++    for (uint32_t i = begin / 8; i < (end + 7) / 8; ++i) changed[i] = 0;
++    for (uint32_t y = begin; y < end; ++y) {
+         const uint64_t *in = (const uint64_t *)((const uint8_t *)src + srcStride * y);
+         volatile uint32_t *out = (volatile uint32_t *)((volatile uint8_t *)dst + dstStride * y);
+         const uint64_t start = clock ? clock() : 0;
+@@ -425,6 +458,24 @@ static inline int native_legacy_rows_pass(volatile void *dst, uint64_t dstLength
+     return 1;
+ }
+ 
++static inline int native_legacy_slice_pass(const struct native_legacy_slice *slice, void (*flush)(uint64_t, uint64_t),
++    uint64_t *flushed, volatile void *dst, uint64_t dstLength, uint64_t dstStride, const void *src, uint64_t srcLength,
++    uint64_t srcStride, uint32_t width, uint32_t height, uint32_t pixel, const uint8_t *table, uint64_t *hashes,
++    uint8_t *changed, int compare, int wide, uint64_t (*clock)(void), uint64_t counts[4]) {
++    if (slice->to > slice->from) flush((uint64_t)(uintptr_t)src + slice->from, slice->to - slice->from);
++    if (clock) *flushed = clock();
++    return native_legacy_rows_range(dst, dstLength, dstStride, src, srcLength, srcStride, width, height, slice->first,
++        slice->end, pixel, table, hashes, changed, compare, wide, clock, counts);
++}
++
++static inline int native_legacy_rows_pass(volatile void *dst, uint64_t dstLength,
++    uint64_t dstStride, const void *src, uint64_t srcLength, uint64_t srcStride,
++    uint32_t width, uint32_t height, uint32_t pixel, const uint8_t *table, uint64_t *hashes,
++    uint8_t *changed, int valid, int wide, uint64_t (*clock)(void), uint64_t counts[4]) {
++    return native_legacy_rows_range(dst, dstLength, dstStride, src, srcLength, srcStride, width, height, 0, height,
++        pixel, table, hashes, changed, valid, wide, clock, counts);
++}
++
+ static inline int native_legacy_half_pass(volatile void *dst, uint64_t dstLength,
+     uint64_t dstStride, const void *src, uint64_t srcLength, uint64_t srcStride,
+     uint32_t width, uint32_t height, const uint8_t *table, uint64_t *hashes,
+diff --git a/Test/request-state.c b/Test/request-state.c
+index be38f8a..f5358df 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -2,6 +2,13 @@
+ #include "../NativeLegacyRequest.h"
+ #include <assert.h>
+ #include <string.h>
++enum { SLICE_WIDE=42, SLICE_HIGH=90 };
++static uint64_t sliceMemory[SLICE_WIDE*SLICE_HIGH] __attribute__((aligned(64))),sliceCache[SLICE_WIDE*SLICE_HIGH] __attribute__((aligned(64)));
++static void sliceFlush(uint64_t at,uint64_t bytes) {
++    const uint64_t from=at-(uint64_t)(uintptr_t)sliceCache;
++    assert(from<sizeof(sliceCache)&&bytes<=sizeof(sliceCache)-from);
++    memcpy((uint8_t *)sliceCache+from,(const uint8_t *)sliceMemory+from,bytes);
++}
+ int main(void) {
+     assert(native_legacy_single_layer_state(1,0,0));
+     assert(native_legacy_single_layer_state(0x80000007U,0x80000006U,0xff000000U));
+@@ -354,5 +361,81 @@ int main(void) {
+         key.mapping=0x2000;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+         key.transfers=4;assert(native_legacy_half_reasons(&first,&key,1,0)==3);
+     }
++    {
++        const uint32_t heights[]={1,7,15,16,17,48,63,64,65,998,1200,2559,2560};
++        const uint64_t strides[]={12800,6400,12848,12808,6396},bases[]={0x10000,0x10008,0x1003c},spare[]={0,1,64,4095};
++        for(unsigned h=0;h<sizeof(heights)/sizeof(heights[0]);++h)for(unsigned s=0;s<5;++s)for(unsigned b=0;b<3;++b)
++        for(unsigned e=0;e<4;++e)for(unsigned count=1;count<=NATIVE_LEGACY_SLICES;++count) {
++            const uint64_t stride=strides[s],base=bases[b],length=stride*heights[h]+spare[e];
++            uint32_t rows=0;uint64_t bytes=0;
++            for(unsigned i=0;i<count;++i) {
++                const struct native_legacy_slice at=native_legacy_slice_at(base,length,stride,heights[h],count,i);
++                assert(at.first==rows&&at.end>=at.first&&at.end<=heights[h]&&!(at.first%NATIVE_LEGACY_SLICE_ROWS&&at.first!=heights[h]));
++                assert(at.from<=bytes&&at.to>=at.from&&at.to<=length&&(!i||!((base+at.from)%64)||!at.from));
++                assert(at.first==at.end||(at.from<=stride*at.first&&at.to>=stride*at.end));
++                assert(i+1==count||!((base+at.to)%64)||at.to==length);
++                if(!(base%64)&&!(stride%8))assert(at.from==bytes);
++                rows=at.end;
++                if(at.to>bytes)bytes=at.to;
++            }
++            assert(rows==heights[h]&&bytes==length);
++        }
++        const struct native_legacy_slice quarter=native_legacy_slice_at(0,32768000,12800,2560,4,1);
++        assert(quarter.first==640&&quarter.end==1280&&quarter.from==8192000&&quarter.to==16384000);
++
++        uint64_t total[4]={0,0,0,0};
++        const uint64_t none[4]={0,16,5,0},low[4]={2,14,9,(3ULL<<32)|7},high[4]={1,15,4,(40ULL<<32)|40};
++        native_legacy_slice_add(total,none);assert(total[3]==0&&total[1]==16&&total[2]==5);
++        native_legacy_slice_add(total,high);assert(total[3]==((40ULL<<32)|40));
++        native_legacy_slice_add(total,low);assert(total[3]==((3ULL<<32)|40)&&total[0]==3&&total[1]==45&&total[2]==9);
++        native_legacy_slice_add(total,none);assert(total[3]==((3ULL<<32)|40));
++    }
++    {
++        enum { W=40, H=SLICE_HIGH, ROW=W*4, WIDE=SLICE_WIDE };
++        static uint32_t one[W*H] __attribute__((aligned(8))),many[W*H] __attribute__((aligned(8)));
++        static uint8_t table[32768];
++        uint64_t oneHashes[H],manyHashes[H];uint8_t oneChanged[(H+7)/8],manyChanged[(H+7)/8];
++        const struct native_legacy_place places[]={{0,0,W,H},{0,0,W,H-1},{1,13,W-2,61},{4,8,W-8,64},{3,20,17,33},{0,0,W,16},{0,2,W,5}};
++        const unsigned order[NATIVE_LEGACY_SLICES]={2,0,3,1};
++        for(unsigned i=0;i<32768;++i)table[i]=(uint8_t)(i>>7);
++        for(unsigned p=0;p<sizeof(places)/sizeof(places[0]);++p)for(uint32_t pixel=4;pixel<=8;pixel+=4)
++        for(unsigned count=1;count<=NATIVE_LEGACY_SLICES;++count) {
++            const struct native_legacy_place *at=&places[p];
++            const uint64_t stride=pixel==8?WIDE*8:WIDE*4;
++            uint64_t seed=88172645463325252ULL+p;
++            for(unsigned i=0;i<WIDE*H;++i){seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;sliceMemory[i]=seed&0x3fff3fff3fff3fffULL;}
++            memset(one,0x5a,sizeof(one));memset(many,0x5a,sizeof(many));
++            memset(oneHashes,0,sizeof(oneHashes));memset(manyHashes,0,sizeof(manyHashes));
++            struct native_legacy_target oneAt={0,0,0},manyAt={0,0,0};
++            assert(native_legacy_place_target(one,sizeof(one),ROW,at,1,&oneAt)&&native_legacy_place_target(many,sizeof(many),ROW,at,1,&manyAt));
++            for(unsigned round=0;round<4;++round) {
++                if(round==1)((uint8_t *)sliceMemory)[stride*(at->height-1)]^=1;
++                if(round==2)for(uint32_t y=0;y<at->height;y+=15)((uint8_t *)sliceMemory)[stride*y+pixel]^=1;
++                uint64_t whole[4],sum[4]={0,0,0,0};
++                memset(oneChanged,0xff,sizeof(oneChanged));memset(manyChanged,0xff,sizeof(manyChanged));
++                assert(native_legacy_rows_pass(oneAt.out,oneAt.length,ROW,sliceMemory,sizeof(sliceMemory),stride,at->width,at->height,pixel,table,
++                    oneHashes,oneChanged,round!=0,oneAt.wide,0,whole));
++                for(unsigned k=0;k<NATIVE_LEGACY_SLICES;++k) {
++                    if(order[k]>=count)continue;
++                    const struct native_legacy_slice part=native_legacy_slice_at((uint64_t)(uintptr_t)sliceCache,sizeof(sliceCache),stride,
++                        at->height,count,order[k]);
++                    uint64_t counts[4];
++                    memset(sliceCache,0xa5,sizeof(sliceCache));
++                    assert(native_legacy_slice_pass(&part,sliceFlush,0,manyAt.out,manyAt.length,ROW,sliceCache,sizeof(sliceCache),stride,
++                        at->width,at->height,pixel,table,manyHashes,manyChanged,round!=0,manyAt.wide,0,counts));
++                    assert(counts[0]+counts[1]==part.end-part.first);
++                    native_legacy_slice_add(sum,counts);
++                }
++                assert(!memcmp(one,many,sizeof(one))&&!memcmp(oneHashes,manyHashes,sizeof(oneHashes)));
++                assert(!memcmp(oneChanged,manyChanged,sizeof(oneChanged)));
++                assert(sum[0]==whole[0]&&sum[1]==whole[1]&&sum[3]==whole[3]&&(round!=3||!sum[0])&&(round!=1||sum[0]==1));
++            }
++        }
++        uint64_t counts[4];
++        #define RANGE(begin,end) native_legacy_rows_range(many,sizeof(many),ROW,sliceMemory,sizeof(sliceMemory),WIDE*8,W,H,begin,end,8,table, \
++            manyHashes,manyChanged,0,1,0,counts)
++        assert(RANGE(0,H)&&RANGE(16,32)&&RANGE(16,16)&&RANGE(80,H)&&!RANGE(4,16)&&!RANGE(16,20)&&!RANGE(32,16)&&!RANGE(80,H+6));
++        #undef RANGE
++    }
+     return 0;
+ }

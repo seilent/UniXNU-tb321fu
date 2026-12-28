@@ -43,6 +43,7 @@ extern "C" volatile uint32_t native_legacy_refused[19];
 extern "C" volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[8];
 extern "C" volatile uint64_t native_legacy_half_copies[13];
 extern "C" volatile uint64_t native_legacy_half_checks[13];
+extern "C" volatile uint64_t native_legacy_slices[9];
 extern "C" volatile uint64_t native_legacy_half_first[5];
 extern "C" volatile uint32_t native_legacy_half_rate;
 extern "C" volatile uint64_t native_legacy_swap_timeouts;
@@ -54,6 +55,8 @@ extern "C" void native_tb321fu_tasks_swap_cores(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
                                                  uint32_t *user, uint32_t *system, int *cpu);
 extern "C" void native_tb321fu_tasks_copier(int slot);
+extern "C" void native_tb321fu_tasks_slice_bind(unsigned index);
+extern "C" unsigned native_legacy_slice_count(void);
 extern "C" void native_tb321fu_tasks_copier_report(uint64_t *tid, uint32_t *user, uint32_t *system,
                                                    uint32_t classes[4]);
 extern "C" void native_tb321fu_tasks_report(void);
@@ -376,6 +379,15 @@ static void loadReport(void)
            milliseconds(half[7]), milliseconds(half[8]), milliseconds(half[9]), milliseconds(half[10]),
            (unsigned long long)copier, copierUser, copierSystem, classes[0], classes[1], classes[2], classes[3],
            (uint32_t)held[11]);
+    uint64_t slices[9], latest = 0;
+    for (unsigned i = 0; i < 9; i++) {
+        slices[i] = native_legacy_slices[i];
+    }
+    absolutetime_to_nanoseconds(slices[4], &latest);
+    printf("tb321fu display: copy slices, %u a copy, copies %llu, own %u ms whole %u ms sum %u ms, latest start %u "
+           "us\n",
+           (uint32_t)slices[5], (unsigned long long)slices[0], milliseconds(slices[1]), milliseconds(slices[2]),
+           milliseconds(slices[3]), (uint32_t)(latest / 1000));
     if (native_legacy_swap_accepted_count) {
         uint64_t checks[13];
         checks[6] = native_legacy_half_checks[6];
@@ -396,6 +408,9 @@ static void loadReport(void)
             printf("tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n",
                    (unsigned long long)checks[5], (unsigned long long)checks[4], (unsigned long long)checks[6],
                    (unsigned long long)checks[8], (unsigned long long)checks[7]);
+            printf("tb321fu display: copy skips, after the fence moved %llu of %llu, last slice %u row %d\n",
+                   (unsigned long long)slices[7], (unsigned long long)slices[6], (uint32_t)(slices[8] & 0xff),
+                   (int)(slices[8] >> 8) - 1);
             static const char *const kinds[4] = {"none", "behind", "not", "unknown"};
             const uint64_t band = checks[12];
             printf("tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at "
@@ -583,6 +598,30 @@ void native_legacy_held_observed(unsigned event, int status)
     } else if (event == 3) {
         printf("tb321fu display: copier hand back with no work loop, copy %llu\n",
                (unsigned long long)(unsigned)status);
+    }
+}
+
+unsigned native_legacy_slice_count(void)
+{
+    unsigned smp = 0, count = 4;
+    if (!PE_parse_boot_argn("smp", &smp, sizeof(smp)) || !smp) {
+        return 1;
+    }
+    PE_parse_boot_argn("fb-half-slices", &count, sizeof(count));
+    return count < 1 ? 1 : count > 4 ? 4 : count;
+}
+
+void native_legacy_slice_bind(unsigned index)
+{
+    native_tb321fu_tasks_slice_bind(index);
+}
+
+void native_legacy_slice_late(unsigned left, unsigned seconds)
+{
+    if (seconds == 1) {
+        printf("tb321fu display: copy helpers silent for 1 s, %u left\n", left);
+    } else if (seconds >= 4) {
+        panic("tb321fu display: copy helpers silent for %u s, %u left", seconds, left);
     }
 }
 

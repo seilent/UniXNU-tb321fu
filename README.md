@@ -120,15 +120,16 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
   inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the `tb321fu display: NativeLegacyDisplay
   start %u` and `offline-legacy-unit-scale` strings, the formats of the display's cpu, core, armcpu, swap thread, half
-  rows, first half swap, held copies, held waits, copy parts, copy fences, copy rows, copy band, panel map, refused
-  swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi
-  and ipi route lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`
-  row, the copier's panic text, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-map` and `tb321fu-cores`
-  strings, so the display, its report lines, the core preference, the row compare, the held copies, their checks and the
-  copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel
-  holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are
-  compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:`
-  formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  rows, first half swap, held copies, held waits, copy parts, copy slices, copy fences, copy rows, copy skips, copy
+  band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
+  scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
+  lines, of the log's `[show]` row, of its copy helpers' starts and their silence, the panic texts of the copier and the
+  helpers, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-slices`, `fb-map` and `tb321fu-cores`
+  strings, so the display, its report lines, the core preference, the row compare, the held copies, their checks, the
+  copier's core and its helpers are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and
+  the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock
+  lines are compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu
+  picture:` formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -466,76 +467,86 @@ running then. `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row
 gate, and counts those kicks and the cancelled copies atomically, and `0004-half-rate-cap.patch` raises the rate's cap
 from 10 to 20. `0005-half-copy-checks.patch` checks each held copy. At the copy's start it reads whether the GPU had
 retired the work submitted when the swap was validated. With `fb-half-checks=1` it also flushes each converted row's
-source from the cache after the conversion and hashes it again, and on a copy that began behind it does the same for
-every 8th skipped row; without the argument the report prints `copy rows, off` and `copy band, off`. The patch also
-records the first half float swap's stride, allocation and size. `0006-half-copy-split.patch` sorts each copy with a
-moved converted row by how it began: before the GPU retired its swap's work, after, or with a fence that could not be
-read. For the last such copy it keeps the first and last moved row, the time and the kind.
-`0007-panel-map-and-stores.patch` adds `fb-map=1`, which maps the framebuffer as Device-GRE memory in place of
-Device-nGnRnE and writes two pixels with each store. The display does not start with `fb-map=1` when the framebuffer's
-base, row bytes or width in bytes is no multiple of 8, and prints the three. At its start the display prints `tb321fu
-display: panel map` with the translation of the mapping's first address and the memory attribute, 0c for Device-GRE and
-00 for Device-nGnRnE. The patch also puts the second hash of each row behind `fb-half-checks=1` and measures the
-conversion and the second hashes. `0008-half-rate-60.patch` raises the rate's cap to 60. The driver scales nothing.
-`0009-sizes-that-fit.patch` gives macOS a largest scale of 1 in both directions and the panel's width as the widest
-source, so macOS is told not to offer sizes the display has to stretch. The patch also keeps the first refused frame
-after an accepted one, up to 8 a boot, and the display prints each as `tb321fu display: refused swap`, with the reason,
-both rectangles, the frame's size, the surface's size and format and the request's three option words.
-`0010-frame-times.patch` counts the times between accepted frames in eight ranges, and sums for each half float frame
-shown the time from its acceptance to the hand over to the copier, to the start of its copy and to its end.
-`0011-bgra-held.patch` sends 8 bit BGRA frames the same way as half float ones while a rate is set: the copier thread
-copies them, at most `fb-half-rate` a second, and skips a row whose red, green and blue did not change.
-`0012-place-on-the-panel.patch` takes a frame that is smaller than the panel. For the size 1598x998 of its list macOS
-sends one with its place in the middle of the panel (2026-12-28), and it lists 1600x1200 too. The copier writes the rows
-there, with 4 byte stores where the first pixel's address is no multiple of 8, and fills the rest of the panel black
-when the place changes or something else wrote to the panel. A frame that reaches past the panel or would have to be
-scaled is refused. The package run applies all twelve, in order, to UniXNU's checkout before the kernel build.
-`Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
-With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
-registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts
-the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The
-service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes
-a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
-registered, a line every 10 s counts the swaps by format and path, whether or not the display started, and the next line
-gives IOKit's busy count, which is 0 once every service has finished matching. Then come cpu 0's idle, user and system
-ticks, its idle thread's time and idle entries, with the times of the report and of the last swap and the copies' time;
-a line for each core, up to 8, with its MPIDR, the same ticks and idle counts, ArmCpu's timer and IPI interrupts on it,
-whether XNU still refuses to signal it, and the copier's calls and the swap thread's samples on it; ArmCpu's own
-counters; the swap thread's process, run state, wait, CPU time and last core; the half float rows converted and skipped,
-the full passes and the hash and map times; the held copies by how they ended, the swap timeouts and the rate; the held
-frames' waits for their copy and for the hand back, the kicks refused while a copy was owed and the kicks from outside
-the work loop; the time between two accepted frames, counted by range in milliseconds; the summed times of the frames
-shown, each from the frame's acceptance: to the hand over, to the copy's start, to its end and to the next accepted
-frame; the core of WindowServer's swap thread at each accepted frame and its priority; the flush, release, conversion
-and second hash times, the copier thread's CPU time and the swap thread's state at the copies; from the first accepted
-swap, the copies checked against their swap's GPU fence, begun behind it and unknown, the largest gap, with
-`fb-half-checks=1` the rows whose hash moved during their copy, and the copies with a moved row by how they began, with
-the last one's rows, time and kind, or `none` before the first; once, the first half float swap's stride, allocation,
-length and size; the CPU time of WindowServer, loginwindow, Dock, Finder, `log`, `logd` and kernel_task; the page-ins
-and decompressions of the system and WindowServer's own faults and page-ins; the 8 other processes whose CPU time rose
-most since the last report; with `tb321fu-cores`, the scheduler's preferred and avoided cores; the threads of Dock and
-Finder by run state, with the first thread's state, wait and last core; for each of the two, the first thread's wait and
-its owner from an in-kernel stackshot of the process, with the stackshot's time; a shots line; and a `tb321fu heat:`
-line (below). Once a minute a `core mhz` line gives each core's clock, from the time one million dependent additions
-take on it, the fastest of three runs. A core that does not run reads 0, and so does core 7 when a frame was accepted in
-the last 100 ms, since the copier runs there. A stackshot stops the other cores with an IPI and leaves out a core it
-cannot signal, so while more than one core runs a report takes none if a running core still refuses signals. With one
-core running there is no other core to signal, and the report takes its stackshots. With more than one core the two
-process stackshots come at most once a minute. The shots line gives the stackshots taken, their inner and outer times
-and the longest outer one, whether they waited for the minute, the reports held by a core that refuses signals, the
-stackshots refused while another one held the stackshot lock, and the running cores and those that refuse signals. The
-first report that may take stackshots also takes one of kernel_task and prints its time, its result and its inner and
-outer times. The first report prints the scheduler's name once, and the first report at 60 s or later prints the GIC's
-line count and each core's IPI SPI as the distributor then holds it: set, group, edge, enabled and route. The first
-report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit words. The copier prints its
-start once. While the busy count is above 0, up to 8 of the busy services with no busy child follow, 3 to a line, each
-with its class and its own count. The third report in a row with the same busy services also prints, once, the first
-one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each with its class,
-bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one. Each of these
-lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
-`scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
-`scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
-the original class code is reached at its fixed collection address.
+source from the cache after the conversion and hashes it again, and does the same for every 8th skipped row; without the
+argument the report prints `copy rows, off` and `copy band, off`. The patch also records the first half float swap's
+stride, allocation and size. `0006-half-copy-split.patch` sorts each copy with a moved converted row by how it began:
+before the GPU retired its swap's work, after, or with a fence that could not be read. For the last such copy it keeps
+the first and last moved row, the time and the kind. `0007-panel-map-and-stores.patch` adds `fb-map=1`, which maps the
+framebuffer as Device-GRE memory in place of Device-nGnRnE and writes two pixels with each store. The display does not
+start with `fb-map=1` when the framebuffer's base, row bytes or width in bytes is no multiple of 8, and prints the
+three. At its start the display prints `tb321fu display: panel map` with the translation of the mapping's first address
+and the memory attribute, 0c for Device-GRE and 00 for Device-nGnRnE. The patch also puts the second hash of each row
+behind `fb-half-checks=1` and measures the conversion and the second hashes. `0008-half-rate-60.patch` raises the rate's
+cap to 60. The driver scales nothing. `0009-sizes-that-fit.patch` gives macOS a largest scale of 1 in both directions
+and the panel's width as the widest source, so macOS is told not to offer sizes the display has to stretch. The patch
+also keeps the first refused frame after an accepted one, up to 8 a boot, and the display prints each as `tb321fu
+display: refused swap`, with the reason, both rectangles, the frame's size, the surface's size and format and the
+request's three option words. `0010-frame-times.patch` counts the times between accepted frames in eight ranges, and
+sums for each half float frame shown the time from its acceptance to the hand over to the copier, to the start of its
+copy and to its end. `0011-bgra-held.patch` sends 8 bit BGRA frames the same way as half float ones while a rate is set:
+the copier thread copies them, at most `fb-half-rate` a second, and skips a row whose red, green and blue did not
+change. `0012-place-on-the-panel.patch` takes a frame that is smaller than the panel. For the size 1598x998 of its list
+macOS sends one with its place in the middle of the panel (2026-12-28), and it lists 1600x1200 too. The copier writes
+the rows there, with 4 byte stores where the first pixel's address is no multiple of 8, and fills the rest of the panel
+black when the place changes or something else wrote to the panel. A frame that reaches past the panel or would have to
+be scaled is refused. `0013-copy-on-four-cores.patch` splits each frame the copier takes into four slices of rows. The
+copier takes the first slice on core 7, and three helper threads take the others on cores 4, 5 and 6. Each thread
+flushes its own rows of the frame from the cache, compares them and converts the changed ones. A slice begins at a
+multiple of 16 rows, its flush covers whole cache lines and the last slice's flush runs to the end of the frame's
+memory, and the frame retires only after all four are done. A helper that is silent for 1 s gets a `copy helpers silent`
+line, and after 4 s the kernel panics with the same text, before IOMobileGraphicsFamily cancels the frame at 5 s, so the
+watchdog ends the boot. The copy time and the longest copy include the flush since this patch. `fb-half-slices=1` leaves
+the whole copy to the copier. With one core running there are no helpers, and with `smp=1` a helper whose core is not
+running panics at its first slice. The package run applies all thirteen, in order, to UniXNU's checkout before the
+kernel build. `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off
+without `fb-gpu`. With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads
+IOMobileGraphicsFamily and registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the
+IOSurface root, and starts the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named
+`gop-display` under `/arm-io`. The service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm.
+`offline-legacy-unit-scale=2` publishes a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line
+with its result. Once the classes have registered, a line every 10 s counts the swaps by format and path, whether or not
+the display started, and the next line gives IOKit's busy count, which is 0 once every service has finished matching.
+Then come cpu 0's idle, user and system ticks, its idle thread's time and idle entries, with the times of the report and
+of the last swap and the copies' time; a line for each core, up to 8, with its MPIDR, the same ticks and idle counts,
+ArmCpu's timer and IPI interrupts on it, whether XNU still refuses to signal it, and the copier's calls and the swap
+thread's samples on it; ArmCpu's own counters; the swap thread's process, run state, wait, CPU time and last core; the
+half float rows converted and skipped, the full passes and the hash and map times; the held copies by how they ended,
+the swap timeouts and the rate; the held frames' waits for their copy and for the hand back, the kicks refused while a
+copy was owed and the kicks from outside the work loop; the time between two accepted frames, counted by range in
+milliseconds; the summed times of the frames shown, each from the frame's acceptance: to the hand over, to the copy's
+start, to its end and to the next accepted frame; the core of WindowServer's swap thread at each accepted frame and its
+priority; the flush, release, conversion and second hash times, the copier thread's CPU time and the swap thread's state
+at the copies; the slices a copy has, the copies made in them, the summed times of the copier's own slice, of the whole
+copies and of all slices, and the longest time a slice waited for its thread after the first copy; of the hash, flush,
+conversion and second hash times each copy adds its slowest slice's; from the first accepted swap, the copies checked
+against their swap's GPU fence, begun behind it and unknown, the largest gap, with `fb-half-checks=1` the rows whose
+hash moved during their copy, the skipped rows checked and moved in copies begun after the fence, with the slice and the
+row of the last moved one or row -1, and the copies with a moved row by how they began, with the last one's rows, time
+and kind, or `none` before the first; once, the first half float swap's stride, allocation, length and size; the CPU
+time of WindowServer, loginwindow, Dock, Finder, `log`, `logd` and kernel_task; the page-ins and decompressions of the
+system and WindowServer's own faults and page-ins; the 8 other processes whose CPU time rose most since the last report;
+with `tb321fu-cores`, the scheduler's preferred and avoided cores; the threads of Dock and Finder by run state, with the
+first thread's state, wait and last core; for each of the two, the first thread's wait and its owner from an in-kernel
+stackshot of the process, with the stackshot's time; a shots line; and a `tb321fu heat:` line (below). Once a minute a
+`core mhz` line gives each core's clock, from the time one million dependent additions take on it, the fastest of three
+runs. A core that does not run reads 0, and so does a core of the copier or its helpers when a frame was accepted in the
+last 100 ms. A stackshot stops the other cores with an IPI and leaves out a core it cannot signal, so while more than
+one core runs a report takes none if a running core still refuses signals. With one core running there is no other core
+to signal, and the report takes its stackshots. With more than one core the two process stackshots come at most once a
+minute. The shots line gives the stackshots taken, their inner and outer times and the longest outer one, whether they
+waited for the minute, the reports held by a core that refuses signals, the stackshots refused while another one held
+the stackshot lock, and the running cores and those that refuse signals. The first report that may take stackshots also
+takes one of kernel_task and prints its time, its result and its inner and outer times. The first report prints the
+scheduler's name once, and the first report at 60 s or later prints the GIC's line count and each core's IPI SPI as the
+distributor then holds it: set, group, edge, enabled and route. The first report at 840 s or later prints each core's
+IPI SPI route once more, as its two 32-bit words. The copier prints its start once. While the busy count is above 0, up
+to 8 of the busy services with no busy child follow, 3 to a line, each with its class and its own count. The third
+report in a row with the same busy services also prints, once, the first one's IOKit state bits and up to 8 driver
+personalities from the IOKit catalogue that match it, each with its class, bundle id and probe score, going on in
+`tb321fu display: candidates+` lines when they do not fit on one. Each of these lines fits in the 255 bytes the USB
+console keeps of a kernel line (USB console). `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's
+class with `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication
+diversity, and the original class code is reached at its fixed collection address.
 
 `package/Heat.cpp` reads the chip's temperature sensors: the status words of the three TSENS blocks at 0xc228000,
 0xc229000 and 0xc22a000, mapped read only, with the places and the format of Linux's `sm8650.dtsi` and `tsens-v2.c`.
@@ -1025,7 +1036,7 @@ carries the touch controller's firmware beside the GPU's three files (Payload). 
 `exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait status and
 reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. Stages 7u-first to 7x also carry
 `fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to 7w-first and 380 at 7w to 7x, and may carry
-`fb-half-checks=1` (Kernel); no other stage takes them. Stages 7u and 7w-8bit alone carry
+`fb-half-checks=1` and `fb-half-slices=1` (Kernel); no other stage takes them. Stages 7u and 7w-8bit alone carry
 `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of QuartzCore in macOS 27.3
 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it picks on a virtual
 machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not start
@@ -1038,15 +1049,15 @@ fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and th
 GPU addon must carry the job beside the boot shim (Payload).
 
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
-stage of a rule, the rule holds for them too, `routine` without the console, the log stream and the trace arguments. All
-five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their
-firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test
-stages start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every
-image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake
-from; the payload check asks for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to
-7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and `tour/shutdown.txt` in place of
-`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
-from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+stage of a rule, the rule holds for them too, `routine` without the console, the log stream, the trace arguments,
+`fb-half-checks` and `fb-half-slices`. All five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5
+s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
+`data-reset=1`; the other three test stages start from the Data store it leaves, which takes an image with the same Data
+seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
+which this port could not wake from; the payload check asks for it at these five. Their GPU addon also holds the two
+login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt` and
+`tour/shutdown.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
+builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|

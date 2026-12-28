@@ -127,9 +127,16 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: ipi spi %u, set %u group %u edge %u enabled %u, route %llx\n',
            b'tb321fu display: copier cpu %d, bound %d\n',
            b'tb321fu display: copier cpu %d not running, cpu_running %d',
+           b'tb321fu display: copy helper %u, cpu %d\n',
+           b'tb321fu display: copy helper %u, cpu %d not running', b'fb-half-slices\0',
+           b'tb321fu display: copy slices, %u a copy, copies %llu, own %u ms whole %u ms sum %u ms, latest '
+           b'start %u us\n',
+           b'tb321fu display: copy helpers silent for 1 s, %u left\n',
+           b'tb321fu display: copy helpers silent for %u s, %u left',
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
            b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
+           b'tb321fu display: copy skips, after the fence moved %llu of %llu, last slice %u row %d\n',
            b'tb321fu display: copy rows, off\n', b'tb321fu display: copy band, off\n', b'fb-half-checks\0',
            b'tb321fu display: panel map, par %llx, attribute %02x\n', b'fb-map\0',
            b'tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu '

@@ -57,7 +57,8 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g')),
             'fb-half-rows': (('0',), ROW_STAGES),
             'fb-half-rate': (('0',), HELD_STAGES),
-            'fb-half-checks': (('1',), DESK_STAGES[:-1])}
+            'fb-half-checks': (('1',), DESK_STAGES[:-1]),
+            'fb-half-slices': (('1',), DESK_STAGES[:-1])}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
