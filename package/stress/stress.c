@@ -33,6 +33,8 @@
 #define QUEUES 4
 #define BATCH 64
 #define QOS_STEP 4
+#define NEST 3
+#define NEST_STEP 16
 #define CROWD 320
 #define MEMBER_PAGES 4
 #define MEMBER_ROUNDS 100
@@ -43,7 +45,7 @@
 
 extern char **environ;
 
-enum { LOCKS, SYNC, ITEMS, KINDS };
+enum { LOCKS, SYNC, ITEMS, NESTED, KINDS };
 
 struct tally {
 	uint32_t kind, lost, unbound, qos, ids;
@@ -91,8 +93,10 @@ struct worker {
 	uint64_t sent[QUEUES];
 };
 
+static const qos_class_t classes[] = {QOS_CLASS_UTILITY, QOS_CLASS_DEFAULT, QOS_CLASS_USER_INITIATED};
 static struct spot spots[CORES / 2];
-static struct line lines[QUEUES];
+static struct line lines[QUEUES], nest;
+static dispatch_queue_t nested[NEST];
 static struct held shared[QUEUES];
 static mach_timebase_info_data_t base;
 static uint64_t slice_end;
@@ -326,6 +330,28 @@ sync_worker(void *given)
 	return NULL;
 }
 
+static void *
+nested_worker(void *given)
+{
+	struct worker *worker = given;
+	settle(worker->core);
+	for (unsigned i = (unsigned)worker->core; mach_absolute_time() < slice_end; i++) {
+		dispatch_block_t work = ^{
+			hold(&nest.held, &nest.tally);
+		};
+		dispatch_sync(nested[i % NEST], work);
+		if (i % NEST_STEP == 0) {
+			worker->tally.qos += pthread_set_qos_class_self_np(classes[i / NEST_STEP % 3], 0) != 0;
+			dispatch_async(nested[i / NEST_STEP % NEST], work);
+		}
+	}
+	for (int i = 0; i < NEST; i++) {
+		dispatch_sync(nested[i], ^{
+		});
+	}
+	return NULL;
+}
+
 static void
 take(struct line *line, struct item *item)
 {
@@ -345,7 +371,6 @@ take(struct line *line, struct item *item)
 static void *
 item_worker(void *given)
 {
-	static const qos_class_t classes[] = {QOS_CLASS_UTILITY, QOS_CLASS_DEFAULT, QOS_CLASS_USER_INITIATED};
 	struct worker *worker = given;
 	settle(worker->core);
 	for (unsigned i = 0; mach_absolute_time() < slice_end; i++) {
@@ -412,7 +437,7 @@ total(const struct tally *tally)
 static void
 queue_slice(uint32_t kind, struct tally *tally)
 {
-	static void *(*const bodies[KINDS])(void *) = {lock_worker, sync_worker, item_worker};
+	static void *(*const bodies[KINDS])(void *) = {lock_worker, sync_worker, item_worker, nested_worker};
 	static struct worker workers[CORES];
 	pthread_t threads[CORES];
 	memset(workers, 0, sizeof(workers));
@@ -424,6 +449,8 @@ queue_slice(uint32_t kind, struct tally *tally)
 		memset(lines[i].next, 0, sizeof(lines[i].next));
 		memset(&lines[i].tally, 0, sizeof(lines[i].tally));
 	}
+	memset(&nest.held, 0, sizeof(nest.held));
+	memset(&nest.tally, 0, sizeof(nest.tally));
 	for (int i = 0; i < cores; i++) {
 		workers[i].core = i;
 		begin(&threads[i], bodies[kind], &workers[i]);
@@ -432,7 +459,8 @@ queue_slice(uint32_t kind, struct tally *tally)
 		pthread_join(threads[i], NULL);
 		add(tally, &workers[i].tally);
 	}
-	uint64_t counted = 0;
+	uint64_t counted = nest.held.first;
+	add(tally, &nest.tally);
 	for (int i = 0; i < QUEUES; i++) {
 		add(tally, &lines[i].tally);
 		counted += kind == LOCKS ? shared[i].first : lines[i].held.first;
@@ -441,12 +469,16 @@ queue_slice(uint32_t kind, struct tally *tally)
 }
 
 static int
-queues(uint64_t end)
+queues(uint64_t end, uint32_t first)
 {
 	for (int i = 0; i < QUEUES; i++) {
 		lines[i].queue = dispatch_queue_create("org.unixnu.tb321fu.stress", DISPATCH_QUEUE_SERIAL);
 	}
-	for (uint32_t kind = 0; mach_absolute_time() < end; kind = (kind + 1) % KINDS) {
+	nested[0] = dispatch_queue_create("org.unixnu.tb321fu.stress.nested", DISPATCH_QUEUE_SERIAL);
+	nested[1] = dispatch_queue_create("org.unixnu.tb321fu.stress.nested", DISPATCH_QUEUE_SERIAL);
+	dispatch_set_target_queue(nested[1], nested[0]);
+	nested[2] = dispatch_queue_create_with_target("org.unixnu.tb321fu.stress.nested", DISPATCH_QUEUE_SERIAL, nested[0]);
+	for (uint32_t kind = first; mach_absolute_time() < end; kind = (kind + 1) % KINDS) {
 		struct tally tally;
 		slice_end = mach_absolute_time() + ticks(1);
 		if (slice_end > end) {
@@ -483,13 +515,14 @@ member(uint64_t end)
 }
 
 static int
-start(pid_t *pid, const char *mode, uint64_t end, int out)
+start(pid_t *pid, const char *mode, uint64_t end, unsigned first, int out)
 {
-	char when[24];
-	char *const arguments[] = {self, (char *)(uintptr_t)mode, when, NULL};
+	char when[24], which[12];
+	char *const arguments[] = {self, (char *)(uintptr_t)mode, when, which, NULL};
 	posix_spawn_file_actions_t files;
 	posix_spawnattr_t attributes;
 	snprintf(when, sizeof(when), "%llu", end);
+	snprintf(which, sizeof(which), "%u", first);
 	posix_spawn_file_actions_init(&files);
 	posix_spawnattr_init(&attributes);
 	posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
@@ -513,7 +546,7 @@ crowd(uint64_t end)
 	for (;;) {
 		const bool open = mach_absolute_time() < end;
 		while (open && alive < CROWD) {
-			if (start(&pid, "member", end, -1) != 0) {
+			if (start(&pid, "member", end, 0, -1) != 0) {
 				refused++;
 				break;
 			}
@@ -588,7 +621,7 @@ watch_queues(uint64_t end, struct tally sums[KINDS], struct ends *ends)
 		if (pipe(pipes) != 0) {
 			fail("pipe", errno);
 		}
-		const int error = start(&pid, "queues", end, pipes[1]);
+		const int error = start(&pid, "queues", end, ends->crashed + ends->hung, pipes[1]);
 		close(pipes[1]);
 		if (error) {
 			fail("posix_spawn", error);
@@ -636,7 +669,7 @@ main(int count, char **given)
 		return member(strtoull(given[2], NULL, 10));
 	}
 	if (count > 2 && strcmp(given[1], "queues") == 0) {
-		return queues(strtoull(given[2], NULL, 10));
+		return queues(strtoull(given[2], NULL, 10), (uint32_t)(count > 3 ? atoi(given[3]) : 0) % KINDS);
 	}
 	if (count > 2 && strcmp(given[1], "crowd") == 0) {
 		return crowd(strtoull(given[2], NULL, 10));
@@ -654,7 +687,7 @@ main(int count, char **given)
 	struct tally pages = {0}, copies = {0}, sums[KINDS] = {{0}};
 	struct ends ends = {0};
 	pid_t pid;
-	int error = start(&pid, "crowd", end, STDOUT_FILENO);
+	int error = start(&pid, "crowd", end, 0, STDOUT_FILENO);
 	if (error) {
 		fail("posix_spawn", error);
 	}
@@ -670,12 +703,13 @@ main(int count, char **given)
 	tell("locks", &sums[LOCKS], "wrong", "sums");
 	tell("sync", &sums[SYNC], "wrong", "sums");
 	tell("items", &sums[ITEMS], "wrong", "sums");
+	tell("nested", &sums[NESTED], "wrong", "sums");
 	waitpid(pid, NULL, 0);
 	if (sysctlbyname("kern.tb321fu_repeat_tlbi", &repeat, &bytes, NULL, 0) != 0) {
 		repeat = -1;
 	}
 	printf("done: queue program %u crashes, last signal %d, %u hangs, %u errors; %u qos errors, "
 	    "%u wrong thread ids; second TLBI %d; threads off their core %u\n", ends.crashed, ends.last, ends.hung,
-	    ends.failed, sums[ITEMS].qos, sums[ITEMS].ids, repeat, atomic_load(&unbound));
+	    ends.failed, sums[ITEMS].qos + sums[NESTED].qos, sums[ITEMS].ids, repeat, atomic_load(&unbound));
 	return 0;
 }

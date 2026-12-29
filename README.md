@@ -1388,10 +1388,10 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 112 of them, four for the
-voltages of the CPU clocks, five of refused launches, up to 32 of the waits at 70 and 100 s (Kernel) and forty-nine of
-the kept store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the
-user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must
-be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+voltages of the CPU clocks, five of refused launches, up to 32 of the waits at 70 and 100 s (Kernel) and fifty of the
+kept store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's,
+the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a
+plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1461,40 +1461,42 @@ finds is a lost one. In the last 32 s a second program, on all cores, raises cou
 `dispatch_sync`, and gives serial queues blocks that check their number and their order. One block in four has a QoS
 class of its own, so libdispatch changes the QoS of the thread that runs it, and the program crashes when XNU refuses
 that. The threads that queue the blocks change their own QoS too, and all of them compare their thread's port name with
-the one XNU gives. Up to 320 more processes run beside the tests the whole time, each for about 2 s. They check their
-own memory, so new address spaces start all the time. The `stress:` notes hold counts alone: the rounds of each core
-from core 0 on, the errors, and for up to twelve pairs of cores the writer, the other core and the number, then the
-processes and how the second program ended. A process ended by signal 9 can also be macOS short of memory. The last note
-tells how often XNU refused a QoS and a name differed, whether the second TLBI was on, and how many threads were not on
-their core, and with more than 0 of these the core numbers do not hold. A line `rc 142` means the program was stopped
-after 75 s. Without `tb321fu-heat-test=` it also reads the Dock's messages of the first 120 s after the boot from
-macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result codes of `log show` and of the
-reader, the number of messages and how many of them are errors. With a code other than 0 the numbers may be too low. Up
-to ten kinds of errors follow, those about Safari first: the second of the first one and their number, the library, the
-fixed text of the message, up to 90 characters, and the error's domain and code. Nothing else of what the message fills
-in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files of
-`/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and the
-Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
-cannot read count as errors. The `crash:` notes hold the newest crash report of up to four programs, reports of earlier
-boots included: the date, the program, the signal, the exception and the first six functions of the thread that crashed,
-each with its library, or the offset in the library when the report has no name for it. Library names are cut at 16
-characters and function names at 26. For a crash inside libdispatch one more note gives the number of functions on that
-thread and names libdispatch's own below the first six, up to 44 characters each, with their places counted from 0, or
-`none`, and two more hold the reason libdispatch gives, up to 140 characters, and the registers x0 to x28 of the thread,
-or one when the report has no registers. Nothing else of a report is noted. A report without an exception is skipped,
-and one that cannot be read has only its date and the program. With no crash to tell, one note gives the number of
-programs with reports. The reader is stopped after 12 s at the latest. When it fails, its result code comes first. The
-`dock:` note tells about Safari's tile in the first user's saved Dock, within 22 s: the file type and the path it holds
-and whether that path is there, whether macOS's default path is, where LaunchServices has Safari for root, where a new
-bookmark of the default path leads, and the path the tile's bookmark holds and where it leads. When the script behind
-the note crashes, the note keeps what it had read, and the notes after it follow. `default` stands for the default path,
-`cryptex:` for `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads
-`elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon
-Containers` of each user and of root with the list of the last start and notes how many are gone, have another inode or
-are new, with the names of the first two kinds, the errors and the folders read. The list is
-`/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it is. Then
-it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file, how
-often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
+the one XNU gives. In a fourth part all cores use `dispatch_sync`, and once in 16 rounds `dispatch_async`, on three
+serial queues, two of which target the third, so only one block may run at a time. After a crash or a hang the second
+program starts again with another part. Up to 320 more processes run beside the tests the whole time, each for about 2
+s. They check their own memory, so new address spaces start all the time. The `stress:` notes hold counts alone: the
+rounds of each core from core 0 on, the errors, and for up to twelve pairs of cores the writer, the other core and the
+number, then the processes and how the second program ended. A process ended by signal 9 can also be macOS short of
+memory. The last note tells how often XNU refused a QoS and a name differed, whether the second TLBI was on, and how
+many threads were not on their core, and with more than 0 of these the core numbers do not hold. A line `rc 142` means
+the program was stopped after 75 s. Without `tb321fu-heat-test=` it also reads the Dock's messages of the first 120 s
+after the boot from macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result codes of `log
+show` and of the reader, the number of messages and how many of them are errors. With a code other than 0 the numbers
+may be too low. Up to ten kinds of errors follow, those about Safari first: the second of the first one and their
+number, the library, the fixed text of the message, up to 90 characters, and the error's domain and code. Nothing else
+of what the message fills in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on
+Data, the files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow,
+the Dock and the Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report
+folders it cannot read count as errors. The `crash:` notes hold the newest crash report of up to four programs, reports
+of earlier boots included: the date, the program, the signal, the exception and the first six functions of the thread
+that crashed, each with its library, or the offset in the library when the report has no name for it. Library names are
+cut at 16 characters and function names at 26. For a crash inside libdispatch one more note gives the number of
+functions on that thread and names libdispatch's own below the first six, up to 44 characters each, with their places
+counted from 0, or `none`, and two more hold the reason libdispatch gives, up to 140 characters, and the registers x0 to
+x28 of the thread, or one when the report has no registers. Nothing else of a report is noted. A report without an
+exception is skipped, and one that cannot be read has only its date and the program. With no crash to tell, one note
+gives the number of programs with reports. The reader is stopped after 12 s at the latest. When it fails, its result
+code comes first. The `dock:` note tells about Safari's tile in the first user's saved Dock, within 22 s: the file type
+and the path it holds and whether that path is there, whether macOS's default path is, where LaunchServices has Safari
+for root, where a new bookmark of the default path leads, and the path the tile's bookmark holds and where it leads.
+When the script behind the note crashes, the note keeps what it had read, and the notes after it follow. `default`
+stands for the default path, `cryptex:` for `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the
+system's nor Safari's own reads `elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group
+Containers` and `Library/Daemon Containers` of each user and of root with the list of the last start and notes how many
+are gone, have another inode or are new, with the names of the first two kinds, the errors and the folders read. The
+list is `/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it
+is. Then it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file,
+how often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
 messages and the result of `log show` follow. With 0 for the first two and a result of 0 the log holds neither message,
 which does not show whether the file was read. Last at this time it notes how many of `containermanagerd`'s messages are
 about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends

@@ -645,7 +645,7 @@ jobs:
           clean, count = stressed('12'), r'rounds( [0-9]+)+; '
           forms = [f'{name}: {count}{wrong} 0, {lost} 0' for name, wrong, lost in (
               ('pages', 'late writes', 'lost'), ('copies', 'late writes', 'lost'), ('locks', 'wrong', 'sums'),
-              ('sync', 'wrong', 'sums'), ('items', 'wrong', 'sums'))]
+              ('sync', 'wrong', 'sums'), ('nested', 'wrong', 'sums'), ('items', 'wrong', 'sums'))]
           forms += ['processes: [1-9][0-9]* started, [1-9][0-9]* at once, [0-9]+ not started or set up, '
                     '0 with a wrong word, 0 ended by a signal, last 0',
                     'done: queue program 0 crashes, last signal 0, 0 hangs, 0 errors; 0 qos errors, '
