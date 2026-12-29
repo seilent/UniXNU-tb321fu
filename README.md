@@ -647,51 +647,55 @@ the hardware: in three boots that began at about 92 degrees, was there in 32 of 
 hottest sensor under 98 (2026-12-28). The kernel sets no CPU clock.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
-`tour/tour.txt` from the payload's GPU addon, or with 2, 3 and 4 `kept.txt`, `restart.txt` and `shutdown.txt` of the
-same directory, a line for each step with its time in milliseconds since boot: `picture <name>` takes a picture of the
-panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one finger, and `drag <x> <y>
-<x> <y> <pass ms> <total ms> <report ms>` moves one finger to a place and back without lifting. After `tap in` or `drag
-in` the places count from the top left corner of the window the script touches, and may be negative. The last number is
-the time between two touch reports, 8 ms when absent or 0. `kept.txt` begins with ten pictures of the start, from 33 s
-to 90 s: the first two are taken before WindowServer draws and, with `-noprogress`, show what the boot menu left on the
-panel. `restart.txt` opens System Settings from the Apple menu, scrolls its side list, moves its window there and back
-and then taps Restart. With `fb-turn` the kernel reads `wide.txt` in place of `restart.txt`. Its places are those of the
-turned display, and it opens System Settings, drags in the middle of its window on the Desktop & Dock page, first for 11
-s and then for 60 s, and taps Restart. A script with an unknown form, a step out of order, a mark or a touch inside
-another, or a picture inside a mark or less than 5 s before one is refused with its line number. The touch thread adds
-the scripted finger to the controller's own contacts as contact 10, at each turn of its loop that comes at least that
-time after the last report, so the rest of the path is that of a finger. A mark prints twelve `tb321fu mark:` lines at
-its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the gaps
-between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core the
-scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then the
-temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and for
-each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose submits could not be read,
-which go to the next one, and the touch reports sent. The `top` line names the 8 processes still running at the mark's
-end that used the most CPU time from a second before the mark, or from its start when another mark ends there, and the
-`crowd` line those that ran on a preferred core each time a foreground thread went to a core to avoid because no
-preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only woken, and
-`rest` for all others. The `maps` line gives the mappings the copier began to keep, used again and dropped during the
-mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed times of the whole
-copies, of their flush, hashes, conversion and second hashes, and of the mapping. The `hottest` line gives the hottest
-of the 24 sensors at the mark's start and at its end, each as group, TSENS block, sensor and tenths of a degree, then
-the hottest CPU and GPU reading of the mark, the reads and those at 90 degrees or more. The two `waits` lines take all
-sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms after the last one and those 25 to 100 ms
-after it: the frames, the time the thread did not run, the time it slept, and the six threads that ended most of it,
-each as name, process, thread and kind of wait, then the number and the time of the sleeps in ms. Process -1 stands for
-an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait were seen between two frames, or 23 in
-the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The log's slots repeat
-the `maps`, `copies`, `hottest` and `waits` lines in turn as `[mark]` rows until the end, since the message buffer loses
-them within half a minute of a busy system. During a mark the kernel reads the temperatures and the clocks once a
-second: the fourth line also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or
-more, and the lowest clock of each domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100
-degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark ends early, so its lines
-cover a shorter time. Scripts 2 to 4 touch nothing until `kern.tb321fu_tour_size` is 1: without it each touch prints
-`tb321fu tour: skipped` with `display size not set`. A touch whose place counts from a window prints `not in the window`
-until `kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts outside the
-window, or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any
-user may write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch
-the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and
-prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+`tour/tour.txt` from the payload's GPU addon, or with 2, 3, 4 and 5 `kept.txt`, `restart.txt`, `shutdown.txt` and
+`safari.txt` of the same directory, a line for each step with its time in milliseconds since boot: `picture <name>`
+takes a picture of the panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one
+finger, and `drag <x> <y> <x> <y> <pass ms> <total ms> <report ms>` moves one finger to a place and back without
+lifting. After `tap in` or `drag in` the places count from the top left corner of the window the script touches, and may
+be negative. The last number is the time between two touch reports, 8 ms when absent or 0. `kept.txt` begins with ten
+pictures of the start, from 33 s to 90 s: the first two are taken before WindowServer draws and, with `-noprogress`,
+show what the boot menu left on the panel. `restart.txt` opens System Settings from the Apple menu, scrolls its side
+list, moves its window there and back and then taps Restart. With `fb-turn` the kernel reads `wide.txt` in place of
+`restart.txt`. Its places are those of the turned display, and it opens System Settings, drags in the middle of its
+window on the Desktop & Dock page, first for 11 s and then for 60 s, and taps Restart. `safari.txt` needs `fb-turn` too:
+it taps Safari's place in the Dock, takes pictures 12 and 30 s later, and taps Restart in the Apple menu. It types
+nothing and opens no address. Safari's place, 196, 767 in points, is read from the pictures of four landscape starts up
+to 2026-12-29. The Dock is centered, so with another number of icons the tap falls on another one. A script with an
+unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before
+one is refused with its line number. The touch thread adds the scripted finger to the controller's own contacts as
+contact 10, at each turn of its loop that comes at least that time after the last report, so the rest of the path is
+that of a finger. A mark prints twelve `tb321fu mark:` lines at its end: its measured length with the frames, rows and
+times of the copier, WindowServer and the GPU, then the gaps between accepted frames with the cores of WindowServer's
+swap thread, then how many of those swaps ran on the core the scheduler chose, that thread's time from wake to run and
+the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or
+more periods of 60 Hz after the last one, rounded, and for each of the four the swap thread's CPU time and the GPU
+submits a frame, the frames whose submits could not be read, which go to the next one, and the touch reports sent. The
+`top` line names the 8 processes still running at the mark's end that used the most CPU time from a second before the
+mark, or from its start when another mark ends there, and the `crowd` line those that ran on a preferred core each time
+a foreground thread went to a core to avoid because no preferred one was free: 8 of them by name, `gone` for a process
+that ended, `coming` for the cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier
+began to keep, used again and dropped during the mark. The `copies` line gives the copies, the frames' rows and the
+converted ones, and the summed times of the whole copies, of their flush, hashes, conversion and second hashes, and of
+the mapping. The `hottest` line gives the hottest of the 24 sensors at the mark's start and at its end, each as group,
+TSENS block, sensor and tenths of a degree, then the hottest CPU and GPU reading of the mark, the reads and those at 90
+degrees or more. The two `waits` lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to
+25 ms after the last one and those 25 to 100 ms after it: the frames, the time the thread did not run, the time it
+slept, and the six threads that ended most of it, each as name, process, thread and kind of wait, then the number and
+the time of the sleeps in ms. Process -1 stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a
+kind of wait were seen between two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6
+a semaphore, 8 a kernel lock. The log's slots repeat the `maps`, `copies`, `hottest` and `waits` lines in turn as
+`[mark]` rows until the end, since the message buffer loses them within half a minute of a busy system. During a mark
+the kernel reads the temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU
+reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it
+was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the
+scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Scripts 2 to 5 touch nothing until
+`kern.tb321fu_tour_size` is 1: without it each touch prints `tb321fu tour: skipped` with `display size not set`. A touch
+whose place counts from a window prints `not in the window` until `kern.tb321fu_tour_window` holds that window's left,
+top, width and height in points, when it starts outside the window, or when it leaves the display.
+`patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may write while such a script runs
+and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel reads the temperature, and at
+90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch
+that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1076,10 +1080,10 @@ to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x 
 artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first
 to 7x the touch controller's firmware, with UniXNU's `scripts/addon-add-dir.py`; the CI addon carries no firmware, no
 bundle and no test script, and of the launchd jobs the log stream and the awake job alone. At 7y-first to `routine` the
-same machine also adds the login jobs, and at 7y-first to 7y-off the job of a kept store and its three test scripts,
-from `package`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same file with
-`--gpu-addon`. The check refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or holds
-another set of files than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
+same machine also adds the login jobs, and at 7y-first to 7y-off the job of a kept store and its five test scripts, from
+`package`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`.
+The check refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or holds another set of files
+than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
 `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages 7g-first, 7g and
 7m-first to 7x require; either of them with or without the awake job,
 `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with mode 644
@@ -1192,16 +1196,17 @@ GPU addon must carry the job beside the boot shim (Payload).
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
 stage of a rule, the rule holds for them too, `routine` without the console, the log stream, the trace arguments and
 `fb-half-checks`. 7y-restart and `routine` may carry `fb-turn=1` or `fb-turn=3` (Kernel), and no other stage takes it.
-7y-restart may carry `tb321fu-measure=2`, with which the Metal device logs its slow command buffers (CI) and the log
-stream job puts them in the log window (USB console), and no other stage takes that value. All five may carry
-`fb-half-keep=0` and carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
-`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
-other three test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
-tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
-could not wake from; the payload check asks for it at these five. Their GPU addon also holds the two login jobs, and at
-7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt` and
-`tour/wide.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder
-the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
+which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
+console), and no other stage takes that value. All five may carry `fb-half-keep=0` and carry `tb321fu-hold=1` and
+`cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
+`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from the Data
+store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
+`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
+for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store
+and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of
+`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
+from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1311,7 +1316,7 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3 or 4. With
+test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3, 4 or 5. With
 `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s
 of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the
 two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
@@ -1349,9 +1354,9 @@ for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back
 the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an almost clear window
 over the whole display and writes down where it was clicked, from the top left in points: the kernel's script taps the
 panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them to
-AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2, 3 and 4 the job first
-looks at the display's size at 385 s and sets 800x1280 points, or 1280x800 with `fb-turn`, for the session when another
-one is saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
+AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2 to 5 the job first looks at
+the display's size at 385 s and sets 800x1280 points, or 1280x800 with `fb-turn`, for the session when another one is
+saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
 `kern.tb321fu_tour_size` to 1. With 3 and `fb-turn` it opens the Desktop & Dock page at 418.2 s, or up to 7 s later once
 System Settings runs, so that each start scrolls the same page. The picture `settings` shows whether it opened. With 3
 it then reads the place of the System Settings window from macOS's window list, at 419 s and once more at 457.5 s, and
@@ -1365,15 +1370,15 @@ goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The packag
 its runner, finds its own window in the window list, reads a click of its own at 399, 219, looks up that System Settings
 takes the address of the page, and runs the job there as at login, where it has to write `off` within 2 s.
 
-One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
-with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local
-snapshots and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. At 180 s of uptime it
-notes in `kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process id and
-age of `usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of reports
-(`.ips`) of this boot for each program, by name alone. Report folders it cannot read count as errors. It then compares
-the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of each user and of root
-with the list of the last start and notes how many are gone, have another inode or are new, with the names of the first
-two kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`, mode 600; a start whose
+One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `5`. It adds a line with the
+boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local snapshots
+and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. At 180 s of uptime it notes in
+`kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process id and age of
+`usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of
+this boot for each program, by name alone. Report folders it cannot read count as errors. It then compares the folders
+in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of each user and of root with the
+list of the last start and notes how many are gone, have another inode or are new, with the names of the first two
+kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`, mode 600; a start whose
 folders gave an error or no entry leaves it as it is. Then it notes how many of `containermanagerd`'s messages in the
 log of this boot are about a deleted container, with the first two; with `tb321fu-heat-test=` it does not ask for them.
 Reading the folders ends after 32 s at the latest and the log query after 152 s. At 430 s of uptime, before the long
@@ -1385,8 +1390,8 @@ most. It notes their number, the result of `find`, which is not 0 when the searc
 everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
 and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
 writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
-5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3 or 4 it restarts or shuts down at
-780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those
+5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
+at 780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those
 arguments.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's

@@ -295,7 +295,8 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PictureRecord.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/TourScript.cpp', ['-I', str(device / 'package')],
-               [str(device / f'package/tour/{name}.txt') for name in ('tour', 'kept', 'restart', 'shutdown', 'wide')]),
+               [str(device / f'package/tour/{name}.txt')
+                for name in ('tour', 'kept', 'restart', 'shutdown', 'wide', 'safari')]),
               (device / 'scripts/ufs-cases/TouchRecovery.cpp', ['-I', str(device / 'package/touch')], []),
               (device / 'scripts/ufs-cases/AvoidedCores.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/Hold.cpp', ['-iquote', str(xnu)], []),

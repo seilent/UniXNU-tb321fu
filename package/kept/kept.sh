@@ -2,7 +2,7 @@
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) "
 case $arguments in
 *" tb321fu-tour=2 "*) ends= ;;
-*" tb321fu-tour=3 "*) ends=-r ;;
+*" tb321fu-tour=3 "* | *" tb321fu-tour=5 "*) ends=-r ;;
 *" tb321fu-tour=4 "*) ends=-h ;;
 *) exit 0 ;;
 esac

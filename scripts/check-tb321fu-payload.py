@@ -74,7 +74,7 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'fb-map': ((('1',), DESK_STAGES),),
             'vsync': ((('60', '120'), HOLD_STAGES),),
             'tb321fu-cores': ((('124',), TOUR_STAGES[:4]), (('380',), DESK_STAGES[4:])),
-            'tb321fu-tour': ((('1',), TOUR_STAGES), (('2',), KEPT_STAGES[:2]), (('3',), KEPT_STAGES[2:3]),
+            'tb321fu-tour': ((('1',), TOUR_STAGES), (('2',), KEPT_STAGES[:2]), (('3', '5'), KEPT_STAGES[2:3]),
                              (('4',), KEPT_STAGES[3:])),
             'tb321fu-hold': ((('1',), HOLD_STAGES),),
             'cs-lazy': ((('1',), HOLD_STAGES),),
@@ -137,7 +137,7 @@ LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
 AWAKE = {'Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.awake.plist'}
 TOUR = {'tour/tour.txt': 'package/tour/tour.txt'}
-TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown', 'wide')}
+TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown', 'wide', 'safari')}
 KEPT = {'Library/LaunchDaemons/org.unixnu.tb321fu.kept.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.kept.plist',
         'kept/kept.sh': 'package/kept/kept.sh'}
 AGENTS = {f'Library/LaunchAgents/org.unixnu.tb321fu.{name}': f'package/LaunchAgents/org.unixnu.tb321fu.{name}'
@@ -211,6 +211,8 @@ def argument_failures(arguments, stage):
                         'over macOS with neither')
     if '-noprogress' in values and ('-v' in values or values['-noprogress'][0]):
         failures.append('-noprogress takes no value and stands in place of -v')
+    if values.get('tb321fu-tour') == ['5'] and 'fb-turn' not in values:
+        failures.append('tb321fu-tour=5 needs fb-turn, since its places are those of the turned display')
     if stage == 'routine' and values.get('vsync') == ['120'] and 'vsync-fixed' not in values:
         failures.append('vsync=120 without vsync-fixed=1 at routine')
     if len(' '.join(arguments).encode()) > ARGUMENT_BYTES:

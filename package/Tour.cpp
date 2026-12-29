@@ -35,7 +35,8 @@ extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
 }
 
-static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt"};
+static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt",
+                                       "tour/safari.txt"};
 static const char *const kWideScript = "tour/wide.txt";
 static const char *scriptName;
 static volatile bool scriptSized;
@@ -421,7 +422,11 @@ uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
 void native_tb321fu_tour_start(void)
 {
     unsigned enabled = 0;
-    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled < 1 || enabled > 4) {
+    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled < 1 || enabled > 5) {
+        return;
+    }
+    if (enabled == 5 && !native_legacy_turn()) {
+        printf("tb321fu tour: not started (%.32s)\n", "script 5 needs fb-turn");
         return;
     }
     sizeFirst = enabled > 1;

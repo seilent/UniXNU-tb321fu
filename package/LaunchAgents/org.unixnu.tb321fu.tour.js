@@ -406,7 +406,7 @@ function run(argv) {
         return ['full', 'small'].map((kind) => `${kind} ${show(kind, uptime() + 1000)}`).join('\n')
     }
     const words = sysctl('kern.bootargs').split(/\s+/)
-    const number = [1, 2, 3, 4].find((script) => words.includes(`tb321fu-tour=${script}`))
+    const number = [1, 2, 3, 4, 5].find((script) => words.includes(`tb321fu-tour=${script}`))
     if (!number) {
         return save('off')
     }
