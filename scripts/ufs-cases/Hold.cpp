@@ -54,25 +54,54 @@ static tb321fu_hold_leave warm_at (tb321fu_hold &hold, uint32_t now, int cpu, in
   return tb321fu_hold_warm (&hold, &look);
 }
 
+static void warm_for (tb321fu_hold &hold, uint32_t first, uint32_t last, int cpu, int gpu = 500, bool shutting = false)
+{
+  for (uint32_t now = first; now <= last; now++) {
+    assert (warm_at (hold, now, cpu, gpu, shutting) == TB321FU_LEAVE_NOT);
+    assert (hold.leaving || tb321fu_hold_next (&hold, now) == now + 1);
+  }
+}
+
 static void warm ()
 {
   tb321fu_hold hold = hold_with (0);
   assert (warm_at (hold, 10, 999) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 10) == 12);
-  assert (warm_at (hold, 12, 1000) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 12) == 13);
-  assert (warm_at (hold, 13, 999) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 13) == 15);
-  assert (warm_at (hold, 15, 500, 1000) == TB321FU_LEAVE_NOT);
-  assert (warm_at (hold, 16, 1000) == TB321FU_LEAVE_RESTART);
-  for (uint32_t now = 17; now < 28; now++)
-    assert (warm_at (hold, now, 1050, 500, true) == TB321FU_LEAVE_NOT);
-  assert (warm_at (hold, 28, 400) == TB321FU_LEAVE_RESET && warm_at (hold, 29, 1050) == TB321FU_LEAVE_NOT);
+  warm_for (hold, 12, 21, 1000);
+  assert (warm_at (hold, 22, 999) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 22) == 24);
+  assert (hold.over.longest == 9);
+  warm_for (hold, 24, 28, 1050);
+  assert (warm_at (hold, 29, 999) == TB321FU_LEAVE_NOT);
+  warm_for (hold, 31, 34, 500, 1000);
+  warm_for (hold, 35, 40, 1000);
+  assert (warm_at (hold, 41, 1000) == TB321FU_LEAVE_RESTART && hold.over.longest == 10);
+  warm_for (hold, 42, 52, 1050, 500, true);
+  assert (warm_at (hold, 53, 400) == TB321FU_LEAVE_RESET && warm_at (hold, 54, 1050) == TB321FU_LEAVE_NOT);
   hold = hold_with (0);
-  assert (warm_at (hold, 10, 1000, 500, true) == TB321FU_LEAVE_NOT);
-  assert (warm_at (hold, 11, 1000, 500, true) == TB321FU_LEAVE_NOT);
+  warm_for (hold, 10, 40, 1000, 500, true);
   hold = hold_with (0);
-  assert (warm_at (hold, 10, TB321FU_HOLD_NO_HEAT, TB321FU_HOLD_NO_HEAT) == TB321FU_LEAVE_NOT && !hold.warm);
-  hold = hold_with (900, 600);
-  assert (warm_at (hold, 598, 400) == TB321FU_LEAVE_NOT && warm_at (hold, 599, 400) == TB321FU_LEAVE_NOT);
-  assert (warm_at (hold, 600, 400) == TB321FU_LEAVE_NOT && warm_at (hold, 601, 400) == TB321FU_LEAVE_RESTART);
+  warm_for (hold, 10, 15, 1000);
+  assert (warm_at (hold, 16, TB321FU_HOLD_NO_HEAT, TB321FU_HOLD_NO_HEAT) == TB321FU_LEAVE_NOT && !hold.warm.on);
+  warm_for (hold, 18, 27, 1000);
+  assert (warm_at (hold, 28, 1000) == TB321FU_LEAVE_RESTART);
+  hold = hold_with (0);
+  warm_for (hold, 10, 15, 1000);
+  warm_for (hold, 16, 19, 1000, TB321FU_HOLD_NO_HEAT);
+  assert (warm_at (hold, 20, 1000) == TB321FU_LEAVE_RESTART);
+  hold = hold_with (0);
+  for (const uint32_t now : {10u, 11u, 12u}) {
+    const tb321fu_look look = look_at (now, 0, now == 10 ? 1050 : 1100);
+    assert (step (hold, look) == (now == 12 ? TB321FU_HOLD_END_HEAT : TB321FU_HOLD_ON));
+    assert (warm_at (hold, now, look.cpu) == TB321FU_LEAVE_NOT);
+  }
+  for (const uint32_t test : {200u, 600u}) {
+    hold = hold_with (1200, test);
+    for (uint32_t now = 0; now < test; now = tb321fu_hold_next (&hold, now))
+      assert (step (hold, look_at (now, 0, 400)) == TB321FU_HOLD_ON && warm_at (hold, now, 400) == TB321FU_LEAVE_NOT);
+    assert (warm_at (hold, test, TB321FU_HOLD_NO_HEAT, TB321FU_HOLD_NO_HEAT) == TB321FU_LEAVE_NOT);
+    warm_for (hold, test + 1, test + 10, 400);
+    assert (step (hold, look_at (test + 11, 0, 400)) == TB321FU_HOLD_ON);
+    assert (warm_at (hold, test + 11, 400) == TB321FU_LEAVE_RESTART && hold.over.longest == 0);
+  }
 }
 
 static void blind ()
@@ -223,6 +252,7 @@ int main ()
   power ();
   server ();
   kept_clock ();
-  puts ("PASS: hold: heat, a restart below it, no heat, both beat limits, a deadline, a shutdown, a sleep, a returned call, "
-        "refused pings, the ping lines, the restart hook in a panic, the process id of WindowServer, the kept clock");
+  puts ("PASS: hold: heat, a restart after 10 s below it, no heat, both beat limits, a deadline, a shutdown, a sleep, "
+        "a returned call, refused pings, the ping lines, the restart hook in a panic, "
+        "the process id of WindowServer, the kept clock");
 }

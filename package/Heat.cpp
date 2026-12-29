@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <IOKit/IOLib.h>
+#include <kern/clock.h>
 #include "Heat.h"
 #include "gpu/Gpu.h"
 
@@ -10,7 +11,9 @@ extern "C" void native_tb321fu_heat_report(void);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count);
 extern "C" int native_tb321fu_heat(void);
 extern "C" int native_tb321fu_note(const char *text);
+extern "C" int native_tb321fu_heat_row(char *row, size_t bytes);
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
+extern "C" volatile uint32_t tb321fu_wdt_longest;
 
 static const uint64_t kTsens = 0x0c228000;
 static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kGroups = 3;
@@ -76,6 +79,50 @@ static volatile bool mapped, clocked;
 static bool claimed;
 static uint32_t tables[kClockDomains][kRows], plain[kClockDomains];
 
+struct Peak {
+    int heat;
+    uint32_t group, place, second;
+};
+
+static constexpr uint64_t pack(const Peak &peak)
+{
+    return static_cast<uint64_t>(peak.heat) << 48 | static_cast<uint64_t>(peak.group) << 40 |
+           static_cast<uint64_t>(peak.place) << 24 | (peak.second & 0xffffff);
+}
+
+static constexpr Peak unpack(uint64_t word)
+{
+    return {static_cast<int>(word >> 48), static_cast<uint32_t>(word >> 40 & 0xff),
+            static_cast<uint32_t>(word >> 24 & 0xffff), static_cast<uint32_t>(word & 0xffffff)};
+}
+
+static constexpr Peak kKept = unpack(pack({978, kGpu, place(2, 8), 4000}));
+static_assert(kKept.heat == 978 && kKept.group == kGpu && kKept.place == place(2, 8) && kKept.second == 4000,
+              "a peak keeps its four parts");
+static uint64_t peak, latest;
+
+static uint32_t uptimeSeconds(void)
+{
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+    return static_cast<uint32_t>(ns / 1000000000);
+}
+
+static void keepPeak(const int hottest[kGroups], const uint32_t at[kGroups])
+{
+    const uint32_t group = hottest[kGpu] > hottest[kCpu] ? kGpu : kCpu;
+    __atomic_store_n(&latest, static_cast<uint64_t>(static_cast<uint32_t>(hottest[kCpu])) << 32 |
+                                  static_cast<uint32_t>(hottest[kGpu]), __ATOMIC_RELAXED);
+    uint64_t kept = __atomic_load_n(&peak, __ATOMIC_RELAXED);
+    if (hottest[group] <= unpack(kept).heat) {
+        return;
+    }
+    const uint64_t now = pack({hottest[group], group, at[group], uptimeSeconds()});
+    while (hottest[group] > unpack(kept).heat &&
+           !__atomic_compare_exchange_n(&peak, &kept, now, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    }
+}
+
 static uint32_t readHeat(int hottest[kGroups], uint32_t at[kGroups])
 {
     uint32_t valid = 0;
@@ -100,6 +147,7 @@ static uint32_t readHeat(int hottest[kGroups], uint32_t at[kGroups])
             }
         }
     }
+    keepPeak(hottest, at);
     return valid;
 }
 
@@ -220,6 +268,28 @@ void native_tb321fu_heat_map(void)
     } else {
         __atomic_store_n(&claimed, false, __ATOMIC_RELEASE);
     }
+}
+
+static const char *partName(const Peak &most)
+{
+    return most.group == kGpu ? "gpu" : "core";
+}
+
+static uint32_t partOf(const Peak &most)
+{
+    return most.group == kGpu ? most.place & 0xff : most.place ? coreOf(most.place) : 0;
+}
+
+int native_tb321fu_heat_row(char *row, size_t bytes)
+{
+    const uint64_t last = __atomic_load_n(&latest, __ATOMIC_RELAXED);
+    const Peak most = unpack(__atomic_load_n(&peak, __ATOMIC_RELAXED));
+    if (!last) {
+        return 0;
+    }
+    snprintf(row, bytes, "[heat] cpu=%d gpu=%d most=%d of=%s%u at=%u over=%u", static_cast<int>(last >> 32),
+             static_cast<int>(last), most.heat, partName(most), partOf(most), most.second, tb321fu_wdt_longest);
+    return 1;
 }
 
 void native_tb321fu_heat_report(void)

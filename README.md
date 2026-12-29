@@ -129,20 +129,21 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   rows, first half swap, held copies, held waits, copy parts, kept maps, copy fences, copy gpu waits, copy rows, copy
   band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
   scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
-  lines, of the log's `[show]`, `[start]`, `[touch]`, `[mark]` and `[note]` rows, the panic text of the copier, and the
-  `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so
-  the display, its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings
-  and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the
-  kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock
-  lines are compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu
-  picture:` formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
-  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
-  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
-  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
-  first page tables fit a window of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB
-  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
-  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
-  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`, `[mark]` and `[note]` rows, the panic text of the
+  copier, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and
+  `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
+  their checks, the kept mappings and the copier's core are compiled in. `_native_tb321fu_heat` and
+  `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so
+  the temperature line, its sysctl and the clock lines are compiled in. `_native_tb321fu_picture` and
+  `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so the pictures of the panel
+  memory are compiled in. `_native_tb321fu_tour_start` is defined, `native_legacy_display_late_probe` calls it, and the
+  kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and the `tb321fu-tour` and `tour/tour.txt` strings, so
+  the test script is compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and stops both first
+  maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window of 8 GiB. The
+  kernel also holds the two `text-fixup:` lines and the format of the USB console's status line for stages with a
+  storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
+  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
   registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
   are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
@@ -263,33 +264,36 @@ and masks interrupts in that thread a second later, a hang for the watchdog to e
 minute and one a minute after it, and the deadline or the hang each print a `tb321fu watchdog:` line on the console.
 
 `tb321fu-hold.patch` is for a system that stays on. With `tb321fu-hold=1` the same thread also looks after the tablet
-every 2 s, and `autoreset=0` means no deadline. When a CPU or GPU sensor reads 100 degrees or more twice in a row, the
-thread restarts the tablet the way a held power key does: it writes the file systems back and asks for a restart, and
-resets the tablet when that takes over 12 s. The pings stop, and the watchdog bites, when a sensor reads 110 degrees or
-more twice in a row, when either group has had no valid sensor for a minute, when a shutdown takes longer than 120 s,
-when XNU begins to stop cores for a sleep, when three pings in a row are refused, or, without a deadline, when user
-space gives no sign of life: no first one within 900 s, or none for 600 s. `osfmk/arm64/tb321fu_hold.h` holds these
-rules, and `scripts/ufs-cases/Hold.cpp` runs them at every build. A `tb321fu watchdog: no pings:` line names the reason,
-and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the kernel resets at once.
-`tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from that second on. With `tb321fu-hold=1`
-`osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
-the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in the `tb321fu power:`
-line before that wait, so the log holds it. In a panic it does nothing, so the panel keeps the kernel's text until the
-bite, or its last picture with `-noprogress`. The log window keeps the panic's text either way (below). The sign of life
-comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At once and then every
-minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then counts a sign of
-life when a process named WindowServer has the process id of a minute ago. A write that does not come back, a missing
-WindowServer and one that restarts within about a minute each time therefore end the pings. A WindowServer that hangs
-but lives does not, nor one that restarts more slowly, nor a system that can start no new process while WindowServer
-lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's
-build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it right after the Data mount. The
-PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last four bytes of a PMIC memory, the
-cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is not taken when it is earlier than a
-day before the kernel's build, more than ten years after that, or over an hour behind the kept file, so a date set by
-hand further ahead in macOS stays. Without a sum the clock is set to 240 s after the time in the first line of the kept
-file, when that is later, and a missing or odd file changes nothing. A `tb321fu rtc:` line gives the counter, the offset
-and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads both, so a time set in macOS stays
-in the kept file alone.
+every 2 s, and `autoreset=0` means no deadline. When 10 s have passed since the first of an unbroken run of readings of
+100 degrees or more on a CPU or GPU sensor, the thread restarts the tablet the way a held power key does: it writes the
+file systems back and asks for a restart, and resets the tablet when that takes over 12 s. A reading below 100 starts
+the 10 s again, and so does a read with no valid sensor. With one group alone valid, that group counts. After a reading
+of 100 or more the thread looks again 1 s later in place of 2. The pings stop, and the watchdog bites, when a sensor
+reads 110 degrees or more twice in a row, when either group has had no valid sensor for a minute, when a shutdown takes
+longer than 120 s, when XNU begins to stop cores for a sleep, when three pings in a row are refused, or, without a
+deadline, when user space gives no sign of life: no first one within 900 s, or none for 600 s.
+`osfmk/arm64/tb321fu_hold.h` holds these rules, and `scripts/ufs-cases/Hold.cpp` runs them at every build. A `tb321fu
+watchdog: no pings:` line names the reason, and a heat stop then panics, which stops every core. When the watchdog
+cannot be taken over, the kernel resets at once. `tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from
+that second on, so the restart comes 10 s later. With `tb321fu-hold=1` `osfmk/arm64/tb321fu_power.c` also gives XNU a
+restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for the log on Data, 5 s at most, stops the other
+cores and makes the call. The call's number is in the `tb321fu power:` line before that wait, so the log holds it. In a
+panic it does nothing, so the panel keeps the kernel's text until the bite, or its last picture with `-noprogress`. The
+log window keeps the panic's text either way (below). The sign of life comes from a second kernel thread,
+`package/Beat.c`, which starts right after the Data mount. At once and then every minute it writes the time into
+`/private/var/db/tb321fu-time` on Data and waits for the medium, then counts a sign of life when a process named
+WindowServer has the process id of a minute ago. A write that does not come back, a missing WindowServer and one that
+restarts within about a minute each time therefore end the pings. A WindowServer that hangs but lives does not, nor one
+that restarts more slowly, nor a system that can start no new process while WindowServer lives. `kern.tb321fu_beat`
+reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's build time in every boot,
+so with `tb321fu-hold=1` `package/KeptClock.c` sets it right after the Data mount. The PMK8550's RTC counts seconds, and
+Linux keeps the time at which it was zero in the last four bytes of a PMIC memory, the cell `rtc-offset@bc`. With an
+offset there the clock is set to their sum. The sum is not taken when it is earlier than a day before the kernel's
+build, more than ten years after that, or over an hour behind the kept file, so a date set by hand further ahead in
+macOS stays. Without a sum the clock is set to 240 s after the time in the first line of the kept file, when that is
+later, and a missing or odd file changes nothing. A `tb321fu rtc:` line gives the counter, the offset and `taken`, `not
+taken`, `no offset` or `refused (<reason>)`. The kernel only reads both, so a time set in macOS stays in the kept file
+alone.
 
 With `tb321fu-hold=1` and the watchdog a hold of the power key for 2 s restarts the tablet, from a kernel thread of its
 own, so neither the touch panel nor WindowServer has to work. `package/PowerKey.c` reads the PMK8550's power on
@@ -365,24 +369,27 @@ the version 2 `SHLOG001` header that MicroOS's `microos-unixnu-log` reads. The h
 round only when their write succeeded. A slot holds the uptime and the root window reads, and once NativeRamBlock has
 tried the store, its `D st=` row. Once the touch controller has sent a frame or a contact went to macOS, a `[touch]` row
 gives the frames, those with a good finger state, those of a reset, the contacts, the firmware reloads and failed
-reloads since the boot, and the result of the touch reset test. Once a frame has been shown, the `[show]` row gives the
-totals since the boot: the frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`),
-the time from a frame's acceptance to its copy (`wait`), the time of its copy (`copy`), and the CPU time of
-WindowServer's swap thread. The two `[start]` rows show what WindowServer's swap thread waited for between two frames,
-`late=0` for frames up to 25 ms after the last one and `late=1` for those 25 to 100 ms after it.
-`patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest sleep of that thread since the last frame and the thread
-that ended it, and sums all its sleeps by that thread. `frames` counts the frames with such a sleep. A row gives the
-number and the summed time of these sleeps by what ended them: the copier, another kernel thread (timers and the display
-tick included), a WindowServer thread, a thread of another process or an interrupt. `tick` counts the sleeps that ended
-within 0.5 ms of a display tick and `shown` those that ended within 0.5 ms of the end of a copy. `grid` counts those
-that ended a multiple of 1/60 s after the previous frame's sleep ended, within 0.5 ms. About 6 percent do so by chance.
-`queued` counts the frames with 0, 1, 2 and more earlier frames not yet on the panel when the sleep ended. `off` is the
-whole time the thread did not run, and `after` the time from the end of the sleep to the frame, with later waits.
-`ticks` is the number of display ticks since the boot. The `[mark]` rows repeat what the last marks of the test script
-counted, and `[note]` rows the voltages of the CPU clocks and what the log stream job and the kept store's job noted
-(below). The difference of two slots is what happened between them, over the last 34 minutes. The writer reads the GPT
-back every 30 rounds and stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a
-row.
+reloads since the boot, and the result of the touch reset test. Once the sensors have been read, the `[heat]` row gives
+the last CPU and GPU reading, the highest reading since the boot in tenths of a degree (`most`), the core or the GPU
+sensor it came from (`of`), its second (`at`) and the seconds of the longest run at 100 degrees or more (`over`). `at`
+counts from the zero of the chip's counter, like the times in the kernel log, while the slot's `t=` counts from the
+start of the log. Once a frame has been shown, the `[show]` row gives the totals since the boot: the frames, those that
+came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's acceptance to its copy
+(`wait`), the time of its copy (`copy`), and the CPU time of WindowServer's swap thread. The two `[start]` rows show
+what WindowServer's swap thread waited for between two frames, `late=0` for frames up to 25 ms after the last one and
+`late=1` for those 25 to 100 ms after it. `patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest sleep of that
+thread since the last frame and the thread that ended it, and sums all its sleeps by that thread. `frames` counts the
+frames with such a sleep. A row gives the number and the summed time of these sleeps by what ended them: the copier,
+another kernel thread (timers and the display tick included), a WindowServer thread, a thread of another process or an
+interrupt. `tick` counts the sleeps that ended within 0.5 ms of a display tick and `shown` those that ended within 0.5
+ms of the end of a copy. `grid` counts those that ended a multiple of 1/60 s after the previous frame's sleep ended,
+within 0.5 ms. About 6 percent do so by chance. `queued` counts the frames with 0, 1, 2 and more earlier frames not yet
+on the panel when the sleep ended. `off` is the whole time the thread did not run, and `after` the time from the end of
+the sleep to the frame, with later waits. `ticks` is the number of display ticks since the boot. The `[mark]` rows
+repeat what the last marks of the test script counted, and `[note]` rows the voltages of the CPU clocks and what the log
+stream job and the kept store's job noted (below). The difference of two slots is what happened between them, over the
+last 34 minutes. The writer reads the GPT back every 30 rounds and stops for good with a `tb321fu log:` line when the
+GPT changed or after 3 write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -613,11 +620,12 @@ the original class code is reached at its fixed collection address.
 0xc229000 and 0xc22a000, mapped read only, with the places and the format of Linux's `sm8650.dtsi` and `tsens-v2.c`.
 With each display report the kernel prints `tb321fu heat: cpu <n> gpu <n> ddr <n>, valid <n> of 24, hottest
 <block>.<sensor> of core <n>`, the hottest of the 15 CPU, 8 GPU and one DDR sensors in tenths of a degree Celsius, and
-which CPU sensor and core that is. A sensor that reads not valid is read twice more and then left out, and a group with
-no valid sensor reads -9999. `patches/xnu-12377/tb321fu-heat-sysctl.patch` adds the sysctl `kern.tb321fu_heat`, a read
-only int that reads the sensors at each call and gives the hotter of CPU and GPU, or -9999 when either has no valid
-sensor. Apart from the test script below and the limits of `tb321fu-hold=1`, nothing in the port slows down or stops at
-a temperature.
+which CPU sensor and core that is. The highest reading since the boot, from every read of the sensors, is in the log's
+`[heat]` row, with the longest run at 100 degrees or more, which the watchdog thread counts with `tb321fu-hold=1`. A
+sensor that reads not valid is read twice more and then left out, and a group with no valid sensor reads -9999.
+`patches/xnu-12377/tb321fu-heat-sysctl.patch` adds the sysctl `kern.tb321fu_heat`, a read only int that reads the
+sensors at each call and gives the hotter of CPU and GPU, or -9999 when either has no valid sensor. Apart from the test
+script below and the limits of `tb321fu-hold=1`, nothing in the port slows down or stops at a temperature.
 
 The same file reads the CPU clocks and writes none: the port leaves them where the firmware set them. The four clock
 domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each domain's
