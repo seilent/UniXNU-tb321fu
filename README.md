@@ -506,6 +506,11 @@ ordinary request that names an owner confirms or replaces this one. The next req
 nothing else changes, and so does the owner's own wait for that queue. A wrong owner left behind would keep the kernel
 from starting a thread for the queue.
 
+`pipe2-return-values.patch` is UniXNU's fix of its own `pipe2`, a system call macOS 27 adds. macOS's `pipe2` writes the
+two values the call returns over the two file descriptors the kernel has stored. The kernel returned 0 twice, so every
+program got its standard input as both ends of the pipe, and the real pipe stayed open. The kernel now returns the two
+descriptors.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1568,25 +1573,26 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 [LICENSES](LICENSES):
 
 - APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685),
-  `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65) and `kqueue-wl-discover-only.patch`
-  (UniXNU/UniXNU@4a9aab78), each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`,
-  `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
-  `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
-  `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
-  `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`, `tb321fu-source-storage-start.patch`,
-  `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
-  `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
-  `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
-  `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
-  `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
-  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
-  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
-  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
-  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
-  each kernel build carries one too. The Ethernet controller is compiled with the headers of
-  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
-  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
-  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
+  `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65), `kqueue-wl-discover-only.patch` (UniXNU/UniXNU@4a9aab78)
+  and `pipe2-return-values.patch` (UniXNU/UniXNU@f7ea553b), each with its BSD-2-Clause-Patent notice,
+  `tb321fu-discover-owner.patch`, `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
+  `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
+  `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
+  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`,
+  `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`,
+  `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`,
+  `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`,
+  `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`, `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`,
+  `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`, `tb321fu-app-cryptex-protected.patch` and the
+  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
+  changes to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
+  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
+  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
+  fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

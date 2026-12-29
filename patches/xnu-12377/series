@@ -28,3 +28,4 @@ tb321fu-repeat-tlbi.patch
 tb321fu-core-bind.patch
 kqueue-wl-discover-only.patch
 tb321fu-discover-owner.patch
+pipe2-return-values.patch
