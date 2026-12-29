@@ -1048,7 +1048,7 @@ tasks_owner_pid(uint64_t tid)
 }
 
 enum {
-	TASKS_HELD_PIDS = 16, TASKS_HELD_THREADS = 160, TASKS_HELD_LABELS = 96, TASKS_HELD_KERNEL = 6,
+	TASKS_HELD_PIDS = 20, TASKS_HELD_THREADS = 160, TASKS_HELD_LABELS = 96, TASKS_HELD_KERNEL = 6,
 	TASKS_HELD_USER = 14, TASKS_HELD_LABEL = 64, TASKS_HELD_ROW = 460, TASKS_HELD_MORE = 48
 };
 
@@ -1076,7 +1076,8 @@ static struct tasks_held {
 } tasks_held;
 
 static const char *const tasks_held_names[] = {"syspolicyd", "sandboxd", "tccd", "logd", "opendirectoryd", "launchd",
-	                                       "WindowServer", "trustd", "securityd", "lsd"};
+	                                       "WindowServer", "trustd", "securityd", "lsd", "NotificationCenter",
+	                                       "chronod", "XProtectBridgeService"};
 static const char *const tasks_held_types[] = {"unnamed", "mutex", "receive", "portset", "send", "transit", "semaphore",
 	                                       "rwlock", "rwlock", "rwlock", "ulock", "pmutex", "prwlock", "prwlock",
 	                                       "cond", "parked", "sync", "process", "inherit", "eventlink", "compressor",
@@ -1088,7 +1089,7 @@ tasks_held_callout(struct proc *p, __unused void *arg)
 	const char *name = proc_best_name(p);
 	const int pid = proc_pid(p);
 	for (unsigned i = 0; i < sizeof(tasks_held_names) / sizeof(tasks_held_names[0]); i++) {
-		if (pid <= 0 || strcmp(name, tasks_held_names[i]) != 0) {
+		if (pid <= 0 || strncmp(name, tasks_held_names[i], sizeof(tasks_held.name[0]) - 1) != 0) {
 			continue;
 		}
 		if (tasks_held.pids == TASKS_HELD_PIDS) {

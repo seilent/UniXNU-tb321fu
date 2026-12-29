@@ -44,7 +44,7 @@ static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const size_t kRowBytes = 480;
-static const uint32_t kRows = 64, kNotes = 112, kHeldEarlyMs = 70000, kHeldMs = 100000;
+static const uint32_t kRows = 64, kNotes = 120, kHeldEarlyMs = 70000, kHeldMs = 100000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {

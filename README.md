@@ -673,14 +673,15 @@ bundle id and probe score, going on in `tb321fu display: candidates+` lines when
 lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
 
 With `tb321fu-tour=` the kernel takes one stackshot each of `syspolicyd`, `sandboxd`, `tccd`, `logd`, `opendirectoryd`,
-`launchd`, WindowServer, `trustd`, `securityd` and `lsd` at 70 and at 100 s of uptime, up to 16 processes each time.
-Each gets one `waits at 70 s,` and one `waits,` note with its threads, the idle ones, and for the others how many wait
-in the same way, for a reply, a lock or a port, with the port's service name and the process at the end of what they
-wait for, where XNU knows it. A `tb321fu waits: round` line before each time gives the number of processes and how many
-more there were. The `tb321fu waits:` lines after it give the same for each thread that is not idle, with the first 6
-kernel and 14 user return addresses, those in the shared cache less its slide. No process, file or service of macOS is
-asked, so the notes also come when these processes hang. A stackshot that is refused for 2 s, by another one or by a
-core that refuses signals, is noted as `no stackshot`.
+`launchd`, WindowServer, `trustd`, `securityd`, `lsd`, NotificationCenter, `chronod`, which manages its widgets, and
+`XProtectBridgeService` at 70 and at 100 s of uptime, up to 20 processes each time. Each gets one `waits at 70 s,` and
+one `waits,` note with its threads, the idle ones, and for the others how many wait in the same way, for a reply, a lock
+or a port, with the port's service name and the process at the end of what they wait for, where XNU knows it. A `tb321fu
+waits: round` line before each time gives the number of processes and how many more there were. The `tb321fu waits:`
+lines after it give the same for each thread that is not idle, with the first 6 kernel and 14 user return addresses,
+those in the shared cache less its slide. No process, file or service of macOS is asked, so the notes also come when
+these processes hang. A stackshot that is refused for 2 s, by another one or by a core that refuses signals, is noted as
+`no stackshot`. Names are cut at 16 characters.
 
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
@@ -1398,11 +1399,12 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 112 of them, four for the
-voltages of the CPU clocks, five of refused launches, up to 32 of the waits at 70 and 100 s (Kernel) and fifty of the
-kept store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's,
-the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a
-plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 120 of them, 21 for the report
+with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, up to 40 of the waits at 70
+and 100 s (Kernel) and fifty of the kept store's job (below), which the log window's slots repeat as `[note]` rows. The
+job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192,
+65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
+printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1450,9 +1452,9 @@ and what macOS holds about the port's jobs as background items as `tb321fu kept:
 `/Library/Logs/DiagnosticReports` for macOS's reports of a shutdown that stalled (`shutdown_stall*`) and of a hang
 (`.spin`) whose name was not there at the last start. The job notes their number, sizes and names up to the date, since
 the rest is the computer's name. For the newest it notes the number of programs and threads, the waits that occur most,
-each with the program and what it waits for, and the last two functions of the first thread of the ten processes of the
-`waits,` notes, in a second note when they are long, each note cut at 400 characters. A report without the text of the
-programs is first read again with `spindump -i`, for 62 s at most. When that gives none either, the notes tell the
+each with the program and what it waits for, and the last two functions of the first thread of the thirteen processes of
+the `waits,` notes, in a second note when they are long, each note cut at 400 characters. A report without the text of
+the programs is first read again with `spindump -i`, for 62 s at most. When that gives none either, the notes tell the
 report's shape: the tag or key of its lines in order, up to 40, and how often each occurs. A line with neither reads
 `text`, or `long` over 40 characters. A report that names no program is taken again at the next start if it is still the
 newest. Older ones are not read. With `tb321fu-kick=1` it starts `guidedbrowsingd` through launchd every 2 s from 45 to

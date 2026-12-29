@@ -300,7 +300,7 @@ stall_read() {
         name == "" { next }
         /^ *Thread 0x/ { flush(); threads++
             first = !(name in told) && name ~ ("^(syspolicyd|sandboxd|tccd|logd|opendirectoryd|launchd|" \
-                "WindowServer|trustd|securityd|lsd)$")
+                "WindowServer|trustd|securityd|lsd|NotificationCenter|chronod|XProtectBridgeService)$")
             told[name] = 1; next }
         first == 1 && /^ +[0-9]+ +[^ ].* \+ [0-9]+ \(/ {
             frame = $0; sub(/^ +[0-9]+ +/, "", frame); sub(/ \+ .*/, "", frame); last[++deep] = substr(frame, 1, 20) }
