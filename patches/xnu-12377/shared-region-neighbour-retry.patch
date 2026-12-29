@@ -1,0 +1,39 @@
+Copyright (c) 2026, UniXNU contributors. All rights reserved.
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/osfmk/vm/vm_shared_region_pager.c b/osfmk/vm/vm_shared_region_pager.c
+--- a/osfmk/vm/vm_shared_region_pager.c
++++ b/osfmk/vm/vm_shared_region_pager.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed in pull request 448 of UniXNU on 2026-12-26 (4b71847), carried by UniXNU-tb321fu on 2026-12-30: an interrupted or busy fault on a neighbour page is taken again. */
+ 
+ #include <sys/errno.h>
+ 
+@@ -513,7 +514,11 @@ retry:
+ 		if (vm_page_wait(fault_info->interruptible)) {
+ 			goto retry;
+ 		}
+-		return KERN_RESOURCE_SHORTAGE;
++		OS_FALLTHROUGH;
++	case VM_FAULT_INTERRUPTED:
++		return MACH_SEND_INTERRUPTED;
++	case VM_FAULT_BUSY:
++		return KERN_ALREADY_WAITING;
+ 	case VM_FAULT_SUCCESS_NO_VM_PAGE:
+ 		vm_object_paging_end(object);
+ 		vm_object_unlock(object);
+@@ -930,6 +935,11 @@ retry_src_fault:
+ 					top_page = VM_PAGE_NULL;
+ 				}
+ 				kr = shared_region_pager_slide_part(pager, dst_vaddr, offset_in_backing_object, slide_start_address, &fault_info);
++				if (kr == MACH_SEND_INTERRUPTED || kr == KERN_ALREADY_WAITING) {
++					/* Not a slide error: the source page is already released and the fault is taken again. */
++					retval = kr;
++					goto done;
++				}
+ 				if (kr != KERN_SUCCESS) {
+ 					if (panic_on_dyld_issue) {
+ 						panic("%s(): shared region 4 KiB part slide error %d", __func__, kr);
