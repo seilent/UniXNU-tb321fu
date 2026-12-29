@@ -517,6 +517,11 @@ parts of the same 16 KiB. When a signal interrupted that read, the kernel took i
 memory error. With the patch the program's access is tried again. The pull request shows it with injected faults, not
 with a crash on a device.
 
+UniXNU mounts the SystemOS volume over `/`, and XNU then releases the first root directory twice, though it holds one
+count for it. The directory is then one count short while SystemOS covers it, and UniXNU saw a panic from that at a
+shutdown. This build keeps both volumes mounted at a shutdown (`macos-union-shutdown.patch` of the profile).
+`rootvnode-union-refcount.patch` of UniXNU takes a second count before the mount.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1587,27 +1592,27 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685),
   `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65), `kqueue-wl-discover-only.patch` (UniXNU/UniXNU@4a9aab78),
   `pipe2-return-values.patch` (UniXNU/UniXNU@f7ea553b), `shared-region-neighbour-retry.patch` (UniXNU/UniXNU@4b71847b,
-  pull request 448) and `macos-gpu-bundles-sandbox-map.patch` (UniXNU/UniXNU@f7ea553b, after patches of
+  pull request 448), `macos-gpu-bundles-sandbox-map.patch` (UniXNU/UniXNU@f7ea553b, after patches of
   Droid-VM/UniXNU-droidvm@80b62946, whose `LICENSE` is BSD-2-Clause-Patent, and Droid-VM/macOS-DroidVM@c56d69fc,
-  Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT), each with its BSD-2-Clause-Patent notice,
-  `tb321fu-discover-owner.patch`, `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`,
-  `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of
-  `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and
-  `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`,
-  `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`,
-  `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`,
-  `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`,
-  `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`, `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`,
-  `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`, `tb321fu-app-cryptex-protected.patch` and the
-  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
-  changes to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
-  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
-  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
-  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
-  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
-  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
-  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
-  fetches too.
+  Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT) and `rootvnode-union-refcount.patch`
+  (UniXNU/UniXNU@4a9aab78), each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`,
+  `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
+  `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
+  `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
+  `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`, `tb321fu-source-storage-start.patch`,
+  `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
+  `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
+  `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
+  `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
+  `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
+  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
+  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
+  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
+  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
+  each kernel build carries one too. The Ethernet controller is compiled with the headers of
+  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
+  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
+  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

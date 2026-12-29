@@ -1,0 +1,35 @@
+Copyright (c) 2026, UniXNU contributors. All rights reserved.
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -28,6 +28,7 @@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-09: without BootProgress, load_init_program writes the launchd job policy after the Data mount. */
+ /* Changed by UniXNU-tb321fu on 2026-12-30: marks the App cryptex for its mount, unless tb321fu-app-protect is 0. */
++/* Changed by UniXNU on 2026-12-25 (4a9aab7), carried by UniXNU-tb321fu on 2026-12-30: the first root vnode gets a second usecount before SystemOS is mounted over it. */
+ /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
+ /*
+  * Mach Operating System
+@@ -8172,8 +8173,20 @@ native_owner_cache_prepare(proc_t p, user_addr_t scratch, user_addr_t *envp)
+ 	    (error = copyout(device_path, spec, strlen(device_path) + 1)) != 0 ||
+ 	    (error = copyout(mount_data, request.data, sizeof(mount_data))) != 0) goto done;
+ 	native_owner_cache_stage = 3;
++#if defined(XNU_OWNER_UNION_SYSTEMOS) && XNU_OWNER_UNION_SYSTEMOS
++	/* vfs_mountroot() took one vnode_ref(rootvnode) shared by rootvnode and
++	 * kernproc->p_fd.fd_cdir; checkdirs() during mount("/") releases both. */
++	int root_ref_balanced = 0;
++	if (original_os_root && vnode_getwithref(original_os_root) == 0) {
++		root_ref_balanced = (vnode_ref(original_os_root) == 0);
++		vnode_put(original_os_root);
++	}
++#endif
+ 	error = mount(p, &request, &result);
+ 	native_owner_cache_mount_status = error;
++#if defined(XNU_OWNER_UNION_SYSTEMOS) && XNU_OWNER_UNION_SYSTEMOS
++	if (error && root_ref_balanced) vnode_rele(original_os_root);
++#endif
+ 	if (error) goto done;
+ 	native_owner_cache_stage = 4;
+ 	error = vnode_lookup(mountpoint, 0, &mounted_root, vfs_context_current());

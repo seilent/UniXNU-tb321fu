@@ -31,3 +31,4 @@ tb321fu-discover-owner.patch
 pipe2-return-values.patch
 shared-region-neighbour-retry.patch
 macos-gpu-bundles-sandbox-map.patch
+rootvnode-union-refcount.patch
