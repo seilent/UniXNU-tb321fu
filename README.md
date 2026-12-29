@@ -495,6 +495,16 @@ whole boot, and `kern.tb321fu_repeat_tlbi` reads 1 or 0. With `tb321fu-stress=1`
 one core by writing the core's number to `kern.tb321fu_bind` (`tb321fu-core-bind.patch`), for the stress program of the
 kept store's job (USB console).
 
+`kqueue-wl-discover-only.patch` of UniXNU handles a request that macOS 27.3's libdispatch sends and XNU 12377 does not
+know. A thread that waits in `dispatch_sync` for a queue with a target queue tells the kernel which thread holds the
+first queue, with bit 9 of `fflags` set in an `EVFILT_WORKLOOP` event. XNU 12377 takes that for a wakeup. If the holder
+waits for the target queue, its wait ends too early, and if it does not wait yet, its next wait there ends at once. Two
+blocks of one serial queue can then run at the same time. With the patch the request only names the owner for priority
+inheritance, wakes no thread and leaves no event behind. `tb321fu-discover-owner.patch` makes sure that the next
+ordinary request that names an owner confirms or replaces this one. The next request for a thread clears it, even when
+nothing else changes, and so does the owner's own wait for that queue. A wrong owner left behind would keep the kernel
+from starting a thread for the queue.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1554,8 +1564,9 @@ taken: its start ends in a restart by itself, and the next one mounts Data again
 GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their own license, with the texts in
 [LICENSES](LICENSES):
 
-- APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685) and
-  `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65), each with its BSD-2-Clause-Patent notice,
+- APSL-2.0: `patches/xnu-12377/sheng-kernel-stack-shift.patch` (UniXNU/UniXNU-sheng@68800685),
+  `sheng-user-va-47bit.patch` (UniXNU/UniXNU-sheng@1dea4c65) and `kqueue-wl-discover-only.patch`
+  (UniXNU/UniXNU@4a9aab78), each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`,
   `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
   `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of

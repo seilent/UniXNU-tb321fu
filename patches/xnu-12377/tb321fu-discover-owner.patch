@@ -1,0 +1,41 @@
+diff --git a/bsd/kern/kern_event.c b/bsd/kern/kern_event.c
+--- a/bsd/kern/kern_event.c
++++ b/bsd/kern/kern_event.c
+@@ -27,6 +27,7 @@
+  *
+  */
+ /* Changed by UniXNU on 2026-12-24 (4a9aab7), carried by UniXNU-tb321fu on 2026-12-30: a discover-only owner probe of a workloop leaves no knote and wakes no waiter. */
++/* Changed by UniXNU-tb321fu on 2026-12-30: the owner a discover-only probe set is confirmed or cleared by the next owner update, thread request or wait of its own. */
+ /*-
+  * Copyright (c) 1999,2000,2001 Jonathan Lemon <jlemon@FreeBSD.org>
+  * All rights reserved.
+@@ -2211,7 +2212,8 @@
+ 	 * Commit ownership and QoS changes if any, possibly wake up waiters
+ 	 */
+ 
+-	if (cur_owner == new_owner && action == KQWL_UTQ_NONE && !needs_wake) {
++	if (cur_owner == new_owner && action == KQWL_UTQ_NONE && !needs_wake &&
++	    !(kqwl->kqwl_state & KQ_WL_OWNER_TENTATIVE)) {
+ 		goto out;
+ 	}
+ 
+@@ -2223,6 +2225,10 @@
+ 	}
+ 	if ((kev->fflags & (NOTE_WL_THREAD_REQUEST | NOTE_WL_DISCOVER_OWNER)) ==
+ 	    NOTE_WL_THREAD_REQUEST && (kqwl->kqwl_state & KQ_WL_OWNER_TENTATIVE)) {
++		new_owner = THREAD_NULL;
++	}
++	if ((kev->fflags & NOTE_WL_SYNC_WAIT) && op != FILT_WLDROP &&
++	    new_owner == current_thread() && (kqwl->kqwl_state & KQ_WL_OWNER_TENTATIVE)) {
+ 		new_owner = THREAD_NULL;
+ 	}
+ 
+@@ -2254,7 +2260,7 @@
+ 		    kqwl->kqwl_wakeup_qos) {
+ 			action = KQWL_UTQ_REDRIVE_EVENTS;
+ 		}
+-	} else if ((kev->fflags & (NOTE_WL_DISCOVER_ONLY | NOTE_WL_DISCOVER_OWNER)) ==
++	} else if (error == 0 && (kev->fflags & (NOTE_WL_DISCOVER_ONLY | NOTE_WL_DISCOVER_OWNER)) ==
+ 	    NOTE_WL_DISCOVER_OWNER && (kqwl->kqwl_state & KQ_WL_OWNER_TENTATIVE)) {
+ 		kqwl->kqwl_state &= ~KQ_WL_OWNER_TENTATIVE;
+ 	}
