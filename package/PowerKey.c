@@ -10,10 +10,9 @@
 #include "RtcWindows.h"
 
 void native_tb321fu_key_start(void);
+void native_tb321fu_restart(char *why);
 extern int reboot_kernel(int howto, char *message);
 extern int sync_internal(void);
-
-static char key_message[] = "power key";
 
 static uint64_t
 key_ms(void)
@@ -25,10 +24,20 @@ key_ms(void)
 }
 
 static void
-key_restart(__unused void *param, __unused wait_result_t wr)
+key_restart(void *param, __unused wait_result_t wr)
 {
 	(void)sync_internal();
-	printf("tb321fu key: restart returned %d\n", reboot_kernel(0, key_message));
+	printf("tb321fu power: the restart by the %s returned %d\n", (const char *)param, reboot_kernel(0, param));
+}
+
+void
+native_tb321fu_restart(char *why)
+{
+	thread_t thread;
+
+	if (kernel_thread_start(key_restart, why, &thread) == KERN_SUCCESS) {
+		thread_deallocate(thread);
+	}
 }
 
 static void
@@ -60,15 +69,10 @@ key_main(__unused void *param, __unused wait_result_t wr)
 		case TB321FU_PRESS_SHORT:
 			printf("tb321fu key: pressed for %llu ms\n", now - since);
 			break;
-		case TB321FU_PRESS_RESTART: {
-			thread_t thread;
-
+		case TB321FU_PRESS_RESTART:
 			printf("tb321fu key: held for %llu ms, restart\n", now - since);
-			if (kernel_thread_start(key_restart, NULL, &thread) == KERN_SUCCESS) {
-				thread_deallocate(thread);
-			}
+			native_tb321fu_restart("power key");
 			break;
-		}
 		case TB321FU_PRESS_RESET:
 			printf("tb321fu key: no restart after %llu ms, reset\n", now - since);
 			tb321fu_power_restart();

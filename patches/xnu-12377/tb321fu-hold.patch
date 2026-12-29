@@ -28,7 +28,7 @@ new file mode 100644
 index 0000000..745e04b
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_hold.h
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,245 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include <stdbool.h>
@@ -36,6 +36,8 @@ index 0000000..745e04b
 +
 +#define TB321FU_HOLD_NO_HEAT	(-9999)
 +#define TB321FU_HOLD_HOT	1100
++#define TB321FU_HOLD_WARM	1000
++#define TB321FU_HOLD_ORDERLY	12U
 +#define TB321FU_HOLD_HEAT_TEST	1000
 +#define TB321FU_HOLD_HOT_READS	2U
 +#define TB321FU_HOLD_BLIND_FROM	120U
@@ -59,6 +61,7 @@ index 0000000..745e04b
 +uint64_t tb321fu_smc(uint64_t function, uint64_t argument, uint64_t *second);
 +void tb321fu_power_reset_now(void);
 +void tb321fu_power_restart(void);
++void native_tb321fu_restart(char *why);
 +#endif
 +
 +enum tb321fu_hold_end {
@@ -74,10 +77,16 @@ index 0000000..745e04b
 +	TB321FU_HOLD_END_REFUSED,
 +};
 +
++enum tb321fu_hold_leave {
++	TB321FU_LEAVE_NOT,
++	TB321FU_LEAVE_RESTART,
++	TB321FU_LEAVE_RESET,
++};
++
 +struct tb321fu_hold {
 +	uint32_t deadline, heat_test;
-+	uint32_t beats, beat_at, gap, hot, blind_at, shutdown_at, ping_at, refused;
-+	bool blind, shutting;
++	uint32_t beats, beat_at, gap, hot, warm, leave_at, blind_at, shutdown_at, ping_at, refused;
++	bool blind, shutting, leaving, reset;
 +};
 +
 +struct tb321fu_server {
@@ -94,9 +103,6 @@ index 0000000..745e04b
 +static inline enum tb321fu_hold_end
 +tb321fu_hold_heat(struct tb321fu_hold *hold, const struct tb321fu_look *look)
 +{
-+	const bool raised = hold->heat_test != 0 && look->now >= hold->heat_test;
-+	const int limit = TB321FU_HOLD_HOT - (raised ? TB321FU_HOLD_HEAT_TEST : 0);
-+
 +	if (look->cpu == TB321FU_HOLD_NO_HEAT || look->gpu == TB321FU_HOLD_NO_HEAT) {
 +		if (!hold->blind) {
 +			hold->blind = true;
@@ -105,12 +111,34 @@ index 0000000..745e04b
 +	} else {
 +		hold->blind = false;
 +	}
-+	hold->hot = look->cpu >= limit || look->gpu >= limit ? hold->hot + 1 : 0;
++	hold->hot = look->cpu >= TB321FU_HOLD_HOT || look->gpu >= TB321FU_HOLD_HOT ? hold->hot + 1 : 0;
 +	if (hold->hot >= TB321FU_HOLD_HOT_READS) {
 +		return TB321FU_HOLD_END_HEAT;
 +	}
 +	return hold->blind && look->now >= TB321FU_HOLD_BLIND_FROM &&
 +	       look->now - hold->blind_at >= TB321FU_HOLD_BLIND ? TB321FU_HOLD_END_NO_HEAT : TB321FU_HOLD_ON;
++}
++
++static inline enum tb321fu_hold_leave
++tb321fu_hold_warm(struct tb321fu_hold *hold, const struct tb321fu_look *look)
++{
++	const bool raised = hold->heat_test != 0 && look->now >= hold->heat_test;
++	const int limit = TB321FU_HOLD_WARM - (raised ? TB321FU_HOLD_HEAT_TEST : 0);
++
++	if (hold->leaving) {
++		if (hold->reset || look->now - hold->leave_at < TB321FU_HOLD_ORDERLY) {
++			return TB321FU_LEAVE_NOT;
++		}
++		hold->reset = true;
++		return TB321FU_LEAVE_RESET;
++	}
++	hold->warm = look->cpu >= limit || look->gpu >= limit ? hold->warm + 1 : 0;
++	if (look->shutting || hold->warm < TB321FU_HOLD_HOT_READS) {
++		return TB321FU_LEAVE_NOT;
++	}
++	hold->leaving = true;
++	hold->leave_at = look->now;
++	return TB321FU_LEAVE_RESTART;
 +}
 +
 +static inline enum tb321fu_hold_end
@@ -199,7 +227,7 @@ index 0000000..745e04b
 +static inline uint32_t
 +tb321fu_hold_next(const struct tb321fu_hold *hold, uint32_t now)
 +{
-+	return now + (hold->hot != 0 ? 1 : TB321FU_HOLD_LOOK);
++	return now + (hold->hot != 0 || hold->warm != 0 ? 1 : TB321FU_HOLD_LOOK);
 +}
 +
 +static inline uint32_t
@@ -416,7 +444,7 @@ index 354bf11..b249e48 100644
  }
  
  static bool
-@@ -109,6 +131,106 @@ tb321fu_wdt_thread(__unused void *param, __unused wait_result_t wr)
+@@ -109,6 +131,125 @@ tb321fu_wdt_thread(__unused void *param, __unused wait_result_t wr)
  	    deadline, pings, TB321FU_WDT_TIMEOUT);
  }
  
@@ -458,6 +486,24 @@ index 354bf11..b249e48 100644
 +}
 +
 +static void
++tb321fu_wdt_warm(struct tb321fu_hold *hold, const struct tb321fu_look *look)
++{
++	switch (tb321fu_hold_warm(hold, look)) {
++	case TB321FU_LEAVE_RESTART:
++		printf("tb321fu watchdog: cpu %d gpu %d at %u s, restart\n", look->cpu, look->gpu, look->now);
++		native_tb321fu_heat_report();
++		native_tb321fu_restart("heat");
++		break;
++	case TB321FU_LEAVE_RESET:
++		printf("tb321fu watchdog: no restart after %u s, reset\n", TB321FU_HOLD_ORDERLY);
++		tb321fu_power_restart();
++		break;
++	default:
++		break;
++	}
++}
++
++static void
 +tb321fu_wdt_hold_thread(__unused void *param, __unused wait_result_t wr)
 +{
 +	struct tb321fu_hold *hold = &tb321fu_wdt_hold;
@@ -489,6 +535,7 @@ index 354bf11..b249e48 100644
 +		if (end != TB321FU_HOLD_ON) {
 +			break;
 +		}
++		tb321fu_wdt_warm(hold, &look);
 +		if (tb321fu_hold_ping(hold, look.now)) {
 +			const int32_t result = tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
 +
@@ -523,7 +570,7 @@ index 354bf11..b249e48 100644
  __startup_func
  static void
  tb321fu_wdt_early_ping(void)
-@@ -133,10 +255,12 @@ tb321fu_wdt_takeover(void)
+@@ -133,10 +274,12 @@ tb321fu_wdt_takeover(void)
  	uint64_t since = 0;
  	thread_t thread;
  	int32_t result;
@@ -536,7 +583,7 @@ index 354bf11..b249e48 100644
  	if (tb321fu_wdt_early && tb321fu_wdt_early_status != 0) {
  		printf("tb321fu watchdog: early status %d, no early ping\n", tb321fu_wdt_early_status);
  	} else if (tb321fu_wdt_early) {
-@@ -146,11 +270,13 @@ tb321fu_wdt_takeover(void)
+@@ -146,11 +289,13 @@ tb321fu_wdt_takeover(void)
  	if (!PE_parse_boot_argn("autoreset", &tb321fu_wdt_deadline, sizeof(tb321fu_wdt_deadline))) {
  		printf("tb321fu watchdog: autoreset missing, not taken over, the watchdog bites within %u s\n",
  		    TB321FU_WDT_TIMEOUT);
@@ -551,7 +598,7 @@ index 354bf11..b249e48 100644
  		return;
  	}
  	PE_parse_boot_argn("uefi-watchdog-hang", &tb321fu_wdt_hang, sizeof(tb321fu_wdt_hang));
-@@ -158,17 +284,23 @@ tb321fu_wdt_takeover(void)
+@@ -158,17 +303,23 @@ tb321fu_wdt_takeover(void)
  	if (result != 0) {
  		printf("tb321fu watchdog: status %d, not taken over, the watchdog bites within %u s\n",
  		    result, TB321FU_WDT_TIMEOUT);

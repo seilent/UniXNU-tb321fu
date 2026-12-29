@@ -44,9 +44,35 @@ static void heat ()
   assert (step (hold, look_at (12, 0, 500, 1100)) == TB321FU_HOLD_ON);
   assert (step (hold, look_at (13, 0, 1100, 500)) == TB321FU_HOLD_END_HEAT);
   hold = hold_with (900, 600);
-  assert (step (hold, look_at (598, 0)) == TB321FU_HOLD_ON);
-  assert (step (hold, look_at (600, 0)) == TB321FU_HOLD_ON);
-  assert (step (hold, look_at (601, 0)) == TB321FU_HOLD_END_HEAT);
+  assert (step (hold, look_at (600, 0)) == TB321FU_HOLD_ON && step (hold, look_at (601, 0)) == TB321FU_HOLD_ON);
+}
+
+static tb321fu_hold_leave warm_at (tb321fu_hold &hold, uint32_t now, int cpu, int gpu = 500, bool shutting = false)
+{
+  tb321fu_look look = look_at (now, 0, cpu, gpu);
+  look.shutting = shutting;
+  return tb321fu_hold_warm (&hold, &look);
+}
+
+static void warm ()
+{
+  tb321fu_hold hold = hold_with (0);
+  assert (warm_at (hold, 10, 999) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 10) == 12);
+  assert (warm_at (hold, 12, 1000) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 12) == 13);
+  assert (warm_at (hold, 13, 999) == TB321FU_LEAVE_NOT && tb321fu_hold_next (&hold, 13) == 15);
+  assert (warm_at (hold, 15, 500, 1000) == TB321FU_LEAVE_NOT);
+  assert (warm_at (hold, 16, 1000) == TB321FU_LEAVE_RESTART);
+  for (uint32_t now = 17; now < 28; now++)
+    assert (warm_at (hold, now, 1050, 500, true) == TB321FU_LEAVE_NOT);
+  assert (warm_at (hold, 28, 400) == TB321FU_LEAVE_RESET && warm_at (hold, 29, 1050) == TB321FU_LEAVE_NOT);
+  hold = hold_with (0);
+  assert (warm_at (hold, 10, 1000, 500, true) == TB321FU_LEAVE_NOT);
+  assert (warm_at (hold, 11, 1000, 500, true) == TB321FU_LEAVE_NOT);
+  hold = hold_with (0);
+  assert (warm_at (hold, 10, TB321FU_HOLD_NO_HEAT, TB321FU_HOLD_NO_HEAT) == TB321FU_LEAVE_NOT && !hold.warm);
+  hold = hold_with (900, 600);
+  assert (warm_at (hold, 598, 400) == TB321FU_LEAVE_NOT && warm_at (hold, 599, 400) == TB321FU_LEAVE_NOT);
+  assert (warm_at (hold, 600, 400) == TB321FU_LEAVE_NOT && warm_at (hold, 601, 400) == TB321FU_LEAVE_RESTART);
 }
 
 static void blind ()
@@ -189,6 +215,7 @@ static void kept_clock ()
 int main ()
 {
   heat ();
+  warm ();
   blind ();
   beats ();
   ends ();
@@ -196,6 +223,6 @@ int main ()
   power ();
   server ();
   kept_clock ();
-  puts ("PASS: hold: heat, no heat, both beat limits, a deadline, a shutdown, a sleep, a returned call, "
+  puts ("PASS: hold: heat, a restart below it, no heat, both beat limits, a deadline, a shutdown, a sleep, a returned call, "
         "refused pings, the ping lines, the restart hook in a panic, the process id of WindowServer, the kept clock");
 }

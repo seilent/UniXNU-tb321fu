@@ -263,13 +263,15 @@ and masks interrupts in that thread a second later, a hang for the watchdog to e
 minute and one a minute after it, and the deadline or the hang each print a `tb321fu watchdog:` line on the console.
 
 `tb321fu-hold.patch` is for a system that stays on. With `tb321fu-hold=1` the same thread also looks after the tablet
-every 2 s, and `autoreset=0` means no deadline. The pings stop, and the watchdog bites, when a CPU or GPU sensor reads
-110 degrees or more twice in a row, when either group has had no valid sensor for a minute, when a shutdown takes longer
-than 120 s, when XNU begins to stop cores for a sleep, when three pings in a row are refused, or, without a deadline,
-when user space gives no sign of life: no first one within 900 s, or none for 600 s. `osfmk/arm64/tb321fu_hold.h` holds
-these rules, and `scripts/ufs-cases/Hold.cpp` runs them at every build. A `tb321fu watchdog: no pings:` line names the
-reason, and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the kernel resets
-at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
+every 2 s, and `autoreset=0` means no deadline. When a CPU or GPU sensor reads 100 degrees or more twice in a row, the
+thread restarts the tablet the way a held power key does: it writes the file systems back and asks for a restart, and
+resets the tablet when that takes over 12 s. The pings stop, and the watchdog bites, when a sensor reads 110 degrees or
+more twice in a row, when either group has had no valid sensor for a minute, when a shutdown takes longer than 120 s,
+when XNU begins to stop cores for a sleep, when three pings in a row are refused, or, without a deadline, when user
+space gives no sign of life: no first one within 900 s, or none for 600 s. `osfmk/arm64/tb321fu_hold.h` holds these
+rules, and `scripts/ufs-cases/Hold.cpp` runs them at every build. A `tb321fu watchdog: no pings:` line names the reason,
+and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the kernel resets at once.
+`tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from that second on. With `tb321fu-hold=1`
 `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
 the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in the `tb321fu power:`
 line before that wait, so the log holds it. In a panic it does nothing, so the panel keeps the kernel's text until the
@@ -613,7 +615,8 @@ With each display report the kernel prints `tb321fu heat: cpu <n> gpu <n> ddr <n
 which CPU sensor and core that is. A sensor that reads not valid is read twice more and then left out, and a group with
 no valid sensor reads -9999. `patches/xnu-12377/tb321fu-heat-sysctl.patch` adds the sysctl `kern.tb321fu_heat`, a read
 only int that reads the sensors at each call and gives the hotter of CPU and GPU, or -9999 when either has no valid
-sensor. Apart from the test script below, nothing in the port slows down or stops at a temperature.
+sensor. Apart from the test script below and the limits of `tb321fu-hold=1`, nothing in the port slows down or stops at
+a temperature.
 
 The same file reads the CPU clocks and writes none: the port leaves them where the firmware set them. The four clock
 domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each domain's
@@ -1232,7 +1235,7 @@ the menu's title and time from `[payload.system]` of `board.toml`, for a line th
 | `7w-8bit` | the same as `7w` with 8 bit frames | those of `7w`, `text-fixup0` and `tb321fu-xr10=0` |
 | `7x` | the same as `7w`, with the cost of WindowServer's frames measured | those of `7w` and `tb321fu-measure=1` |
 | `7y-first` | the kept Data store, first boot, to a hang | those of `7w`, with `tb321fu-hold=1 cs-lazy=1 autoreset=0 uefi-watchdog-hang=2460 tb321fu-tour=2` |
-| `7y-heat` | the kept Data store, to the heat stop | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200` and `tb321fu-heat-test=600` or `200` |
+| `7y-heat` | the kept Data store, to the restart of the heat limit | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200` and `tb321fu-heat-test=600` or `200` |
 | `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
 | `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
 | `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream, `usb-console` and the text on the panel |
@@ -1379,7 +1382,7 @@ name.
 
 The builder takes only firmware built with `DEAD_MAN_LAND_SYSTEM = "TRUE"` for `recovery`, and refuses a payload with
 `data-reset` or `uefi-watchdog-hang`, with a value or without: the image starts many times. `tb321fu-heat-test` is
-taken: its start ends in a panic by itself, and the next one mounts Data again. The ABL starts no kernel from
+taken: its start ends in a restart by itself, and the next one mounts Data again. The ABL starts no kernel from
 `recovery_b` while the header of `pvmfw_b` has a kernel size above 0. Images start from `recovery_b` since 2026-12-28.
 
 ## License
