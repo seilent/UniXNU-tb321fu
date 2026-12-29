@@ -55,6 +55,62 @@ store_notes() {
                   for (name in count) print count[name], name | "/usr/bin/sort -rn" }' | /usr/bin/paste -s -d , -)"
 }
 
+stall_read() {
+    said=/private/var/db/tb321fu-stall
+    /bin/rm -f "$said"
+    (umask 077 && LC_ALL=C exec /usr/bin/awk -v said="$said" '
+        function flush() {
+            if (first == 1 && deep) stacks = stacks "; " name " " last[deep] (deep > 1 ? " < " last[deep - 1] : "")
+            first = deep = 0 }
+        NR == 1 { kind = substr($0, 1, 1) == "{" ? "json" : "text" }
+        /^Process: / { flush(); programs++; name = $0; sub(/^Process: */, "", name); sub(/ *[[(].*/, "", name)
+            name = substr(name, 1, 24); next }
+        name == "" { next }
+        /^ *Thread 0x/ { flush(); threads++
+            first = !(name in told) && name ~ /^(syspolicyd|sandboxd|tccd|logd|opendirectoryd|launchd|WindowServer)$/
+            told[name] = 1; next }
+        first == 1 && /^ +[0-9]+ +[^ ].* \+ [0-9]+ \(/ {
+            frame = $0; sub(/^ +[0-9]+ +/, "", frame); sub(/ \+ .*/, "", frame); last[++deep] = substr(frame, 1, 20) }
+        match($0, /\([^()]*(blocked by|waiting for|waiting on) [^()]*/) {
+            text = substr($0, RSTART + 1, RLENGTH - 1)
+            gsub(/ *\[[^]]*\]/, "", text); gsub(/ *(thread )?0x[0-9a-f]+/, "", text)
+            waits[name ": " substr(text, 1, 70)]++ }
+        END { flush(); printf "%s, %d lines, %d programs, %d threads\n", kind, NR, programs, threads >said
+              print stacks >said; close(said); sorted = "/usr/bin/sort -rn >>" said
+              for (wait in waits) print waits[wait], wait | sorted }' "$1") &
+    bounded "$!" 20
+    rc=$?
+    note "stall of $2: rc $rc, $(/usr/bin/sed -n -e 2d -e 1,9p "$said" 2>/dev/null | /usr/bin/paste -s -d ';' -)"
+    note "stall stacks of $2$(/usr/bin/sed -n 2p "$said" 2>/dev/null)"
+    /bin/rm -f "$said"
+    return "$rc"
+}
+
+stall_notes() {
+    list=/private/var/db/tb321fu-stalls
+    /bin/rm -f "$list.new" "$list.err" "$list.again"
+    (umask 077 && /usr/bin/find /Library/Logs/DiagnosticReports -type f \
+        \( -name 'shutdown_stall*' -o -name '*.shutdownStall' -o -name '*.spin' \) \
+        -exec /usr/bin/stat -f '%m %z %N' {} + 2>"$list.err" | /usr/bin/sort -rn | /usr/bin/awk -v saved="$list" '
+            BEGIN { while ((getline line < saved) > 0) seen[line] = 1 }
+            { size = $2; path = $0; sub(/^[0-9]+ [0-9]+ /, "", path); name = path; sub(/.*\//, "", name)
+              label = match(name, /20[0-9][0-9]-[0-9-]+/) ? substr(name, 1, RSTART + RLENGTH - 1) : "undated"
+              gsub(/ /, "_", label)
+              print (name in seen ? "old" : "new"), int(size / 1024), label, path }' >"$list.new")
+    note "stall reports: $(/usr/bin/awk -v errors="$(/usr/bin/grep -c . "$list.err")" '
+        $1 == "new" && ++fresh < 5 { row = row "; " $3 " " $2 " KiB" }
+        END { printf "%d new of %d, errors %d%s", fresh, NR, errors, row }' "$list.new")"
+    /usr/bin/awk '$1 == "new" && ++fresh < 3' "$list.new" | while read -r _ _ label path; do
+        stall_read "$path" "$label" || printf '%s\n' "${path##*/}" >>"$list.again"
+    done
+    if [ -s "$list.new" ] && [ ! -s "$list.err" ]; then
+        (umask 077 && /usr/bin/awk -v again="$list.again" '
+            BEGIN { while ((getline line < again) > 0) unread[line] = 1 }
+            { sub(/.*\//, ""); if (!($0 in unread)) print }' "$list.new" >"$list")
+    fi
+    /bin/rm -f "$list.new" "$list.err" "$list.again"
+}
+
 container_note() {
     list=/private/var/db/tb321fu-containers
     /bin/rm -f "$list.new" "$list.err"
@@ -198,6 +254,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     while IFS= read -r line; do say "items $line"; done &
 if [ -z "$noted" ]; then
     {
+        stall_notes
         wait_until 180
         store_notes
         container_note

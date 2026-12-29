@@ -1359,7 +1359,7 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 64 of them, four for the voltages
-of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and eleven of the kept store's
+of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and sixteen of the kept store's
 job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the scale
 result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file
 of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
@@ -1406,30 +1406,36 @@ takes the address of the page, and runs the job there as at login, where it has 
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `5`. It adds a line with the
 boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local snapshots
-and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. At 180 s of uptime it notes in
-`kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process id and age of
-`usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of
-this boot for each program, by name alone. Report folders it cannot read count as errors. It then compares the folders
-in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of each user and of root with the
-list of the last start and notes how many are gone, have another inode or are new, with the names of the first two
-kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`, mode 600; a start whose
-folders gave an error or no entry leaves it as it is. Then it counts `usermanagerd`'s messages in the log of this boot
-about its persona file: how often it read the file, how often it could not, and how often it found no personas for a
-user and began to make new ones. The number of all its messages and the result of `log show` follow. With 0 for the
-first two and a result of 0 the log holds neither message, which does not show whether the file was read. Last at this
-time it notes how many of `containermanagerd`'s messages are about a deleted container, with the first two. With
-`tb321fu-heat-test=` it asks for neither. Reading the folders ends after 32 s at the latest and the log queries after 42
-and 110 s. At 430 s of uptime, before the long scroll of `wide.txt`, it notes the space on Data again, the pages stored
-in and occupied by the compressor, the pages swapped in and out, the files of `/private/var/vm` with their size, and the
-ten programs that used the most CPU time since they started, added up by name. Without `fb-turn` and
-`tb321fu-heat-test=` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were
-written in this boot, at background priority and for 22 s at most. It notes their number, the result of `find`, which is
-not 0 when the search was stopped or could not read everything, and the space they take for each folder, down to the
-fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The notes are written at
-most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data
-over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a
-sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s when the menu of the test script did not. The
-package run checks that the job does nothing without one of those arguments.
+and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. Right after that it looks in
+`/Library/Logs/DiagnosticReports` for macOS's reports of a shutdown that stalled (`shutdown_stall*`) and of a hang
+(`.spin`) whose name was not there at the last start. The job notes their number, sizes and names up to the date, since
+the rest is the computer's name. For the two newest it notes the number of programs and threads, the waits that occur
+most, each with the program and what it waits for, and the last two functions of the first thread of the seven processes
+of the `waits,` notes, all cut at 400 characters. Each file is read for 22 s at most, and one that could not be read is
+taken again at the next start. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the
+files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock
+and the Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders
+it cannot read count as errors. It then compares the folders in `Library/Containers`, `Library/Group Containers` and
+`Library/Daemon Containers` of each user and of root with the list of the last start and notes how many are gone, have
+another inode or are new, with the names of the first two kinds, the errors and the folders read. The list is
+`/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it is. Then
+it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file, how
+often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
+messages and the result of `log show` follow. With 0 for the first two and a result of 0 the log holds neither message,
+which does not show whether the file was read. Last at this time it notes how many of `containermanagerd`'s messages are
+about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends
+after 32 s at the latest and the log queries after 42 and 110 s. At 430 s of uptime, before the long scroll of
+`wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages swapped in
+and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time since they
+started, added up by name. Without `fb-turn` and `tb321fu-heat-test=` it looks at 454 s, after the marks of
+`restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at
+most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
+everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
+and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
+writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
+5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
+at 780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those
+arguments.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

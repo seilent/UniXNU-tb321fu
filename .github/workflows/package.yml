@@ -911,8 +911,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded data_note store_notes container_note persona_note deletion_note memory_notes \
-            file_note; do
+          for name in note bounded data_note store_notes stall_read stall_notes container_note persona_note \
+            deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -949,6 +949,39 @@ jobs:
           chmod 755 "$home/Containers"
           [ "$(row container_note)" = "$rows 4 now, 4 at the last start, $none, new 0, errors 0, folders 3" ]
           [ "$(stat -f %Lp "$work/tb321fu-containers")" = 600 ]
+          reports=$work/reports
+          mkdir "$reports"
+          sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"
+          [ "$(row stall_notes)" = 'kern.tb321fu_note=kept, stall reports: 0 new of 0, errors 0' ]
+          printf '%s\n' 'Date/Time: 2026-12-29 12:00:00' '' 'Process:          tccd [217] [unique pid 217]' \
+            '  Thread 0x4c1    DispatchQueue "com.apple.main-thread"(1)    101 samples (1-101)   priority 31 (base 31)' \
+            '  101  start + 2236 (dyld + 26176) [0x1]' '    101  main + 16 (tccd + 100) [0x2]' \
+            '      101  mach_msg2_trap + 8 (libsystem_kernel.dylib + 3124) [0x3]' \
+            '       *101  ??? (kernel + 9) [0x4] (blocked by turnstile waiting for sandboxd [300] [unique pid 300] thread 0x99)' \
+            '  Thread 0x4c2    101 samples (1-101)   priority 31 (base 31)' \
+            '       *101  ??? (kernel + 9) [0x4] (blocked by turnstile waiting for sandboxd [300] thread 0x99)' \
+            >"$reports/shutdown_stall_2026-12-29-120000_name.shutdownStall"
+          rows='kern.tb321fu_note=kept, stall' label=shutdown_stall_2026-12-29-120000
+          [ "$(row stall_notes)" = "$rows stacks of $label; tccd mach_msg2_trap < main" ]
+          tail -n 3 "$work/notes" | sed -n 1p | grep -Fx "$rows reports: 1 new of 1, errors 0; $label 0 KiB"
+          tail -n 2 "$work/notes" | sed -n 1p | grep -Fx "$rows of $label: rc 0, text, 10 lines, 1 programs, $(
+            )2 threads;2 tccd: blocked by turnstile waiting for sandboxd"
+          [ "$(row stall_notes)" = "$rows reports: 0 new of 1, errors 0" ]
+          echo closed >"$reports/closed_2026-12-29-123000_name.spin"
+          chmod 000 "$reports/closed_2026-12-29-123000_name.spin"
+          row stall_notes >/dev/null
+          tail -n 2 "$work/notes" | sed -n 1p | grep -F "$rows of closed_2026-12-29-123000: rc 2, "
+          chmod 644 "$reports/closed_2026-12-29-123000_name.spin"
+          row stall_notes >/dev/null
+          tail -n 3 "$work/notes" | sed -n 1p | grep -F "$rows reports: 1 new of 2, errors 0; closed_2026-12-29-123000 "
+          real=$reports/all_2026-12-29-130000_name.spin
+          if sudo /usr/sbin/spindump -notarget 1 10 -file "$real" >/dev/null && sudo chmod 644 "$real"; then
+            row stall_notes >/dev/null
+            tail -n 3 "$work/notes"
+            awk '/^Process: *launchd / { shown = 24 } shown-- > 0; /\((blocked|suspended|waiting)/ && ++waits < 9' "$real"
+          else
+            echo 'spindump made no report on this runner'
+          fi
           rows='kern.tb321fu_note=kept, container deletions:'
           printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
             '2026-12-29 12:00:01.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] ready' \
@@ -974,7 +1007,7 @@ jobs:
           sed -i '' "s#/System/Volumes/Data#$disk#g" "$work/notes.sh"
           rows='kern.tb321fu_note=kept, new files over 64 MiB:'
           [ "$(row file_note)" = "$rows 2 with find rc 0,70 MiB in /private/var/db/one,66 MiB in /Users" ]
-          [ "$(cd "$work" && echo tb321fu-*)" = tb321fu-containers ]
+          [ "$(cd "$work" && echo tb321fu-*)" = 'tb321fu-containers tb321fu-stalls' ]
       - name: Sample lines
         id: sample
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||
