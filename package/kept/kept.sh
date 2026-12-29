@@ -89,12 +89,30 @@ container_note() {
     /bin/rm -f "$list.new" "$list.err"
 }
 
+persona_note() {
+    said=/private/var/db/tb321fu-personas
+    /bin/rm -f "$said"
+    (umask 077 && exec /usr/bin/log show --info --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" \
+        --style compact --predicate 'process == "usermanagerd"' >"$said" 2>&1) &
+    bounded "$!" 40
+    rc=$?
+    note "personas: $(/usr/bin/awk -v rc="$rc" '
+        !/^[^[]*usermanagerd\[/ { next }
+        { all++ }
+        /Loaded persona manifest version/ { loaded++ }
+        /Failed to load persona manifest: Failed to/ { failed++ }
+        /No personas for user/ { made++ }
+        END { printf "read %d, not read %d, made anew %d, of %d messages, log show rc %d", loaded, failed, made, all,
+                  rc }' "$said")"
+    /bin/rm -f "$said"
+}
+
 deletion_note() {
     said=/private/var/db/tb321fu-deletions
     /bin/rm -f "$said"
     (umask 077 && exec /usr/bin/log show --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" --style compact \
         --predicate 'process BEGINSWITH "containermanager"' >"$said" 2>&1) &
-    bounded "$!" 150
+    bounded "$!" 108
     rc=$?
     note "container deletions: $(/usr/bin/awk -v rc="$rc" '
         !/^[^[]*containermanager[^[]*\[/ { next }
@@ -185,7 +203,10 @@ if [ -z "$noted" ]; then
         container_note
         case $arguments in
         *" tb321fu-heat-test="*) ;;
-        *) deletion_note ;;
+        *)
+            persona_note
+            deletion_note
+            ;;
         esac
         wait_until 430
         memory_notes

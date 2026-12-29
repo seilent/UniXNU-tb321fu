@@ -908,7 +908,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded data_note store_notes container_note deletion_note memory_notes file_note; do
+          for name in note bounded data_note store_notes container_note persona_note deletion_note memory_notes \
+            file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -927,7 +928,7 @@ jobs:
           home=$work/home/one/Library
           mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
           sed -i '' "s#/Users/\* /private/var/root#$work/home/* $work/root#; s#/private/var/db/tb321fu-#$work/tb321fu-#
-            s#/usr/bin/log show#sh $work/log#; s#bounded \"\$!\" 150#bounded \"\$!\" 3#" "$work/notes.sh"
+            s#/usr/bin/log show#sh $work/log#; s#bounded \"\$!\" 108#bounded \"\$!\" 3#" "$work/notes.sh"
           row() {
             NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
             tail -n 1 "$work/notes"
@@ -951,6 +952,14 @@ jobs:
             '2026-12-29 12:00:02.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] DELETED: [/Users/a/b] (c)' \
             '2026-12-29 12:00:03.000 Df other[8:1e] [x:x] containermanagerd[9] is deleting' LOG >"$work/log"
           [ "$(row deletion_note)" = "$rows 1 of 2 messages, log show rc 0; [com.apple.containermanager:x] DELETED: [~/b] (c)" ]
+          printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
+            '2026-12-29 12:00:01.000 Df usermanagerd[9:1f] [x:x] Loaded persona manifest' \
+            '2026-12-29 12:00:02.000 I  usermanagerd[9:1f] [x:x] Loaded persona manifest version: 1, generation: 2' \
+            '2026-12-29 12:00:03.000 E  usermanagerd[9:1f] [x:x] Failed to load persona manifest: Failed to parse it' \
+            '2026-12-29 12:00:04.000 Df usermanagerd[9:1f] [x:x] No personas for user <private> found' \
+            '2026-12-29 12:00:05.000 Df other[8:1e] [x:x] usermanagerd[9] No personas for user' LOG >"$work/log"
+          [ "$(row persona_note)" = "kern.tb321fu_note=kept, personas: read 1, not read 1, $(
+            )made anew 1, of 4 messages, log show rc 0" ]
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           [ "$(row deletion_note)" = "$rows 0 of 0 messages, log show rc 137" ]
           disk=$work/disk

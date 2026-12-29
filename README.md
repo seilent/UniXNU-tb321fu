@@ -471,11 +471,12 @@ skips its setup when the device tree calls the storage ephemeral, as this port's
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`. Category 4 of 26C5035r asks for a file on the
 system volume or an authenticated APFS volume, launch type 0 or 1, and validation category 1. With `tb321fu-tour`,
-`tb321fu-launch-refusal.patch` notes for the first five refused programs of a boot, once each, what these conditions
-read: the path, the mount and its flags (0x4000 is the system volume), whether the process holds the same file, what
-APFS answers to `FSIOC_AUTH_FS` without and with an unsigned root hash allowed (0 is an authenticated volume), what
-`csr_check` answers for the two bits by which AMFI allows one (0 is a set bit), the launch type, -1 without spawn
-attributes, and the validation category. The refusal stays as it is. Which condition is not met is not known yet.
+`tb321fu-launch-refusal.patch` notes for the first five refused programs of a boot, normally once each, what these
+conditions read: the path, the mount and its flags (0x4000 is the system volume), whether the process holds the same
+file, what APFS answers to `FSIOC_AUTH_FS` without and with an unsigned root hash allowed (0 is an authenticated
+volume), what `csr_check` answers for the two bits by which AMFI allows one (0 is a set bit), the launch type, -1
+without spawn attributes, and the validation category. The refusal stays as it is. Which condition is not met is not
+known yet.
 
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
@@ -1324,9 +1325,9 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 40 of them, four for the voltages
-of the CPU clocks, five of refused launches and ten of the kept store's job (below), which the log window's slots repeat
-as `[note]` rows. The job reads four files of the user's, the scale result, the mode list, that copy and the test
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 48 of them, four for the voltages
+of the CPU clocks, five of refused launches and eleven of the kept store's job (below), which the log window's slots
+repeat as `[note]` rows. The job reads four files of the user's, the scale result, the mode list, that copy and the test
 result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
 id. The report prints printable ASCII only.
 
@@ -1379,20 +1380,23 @@ this boot for each program, by name alone. Report folders it cannot read count a
 in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of each user and of root with the
 list of the last start and notes how many are gone, have another inode or are new, with the names of the first two
 kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`, mode 600; a start whose
-folders gave an error or no entry leaves it as it is. Then it notes how many of `containermanagerd`'s messages in the
-log of this boot are about a deleted container, with the first two; with `tb321fu-heat-test=` it does not ask for them.
-Reading the folders ends after 32 s at the latest and the log query after 152 s. At 430 s of uptime, before the long
-scroll of `wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages
-swapped in and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time
-since they started, added up by name. Without `fb-turn` and `tb321fu-heat-test=` it looks at 454 s, after the marks of
-`restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at
-most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
-everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
-and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
-writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
-5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
-at 780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those
-arguments.
+folders gave an error or no entry leaves it as it is. Then it counts `usermanagerd`'s messages in the log of this boot
+about its persona file: how often it read the file, how often it could not, and how often it found no personas for a
+user and began to make new ones. The number of all its messages and the result of `log show` follow. With 0 for the
+first two and a result of 0 the log holds neither message, which does not show whether the file was read. Last at this
+time it notes how many of `containermanagerd`'s messages are about a deleted container, with the first two. With
+`tb321fu-heat-test=` it asks for neither. Reading the folders ends after 32 s at the latest and the log queries after 42
+and 110 s. At 430 s of uptime, before the long scroll of `wide.txt`, it notes the space on Data again, the pages stored
+in and occupied by the compressor, the pages swapped in and out, the files of `/private/var/vm` with their size, and the
+ten programs that used the most CPU time since they started, added up by name. Without `fb-turn` and
+`tb321fu-heat-test=` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were
+written in this boot, at background priority and for 22 s at most. It notes their number, the result of `find`, which is
+not 0 when the search was stopped or could not read everything, and the space they take for each folder, down to the
+fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The notes are written at
+most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data
+over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a
+sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s when the menu of the test script did not. The
+package run checks that the job does nothing without one of those arguments.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
