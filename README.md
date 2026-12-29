@@ -1369,8 +1369,8 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 64 of them, four for the voltages
-of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and twenty-two of the kept
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 96 of them, four for the voltages
+of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and twenty-eight of the kept
 store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the
 scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
 file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
@@ -1433,8 +1433,13 @@ launchd's last two answers and the process ids. With `tb321fu-dock=1` it asks fo
 logged in user, ends the Dock once, which launchd starts again, and asks once more, 17 s at most each time. The `dock
 restart:` note gives the Dock's old and new process id and both answers: where LaunchServices has Safari, as `default`,
 `cryptex` or `elsewhere`, whether the `Info.plist` at the default path can be read, and the kind macOS gives that path.
-Without a first answer the Dock is left alone. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and
-free on Data, the files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which
+Without a first answer the Dock is left alone. Without `tb321fu-heat-test=` it also reads the Dock's messages of the
+first 120 s after the boot from macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result
+codes of `log show` and of the reader, the number of messages and how many of them are errors. With a code other than 0
+the numbers may be too low. Up to ten kinds of errors follow, those about Safari first: the second of the first one and
+their number, the library, the fixed text of the message, up to 90 characters, and the error's domain and code. Nothing
+else of what the message fills in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free
+on Data, the files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which
 loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of this boot for each program, by name
 alone. Report folders it cannot read count as errors. The `crash:` notes, up to four, hold the newest crash report of
 each program, reports of earlier boots included: the date, the program, the signal, the exception and the first six

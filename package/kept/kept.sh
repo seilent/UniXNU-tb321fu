@@ -188,6 +188,63 @@ dock_again() {
     note "dock restart: before $before; pid ${pid:-none} to ${fresh:-none}, $waited s; after $(dock_ask "$user")"
 }
 
+dock_errors() {
+    wait_until 180
+    said=/private/var/db/tb321fu-dock-log
+    /bin/rm -f "$said" "$said.text"
+    (umask 077 && exec /usr/bin/log show --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" \
+        --end "$(/bin/date -r "$((boot + 120))" '+%Y-%m-%d %H:%M:%S')" --style ndjson \
+        --predicate 'process == "Dock"' >"$said" 2>/dev/null) &
+    bounded "$!" 40
+    shown=$?
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("Foundation")
+        const short = (value, size) => String(value).replace(/[^ -~]/g, " ").slice(0, size)
+        function parsed(line) {
+            try {
+                return JSON.parse(line)
+            } catch (error) {
+                return {}
+            }
+        }
+        function codes(message) {
+            const named = [...message.matchAll(/Domain=([\w.-]+) Code=(-?\d+)/g)]
+            const found = named.map((one) => `${one[1]} ${one[2]}`)
+            const bare = message.match(/\b(error|status|err)\b[^0-9-]{0,3}(-?\d+)/i)
+            return found.length ? [...new Set(found)].join(", ") : bare ? `${bare[1]} ${bare[2]}` : "no code"
+        }
+        function run(given) {
+            const text = $.NSString.stringWithContentsOfFileEncodingError(given[0], 5, null)
+            const lines = text.isNil() ? [] : ObjC.unwrap(text).split("\n")
+            const rows = lines.map(parsed).filter((row) => row.messageType)
+            const failed = rows.filter((row) => /^(Error|Fault)$/.test(row.messageType))
+            const kinds = new Map()
+            for (const row of failed) {
+                const message = String(row.eventMessage || "")
+                const image = String(row.senderImagePath || "?").split("/").pop()
+                const about = message.includes("Safari") ? "Safari, " : ""
+                const fixed = short(row.formatString || "no text", 90)
+                const kind = `${about}${short(image, 20)}: ${fixed}, ${short(codes(message), 50)}`
+                const stamp = String(row.timestamp).replace(" ", "T").replace(/\.\d+/, "").replace(/(\d\d)$/, ":$1")
+                const at = Math.round(Date.parse(stamp) / 1000 - Number(given[1]))
+                const known = kinds.get(kind) || { about, at, times: 0 }
+                known.times++
+                kinds.set(kind, known)
+            }
+            console.log(`= ${failed.length} of ${rows.length} messages in ${kinds.size} kinds`)
+            const ordered = [...kinds].sort((one, two) => (two[1].about > one[1].about) - (one[1].about > two[1].about))
+            for (const [kind, known] of ordered) {
+                console.log(`- ${known.at} s x${known.times} ${kind}`)
+            }
+        }' "$said" "$boot" >"$said.text" 2>&1) &
+    bounded "$!" 10
+    rc=$?
+    note "dock errors: log show rc $shown, reader rc $rc, $(/usr/bin/sed -n 's/^= //p' "$said.text")"
+    /usr/bin/sed -n 's/^- //p' "$said.text" | /usr/bin/paste -d ';' - - | /usr/bin/sed -n -e 's/;$//' -e 1,5p |
+        while IFS= read -r line; do note "dock errors: $line"; done
+    /bin/rm -f "$said" "$said.text"
+}
+
 stall_read() {
     said=/private/var/db/tb321fu-stall report=$1 how='as saved'
     /bin/rm -f "$said" "$said.text"
@@ -475,6 +532,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
 if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
+    case $arguments in *" tb321fu-heat-test="*) ;; *) dock_errors & ;; esac
     {
         wait_until 110
         stall_notes

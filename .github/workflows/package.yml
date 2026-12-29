@@ -915,8 +915,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded wait_until kick_notes dock_ask dock_again data_note store_notes crash_notes \
-            stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes file_note; do
+          for name in note bounded wait_until kick_notes dock_ask dock_again dock_errors data_note store_notes \
+            crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -1097,6 +1097,33 @@ jobs:
           else
             echo 'spindump made no report on this runner'
           fi
+          /usr/bin/log show --last 1m --style ndjson >"$work/ndjson"
+          for field in timestamp messageType eventMessage formatString senderImagePath; do
+            grep -c "\"$field\":\"" "$work/ndjson"
+          done
+          entry() {
+            printf '{"timestamp":"2026-12-29 12:00:%s+0000","messageType":"%s","senderImagePath":"%s",' "$1" "$2" "$3"
+            printf '"eventMessage":"%s","formatString":"%s"}\n' "$4" "$5"
+          }
+          {
+            echo "cat <<'LOG'"
+            entry 44.500000 Default /System/One/Dock up up
+            entry 45.120000 Error /System/One/Dock 'No tile for /Users/one/My.app' 'No tile for %@'
+            entry 46.900000 Fault /a/LaunchServices \
+              'Failed /a/Safari.app: Error Domain=NSOSStatusErrorDomain Code=-10814 \"x\"' 'Failed %{private}@: %@'
+            entry 47.000000 Error /System/One/Dock 'No tile for /Users/one/Two.app' 'No tile for %@'
+            entry 48.000000 Error /a/CoreUI 'error: 5' 'error: %d'
+            printf '{"count":5,"finished":1}\n{"timest\303\nLOG\n'
+          } >"$work/log"
+          rm "$work/notes"
+          export TZ=UTC
+          NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
+            sh -c '. "$1"; dock_errors' notes "$work/notes.sh"
+          unset TZ
+          rows='kern.tb321fu_note=kept, dock errors:'
+          printf '%s\n' "$rows log show rc 0, reader rc 0, 4 of 5 messages in 3 kinds" \
+            "$rows 46 s x1 Safari, LaunchServices: Failed %{private}@: %@, NSOSStatusErrorDomain -10814;$(
+            )45 s x2 Dock: No tile for %@, no code" "$rows 48 s x1 CoreUI: error: %d, error 5" | diff - "$work/notes"
           rows='kern.tb321fu_note=kept, container deletions:'
           printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
             '2026-12-29 12:00:01.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] ready' \
