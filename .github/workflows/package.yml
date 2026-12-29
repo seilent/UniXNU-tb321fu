@@ -904,7 +904,7 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded store_notes container_note deletion_note; do
+          for name in note bounded data_note store_notes container_note deletion_note memory_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -912,6 +912,14 @@ jobs:
           cat "$work/notes"
           [ "$(grep -c '^kern\.tb321fu_note=kept, ' "$work/notes")" = 4 ] && [ "$(grep -c . "$work/notes")" = 4 ]
           grep -Eqx 'kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free' "$work/notes"
+          rm "$work/notes"
+          NOTES=$work/notes sh -c '. "$1"; memory_notes' notes "$work/notes.sh"
+          cat "$work/notes"
+          [ "$(grep -c . "$work/notes")" = 3 ]
+          grep -Eqx 'kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free' "$work/notes"
+          grep -Eqx "kern\.tb321fu_note=kept, swap: Pages stored in compressor [0-9]+, Pages occupied by compressor [0-9]+, $(
+            )Swapins [0-9]+, Swapouts [0-9]+(; [^;]+)*" "$work/notes"
+          grep -Eqx 'kern\.tb321fu_note=kept, processor time: [0-9]+ s [^,]+(,[0-9]+ s [^,]+){9}' "$work/notes"
           home=$work/home/one/Library
           mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
           sed -i '' "s#/Users/\* /private/var/root#$work/home/* $work/root#; s#/private/var/db/tb321fu-#$work/tb321fu-#

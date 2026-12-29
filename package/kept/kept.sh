@@ -30,8 +30,12 @@ bounded() {
     wait "$1" 2>/dev/null
 }
 
-store_notes() {
+data_note() {
     note "data $(/bin/df -k /private/var | /usr/bin/awk 'NR == 2 { print $3 " KiB used, " $4 " free" }')"
+}
+
+store_notes() {
+    data_note
     note "keybags: $(/bin/ls -lT /private/var/db/keybags 2>&1 | /usr/bin/awk 'NF > 8 { print $NF, $5, $6, $7, $8; next }
         !/^total/' |
         /usr/bin/paste -s -d , -)"
@@ -102,6 +106,19 @@ deletion_note() {
     /bin/rm -f "$said"
 }
 
+memory_notes() {
+    data_note
+    note "swap: $(/usr/bin/vm_stat | /usr/bin/awk -F: '
+        /^Pages (stored in|occupied by) compressor|^Swap(ins|outs)/ { gsub(/[ .]/, "", $2)
+            printf "%s%s %s", count++ ? ", " : "", $1, $2 }')$(/bin/ls -l /private/var/vm 2>&1 | /usr/bin/awk '
+        NF > 8 { printf "; %s %d MiB", $NF, $5 / 1048576; next }
+        !/^total/ { printf "; %s", $0 }')"
+    note "processor time: $(/bin/ps -axwwo time=,comm= | /usr/bin/awk '
+        { split($1, part, ":"); sub(/^ *[^ ]+ +/, ""); sub(/.*\//, ""); used[$0] += 60 * part[1] + part[2] }
+        END { for (name in used) printf "%d s %s\n", used[name], name | "/usr/bin/sort -rn" }' |
+        /usr/bin/sed -n 1,10p | /usr/bin/paste -s -d , -)"
+}
+
 uptime_boot() {
     /usr/bin/osascript -l JavaScript -e 'ObjC.import("Foundation")
         Math.round(Date.now() / 1000 - $.NSProcessInfo.processInfo.systemUptime)'
@@ -147,6 +164,8 @@ if [ -z "$noted" ]; then
         *" tb321fu-heat-test="*) ;;
         *) deletion_note ;;
         esac
+        wait_until 430
+        memory_notes
     } &
 fi
 case $arguments in
