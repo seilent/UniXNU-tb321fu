@@ -125,6 +125,7 @@ DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 MAXVNODES, CONFIG_VNODES = 32768, 1024
 CORES = 8
+SUBTYPE, SHAPES = 'artwork-device-subtype', ('has-round-cornered-mac-display', 'partially-occluded-display')
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
 BUNDLES, BUNDLE = 'GPUBundles/', 'GPUBundles/NativeAdrenoMetal.bundle/'
 BUNDLE_PLIST, BUNDLE_EXECUTABLE = f'{BUNDLE}Contents/Info.plist', f'{BUNDLE}Contents/MacOS/NativeAdrenoMetal'
@@ -277,6 +278,15 @@ def sleep_failures(blob, stage):
     value = adt_child(adt_node(blob)[0], 'defaults')[0].get('sleep-disabled')
     return [] if stage not in HOLD_STAGES or value == struct.pack('<I', 1) else [
         f'/defaults sleep-disabled is not 1, so stage {stage} could start a sleep it does not wake from']
+
+
+def panel_failures(blob, stage):
+    if stage not in HOLD_STAGES:
+        return []
+    values = adt_child(adt_node(blob)[0], 'product')[0]
+    wrong = [f'{SUBTYPE} is not 0'] if values.get(SUBTYPE) != struct.pack('<I', 0) else []
+    return [f'/product {text}, so macOS draws for a panel with a camera cutout and round corners'
+            for text in (*wrong, *(f'has {name}' for name in SHAPES if name in values))]
 
 
 def menu_failures(config, stage):
@@ -586,7 +596,7 @@ def main():
                         failures += root_record_failures(memory, vmm) + vnode_failures(blob)
                     read = True
                     failures += cpu_failures(blob, args.stage) + window_failures(blob, args.stage)
-                    failures += sleep_failures(blob, args.stage)
+                    failures += sleep_failures(blob, args.stage) + panel_failures(blob, args.stage)
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0

@@ -104,6 +104,12 @@ packed_data_ramdisk = true
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0
 
+[adt.product.u32]
+artwork-device-subtype = 0
+
+[os_overrides."macos-27.3-26C5035r"]
+remove = ["adt.product.u32.has-round-cornered-mac-display", "adt.product.u32.partially-occluded-display"]
+
 [adt.defaults.u32]
 vmm-present = 1
 sleep-disabled = 1
