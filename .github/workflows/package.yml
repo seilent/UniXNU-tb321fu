@@ -334,7 +334,7 @@ jobs:
             | grep -v '^== ' > "$out/members.txt"
           tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/ipsw-trustcache.bin"
           python3 - "$out" ../device/scripts/check-tb321fu-payload.py <<'PY'
-          import hashlib, importlib.util, json, struct, sys
+          import hashlib, importlib.util, json, re, struct, subprocess, sys
           from pathlib import Path
           out = Path(sys.argv[1]).resolve()
           def module(name, path):
@@ -412,6 +412,9 @@ jobs:
               wrong.append({**given, 'tb321fu-kick': '0'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-dock': '1'})
               wrong.append({**given, 'tb321fu-dock': '0'})
+              for name, value, other in (('tb321fu-stress', '1', '0'), ('tb321fu-repeat-tlbi', '0', '1')):
+                  (right if stage in check.KEPT_STAGES else wrong).append({**given, name: value})
+                  wrong.append({**given, name: other})
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}
@@ -625,14 +628,45 @@ jobs:
           if computed is None or computed.hex() != cdhash:
               raise SystemExit(f'codesign gives CDHash {cdhash}, the payload check {computed and computed.hex()}')
           metal = json.loads((out.parent / 'metal/metal-bundle.json').read_text())
+          programs = work / 'programs'
+          programs.mkdir()
+          stress = programs / 'stress'
+          sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+          for arch, system, program in (('arm64e', '27.0', stress), ('arm64', '15.0', work / 'stress-runner')):
+              runtime.run('xcrun', '--sdk', 'macosx', 'clang', '-target', f'{arch}-apple-macos{system}', '-isysroot',
+                          sdk, '-O2', '-Wall', '-Wextra', '-Werror', device / 'package/stress/stress.c', '-o', program)
+          runtime.run('codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier',
+                      'org.unixnu.tb321fu.stress', stress)
+          stress_hash = runtime.verified_cdhash(stress)
+          def stressed(*arguments):
+              said = subprocess.run([work / 'stress-runner', *arguments], capture_output=True, text=True)
+              print(f'stress {" ".join(arguments)}: rc {said.returncode}\n{said.stdout}{said.stderr}')
+              return said
+          clean, count = stressed('12'), r'rounds( [0-9]+)+; '
+          forms = [f'{name}: {count}{wrong} 0, {lost} 0' for name, wrong, lost in (
+              ('pages', 'late writes', 'lost'), ('copies', 'late writes', 'lost'), ('locks', 'wrong', 'sums'),
+              ('sync', 'wrong', 'sums'), ('items', 'wrong', 'sums'))]
+          forms += ['processes: [1-9][0-9]* started, [1-9][0-9]* at once, [0-9]+ not started or set up, '
+                    '0 with a wrong word, 0 ended by a signal, last 0',
+                    'done: queue program 0 crashes, last signal 0, 0 hangs, 0 errors; second TLBI -1; '
+                    'threads off their core [0-9]+']
+          lines = clean.stdout.splitlines()
+          idle = [line for line in lines if 'rounds' in line and not re.search('rounds.* [1-9][0-9]*[; ]', line)]
+          if clean.returncode or len(lines) != len(forms) or idle or any(
+                  sum(bool(re.fullmatch(form, line)) for line in lines) != 1 for form in forms):
+              raise SystemExit(f'the stress program finds errors on this Mac, or its lines changed: {idle}')
+          left = stressed('3', 'open').stdout
+          if any(not re.search(f'^{name}: {count}late writes [1-9]', left, re.M) for name in ('pages', 'copies')):
+              raise SystemExit('the stress program misses writes to a page left writable')
           runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash,
-                         metal['cdhash'])
+                         metal['cdhash'], stress_hash)
           trust = (out / 'trustcache.bin').read_bytes()
           failures, found = check.shim_failures(addon.read_bytes(), trust, True, awake=True)
           if failures or found != cdhash:
               raise SystemExit(f'the payload check refuses the shim: {failures}')
           if check.trust_entries(trust).get(bytes.fromhex(metal['cdhash'])) != check.SHA256:
               raise SystemExit(f'the trust cache holds no SHA-256 entry for the Metal bundle CDHash {metal["cdhash"]}')
+          (out / 'stress').write_bytes(stress.read_bytes())
           for why, text, pairs in (('without the plist', 'with the log stream job', logs),
                                    ('with the plist at mode 755', f'{stream} has mode 755',
                                     daemons('daemons-755', {stream: 0o755, awake: 0o644})),
@@ -656,9 +690,19 @@ jobs:
           scripts = picked('tours', 'tour', {f'{name}.txt': 0o644
                                              for name in ('kept', 'restart', 'shutdown', 'wide', 'safari')})
           stays = (*daemons('daemons-kept', {stream: 0o644, kept: 0o644, awake: 0o644}), *agents,
-                   'kept', device / 'package/kept', 'tour', scripts)
+                   'kept', device / 'package/kept', 'stress', programs, 'tour', scripts)
           plain = ('Library/LaunchDaemons', picked('daemons-routine', 'LaunchDaemons', {awake: 0o644}), *agents)
+          unsigned, still = work / 'unsigned', work / 'still'
+          for folder, body, mode in ((unsigned, (work / 'stress-runner').read_bytes(), 0o755),
+                                     (still, stress.read_bytes(), 0o644)):
+              folder.mkdir()
+              (folder / 'stress').write_bytes(body)
+              (folder / 'stress').chmod(mode)
           blobs = {'kept': stays, 'routine': plain, 'kept without its tour scripts': stays[:-2],
+                   'kept without the stress program': (*stays[:-4], *stays[-2:]),
+                   'kept with a stress program the trust cache lacks': (*stays[:-3], unsigned, *stays[-2:]),
+                   'kept with a stress program at mode 644': (*stays[:-3], still, *stays[-2:]),
+                   'routine with the stress program': (*plain, 'stress', programs),
                    'routine without the login jobs': plain[:-2]}
           for name, pairs in blobs.items():
               runtime.script('addon-add-dir.py', shims, work / 'hold.bin', *pairs)
@@ -674,7 +718,8 @@ jobs:
                  for name in ('kept', 'routine') for scripted in (False, True)):
               raise SystemExit('the payload check takes the jobs of a kept store at another stage')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
-          report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'apfs_boot_util_sha256': digest(shim),
+          report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'stress_cdhash': stress_hash,
+                    'stress_sha256': digest(stress), 'apfs_boot_util_sha256': digest(shim),
                     'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
                     'trustcache_sha256': digest(out / 'trustcache.bin'),
                     'ipsw_trustcache_sha256': digest(out / 'ipsw-trustcache.bin')}
@@ -684,14 +729,14 @@ jobs:
           cp ../out/metal/metal-bundle.tar ../out/metal/metal-bundle.json "$out/"
           cd "$out"
           shasum -a 256 trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json metal-bundle.tar \
-            metal-bundle.json
+            metal-bundle.json stress
           cat ipsw-trustcache.bin.json
           for f in trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json metal-bundle.tar \
-            metal-bundle.json; do
+            metal-bundle.json stress; do
             age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
           done
           shasum -a 256 trustcache.bin.age ipsw-trustcache.bin.json.age boot-shims.bin.age boot-shims.json.age \
-            metal-bundle.tar.age metal-bundle.json.age > SHA256SUMS
+            metal-bundle.tar.age metal-bundle.json.age stress.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -705,6 +750,7 @@ jobs:
             out/trustcache/boot-shims.json.age
             out/trustcache/metal-bundle.tar.age
             out/trustcache/metal-bundle.json.age
+            out/trustcache/stress.age
             out/trustcache/SHA256SUMS
       - name: kernel
         working-directory: UniXNU

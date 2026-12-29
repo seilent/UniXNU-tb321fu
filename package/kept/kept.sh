@@ -245,6 +245,12 @@ dock_errors() {
     /bin/rm -f "$said" "$said.text"
 }
 
+stress_notes() {
+    wait_until 240
+    { /private/var/ngpu/stress/stress 60 2>&1 || echo "rc $?"; } |
+        while IFS= read -r line; do note "stress: $line"; done
+}
+
 stall_read() {
     said=/private/var/db/tb321fu-stall report=$1 how='as saved'
     /bin/rm -f "$said" "$said.text"
@@ -535,6 +541,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
 if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
+    case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
     case $arguments in *" tb321fu-heat-test="*) ;; *) dock_errors & ;; esac
     {
         wait_until 110

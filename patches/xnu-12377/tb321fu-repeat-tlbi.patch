@@ -1,3 +1,27 @@
+diff --git a/bsd/dev/arm64/sysctl.c b/bsd/dev/arm64/sysctl.c
+--- a/bsd/dev/arm64/sysctl.c
++++ b/bsd/dev/arm64/sysctl.c
+@@ -7,6 +7,7 @@
+ /* Changed by UniXNU-tb321fu on 2026-12-28: kern.tb321fu_tour_size takes 1 once the test script's display size is set. */
+ /* Changed by UniXNU-tb321fu on 2026-12-29: kern.tb321fu_note takes a line for the slots of the boot log. */
+ /* Changed by UniXNU-tb321fu on 2026-12-29: kern.tb321fu_tour_window takes the place of the window the test script touches. */
++/* Changed by UniXNU-tb321fu on 2026-12-30: tb321fu-repeat-tlbi=0 leaves out the second TLBI, and kern.tb321fu_repeat_tlbi reads it. */
+ #include <sys/param.h>
+ #include <sys/kernel.h>
+ #include <sys/sysctl.h>
+@@ -390,6 +391,12 @@
+     CTLTYPE_STRING | CTLFLAG_RW,
+     0, 0, tb321fu_note, "A",
+     "Takes a line for the slots of the boot log");
++
++TUNABLE(uint32_t, tb321fu_repeat_tlbi, "tb321fu-repeat-tlbi", 1);
++
++SYSCTL_UINT(_kern, OID_AUTO, tb321fu_repeat_tlbi, CTLFLAG_RD | CTLFLAG_LOCKED,
++    &tb321fu_repeat_tlbi, 0,
++    "0 when a broadcast TLB flush ends without the second TLBI");
+ 
+ 
+ #if DEVELOPMENT || DEBUG
 diff --git a/osfmk/arm64/tlb.h b/osfmk/arm64/tlb.h
 --- a/osfmk/arm64/tlb.h
 +++ b/osfmk/arm64/tlb.h
@@ -9,12 +33,26 @@ diff --git a/osfmk/arm64/tlb.h b/osfmk/arm64/tlb.h
  
  #pragma once
  
-@@ -54,6 +55,8 @@
+@@ -48,13 +49,21 @@
+  */
+ #endif /* __ARM_KERNEL_PROTECT__ */
+ 
++extern uint32_t tb321fu_repeat_tlbi;
++
+ static inline void
+ sync_tlb_flush(void)
+ {
  #if HAS_FEAT_XS
  	asm volatile ("dsb ishnxs":::"memory");
  #else
-+	__builtin_arm_dsb(DSB_ISH);
-+	asm volatile ("tlbi vale1is, xzr":::"memory");
- 	__builtin_arm_dsb(DSB_ISH);
+-	__builtin_arm_dsb(DSB_ISH);
++	asm volatile (
++                "dsb	ish\n"
++                "cbz	%w0, 1f\n"
++                "tlbi	vale1is, xzr\n"
++                "dsb	ish\n"
++                "1:\n"
++                :: "r" (tb321fu_repeat_tlbi) : "memory");
  #endif /* HAS_FEAT_XS */
  	__builtin_arm_isb(ISB_SY);
+ }

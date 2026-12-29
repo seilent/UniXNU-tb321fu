@@ -24,7 +24,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
            '_native_tb321fu_tour_size', '_sysctl__kern_tb321fu_tour_size', '_native_tb321fu_tour_window',
            '_sysctl__kern_tb321fu_tour_window', '_native_tb321fu_note',
-           '_sysctl__kern_tb321fu_note', '_native_tb321fu_tasks_held',
+           '_sysctl__kern_tb321fu_note', '_native_tb321fu_tasks_held', '_native_tb321fu_bind',
+           '_sysctl__kern_tb321fu_bind', '_sysctl__kern_tb321fu_repeat_tlbi',
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_tb321fu_key_start', '_tb321fu_power_restart',
            '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest', '_tb321fu_wake_watched',
@@ -323,7 +324,7 @@ DC_MASK, DC = 0xffffffe0, {0xd50b7e20: 'civac', 0xd50b7a20: 'cvac', 0xd5087620: 
                            0xd50b7c20: 'cvap'}
 FLUSH, FLUSH_DEPTH, FLUSH_WORDS = '_flush_dcache64', 3, 256
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
-DSB_ISH, ISB, FLUSH_ALL, REPEAT_TLBI = 0xd5033b9f, 0xd5033fdf, 0xd508831f, 0xd50883bf
+DSB_ISH, FLUSH_ALL, REPEAT_TLBI, REPEAT_FLAG = 0xd5033b9f, 0xd508831f, 0xd50883bf, '_tb321fu_repeat_tlbi'
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
 LOCKDOWN, LOCKDOWN_BASE = ('_sysctl__security_mac_lockdown_mode_state_public',
@@ -454,9 +455,16 @@ def pool_failures(data, table):
 
 
 def tlb_flushes(data):
-    repeated = data.count(struct.pack('<4I', DSB_ISH, REPEAT_TLBI, DSB_ISH, ISB))
-    whole = data.count(struct.pack('<2I', FLUSH_ALL, DSB_ISH))
-    return repeated, whole - data.count(struct.pack('<3I', FLUSH_ALL, DSB_ISH, REPEAT_TLBI))
+    full, wait, again = (re.escape(struct.pack('<I', word)) for word in (FLUSH_ALL, DSB_ISH, REPEAT_TLBI))
+    repeat = wait + rb'[\x60-\x7e]\x00\x00\x34' + again + wait
+    full += b'(?:(?!' + wait + b').{4}){0,3}'
+    found = [sum(1 for _ in re.finditer(pattern, data, re.S)) for pattern in (repeat, full + repeat, full + wait)]
+    return found[0], found[1], found[2] - found[1]
+
+
+def repeat_flag(data, table):
+    rows = table.get(REPEAT_FLAG, [])
+    return struct.unpack_from('<I', data, offset(data, rows[0][0], 4))[0] if len(rows) == 1 else None
 
 
 def user_va_bits(data, table):
@@ -683,10 +691,12 @@ def failures(data, table, key, headers):
             found.append(f'{function} makes no call to {callee}')
     found += window_failures(data, table)
     found += pool_failures(data, table)
-    repeated, single = tlb_flushes(data)
-    if not repeated or single:
-        found.append(f'{repeated} TLB flushes end with the second TLBI of tb321fu-repeat-tlbi.patch, {single} full '
-                     'ones without it')
+    repeated, whole, single = tlb_flushes(data)
+    if not repeated or not whole or single:
+        found.append(f'{repeated} TLB flushes end with the second TLBI of tb321fu-repeat-tlbi.patch, {whole} full ones '
+                     f'with it and {single} without it')
+    if repeat_flag(data, table) != 1:
+        found.append(f'{REPEAT_FLAG} holds {repeat_flag(data, table)}, not 1, so the flushes leave the second TLBI out')
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -734,6 +744,12 @@ def main():
     if not any('second TLBI' in line for line in failures(once, table, key, headers)):
         raise SystemExit('the check takes a kernel whose TLB flushes have one TLBI')
     del once
+    at = offset(data, table[REPEAT_FLAG][0][0], 4)
+    data[at] = 0
+    red = failures(data, table, key, headers)
+    data[at] = 1
+    if not any(REPEAT_FLAG in line for line in red):
+        raise SystemExit(f'the check takes a kernel whose {REPEAT_FLAG} is 0')
     at = classes['IOHIDDevice'][1]
     data[at] ^= 0x20
     red = class_failures(data, classes)
@@ -850,7 +866,9 @@ def main():
     probe, pre, post, loads, inits = WINDOW
     print(f'{probe}: calls ' + ', '.join(loads) + f' before {pre} and ' + ', '.join(inits) + f' between it and {post}; '
           f'a load moved past {pre} refused')
-    print(f'TLB flushes: {tlb_flushes(data)[0]} end with a second TLBI and DSB; a kernel without them refused')
+    repeated, whole, _ = tlb_flushes(data)
+    print(f'TLB flushes: {repeated} end with a second TLBI and DSB, {whole} full ones among them, while {REPEAT_FLAG} '
+          'is not 0, and the kernel holds 1 there; a kernel without them, or with 0 there, refused')
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')

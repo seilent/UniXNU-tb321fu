@@ -24,6 +24,7 @@
 #include <os/atomic_private.h>
 #include <pexpert/pexpert.h>
 #include <string.h>
+#include <sys/errno.h>
 #include <vm/pmap.h>
 
 #define TASKS_ALLPROCLIST 1U
@@ -571,6 +572,16 @@ native_tb321fu_tasks_bind(int cpu)
 	thread_bind(cpu_to_processor(cpu));
 	thread_block(THREAD_CONTINUE_NULL);
 	return cpu_number();
+}
+
+int
+native_tb321fu_bind(int cpu)
+{
+	unsigned stress = 0;
+	if (!PE_parse_boot_argn("tb321fu-stress", &stress, sizeof(stress)) || stress != 1) {
+		return ENOTSUP;
+	}
+	return native_tb321fu_tasks_bind(cpu) == cpu ? 0 : ERANGE;
 }
 
 void

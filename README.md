@@ -120,31 +120,31 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   both, and the kernel holds the `initproc-trace`, `crash-trace` and `%s: pid %d pc ...` strings, so the initproc and
   crash traces are compiled in, with the two `call-trace:` lines and the calls of `native_failed_calls_print` in
   `proc_prepareexit`, `native_failed_call` in `unix_syscall` and `native_failed_lookup` in `namei` beside them. The
-  kernel holds the `tb321fu corpse:` line. No flush of the whole TLB in it lacks the second TLBI. The
-  `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and points at the same
-  `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode sysctl is compiled
-  in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`, `_native_legacy_display_allocate` and
-  `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
-  inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the `tb321fu display: NativeLegacyDisplay
-  start %u` and `offline-legacy-unit-scale` strings, the formats of the display's cpu, core, armcpu, swap thread, half
-  rows, first half swap, held copies, held waits, copy parts, kept maps, copy fences, copy gpu waits, copy rows, copy
-  band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
-  scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
-  lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`, `[mark]` and `[note]` rows, the panic text of the
-  copier, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and
-  `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
-  their checks, the kept mappings and the copier's core are compiled in. `_native_tb321fu_heat` and
-  `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so
-  the temperature line, its sysctl and the clock lines are compiled in. `_native_tb321fu_picture` and
-  `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so the pictures of the panel
-  memory are compiled in. `_native_tb321fu_tour_start` is defined, `native_legacy_display_late_probe` calls it, and the
-  kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and the `tb321fu-tour` and `tour/tour.txt` strings, so
-  the test script is compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and stops both first
-  maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window of 8 GiB. The
-  kernel also holds the two `text-fixup:` lines and the format of the USB console's status line for stages with a
-  storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
-  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
-  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  kernel holds the `tb321fu corpse:` line. No flush of the whole TLB in it lacks the second TLBI, and
+  `_tb321fu_repeat_tlbi` holds 1. The `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and
+  points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode
+  sysctl is compiled in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`,
+  `_native_legacy_display_allocate` and `_native_legacy_backend_guard` are defined, `bsd_init`, or the
+  IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
+  kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, the formats
+  of the display's cpu, core, armcpu, swap thread, half rows, first half swap, held copies, held waits, copy parts, kept
+  maps, copy fences, copy gpu waits, copy rows, copy band, panel map, refused swap, cores, gaps, waits, swap cores,
+  faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier
+  start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`,
+  `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`,
+  `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so the display, its report lines, the core
+  preference, the row compare, the held copies, their checks, the kept mappings and the copier's core are compiled in.
+  `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
+  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
+  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
+  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
+  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
+  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
+  first page tables fit a window of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB
+  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
+  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
+  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
   registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
   are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
@@ -206,31 +206,35 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `/usr/share/sandbox`. The machine that builds the boot images reads launchd's boot tasks from them. The log shows only
   the number of lists, tasks and extra files and the sha256 of the files.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
-  with the CDHashes of UniXNU's `apfs_boot_util` (Kernel) and of the Metal bundle's executable. The IPSW modules stay
-  byte for byte, and `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool
-  as `bootshim/apfs_boot_util`, the log stream job and the awake job (USB console). The run builds the tool with
-  UniXNU's `build_boot_shims` and appends both CDHashes with UniXNU's `trust-append-module.py`. The run stops when the
-  CDHash `codesign` reports for the tool or the Metal bundle differs from the one `check-tb321fu-payload.py` computes
-  from the CodeDirectory, when that check refuses the addon with both jobs and the bundle, or when it takes an addon
-  without the property lists, with the log stream job's at mode 755, without the awake job's, or with the awake job's at
-  mode 755. `boot-shims.json` holds both CDHashes, the tool's size and the sha256 of the tool, the addon and both
-  bundles. `metal-bundle.tar` holds `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its
-  `upstream.toml` pin with the five patches of `patches/nativemetal`. The fourth makes the driver answer that it has no
-  10 bit XR formats when the kernel's arguments hold `tb321fu-xr10=0`, and logs that answer in WindowServer with its
-  regular counters. The fifth, with `tb321fu-measure=1`, makes the driver log what its threads spend: after every 32
-  command buffers of a thread a `nmv2-cost` line with the count, the wall time and the thread's CPU time of its memory
-  imports, copies by the CPU into textures, new buffers, staged uniform buffers and shadow surfaces, and commits, and in
-  three of every 256 command buffers a `nmv2-pass` line for up to four render passes with their size, format, load and
-  store action, draws and label. With `tb321fu-measure=2` it logs none of these, but a `nmv2-slow` line for each command
-  buffer that ended more than 30 ms after its commit, or after the process's last one ended when that was later: that
-  time, the uptime it counts from, the fence, the draws, the dispatches and the grid of one of them, and the size,
-  format, load action, draws and label of its render passes, 383 characters at most. Work of a blit encoder is not in
-  the line. The fence is the one in the kernel's `metal long job` lines. The run builds Mesa's shader compiler at
-  UniXNU's pin with UniXNU's patches, the driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and
-  links them against the SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes
-  with IOGPU's install name and the names the link needs, and the run stops when one of those names is not IOGPU's. The
-  bundle is signed ad hoc with 4 KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and
-  the IOGPU stub the link took.
+  with the CDHashes of UniXNU's `apfs_boot_util` (Kernel) and of the Metal bundle's executable. `stress` is the stress
+  program of the kept store's job (USB console), whose CDHash that module holds too. The IPSW modules stay byte for
+  byte, and `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool as
+  `bootshim/apfs_boot_util`, the log stream job and the awake job (USB console). The run builds the tool with UniXNU's
+  `build_boot_shims` and the stress program from `package/stress/stress.c`, signs that ad hoc with 4 KiB pages, and
+  appends the three CDHashes with UniXNU's `trust-append-module.py`. It also runs a build of the stress program for the
+  runner's own Mac for 12 s, where every error count has to be 0, and for 3 s with its pages left writable, where it has
+  to find late writes. The run stops when the CDHash `codesign` reports for the tool or the Metal bundle differs from
+  the one `check-tb321fu-payload.py` computes from the CodeDirectory, when that check refuses the addon with both jobs
+  and the bundle, or when it takes an addon without the property lists, with the log stream job's at mode 755, without
+  the awake job's, or with the awake job's at mode 755. `boot-shims.json` holds the three CDHashes, the tool's size and
+  the sha256 of the tool, the stress program, the addon and both bundles. `metal-bundle.tar` holds
+  `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its `upstream.toml` pin with the five patches of
+  `patches/nativemetal`. The fourth makes the driver answer that it has no 10 bit XR formats when the kernel's arguments
+  hold `tb321fu-xr10=0`, and logs that answer in WindowServer with its regular counters. The fifth, with
+  `tb321fu-measure=1`, makes the driver log what its threads spend: after every 32 command buffers of a thread a
+  `nmv2-cost` line with the count, the wall time and the thread's CPU time of its memory imports, copies by the CPU into
+  textures, new buffers, staged uniform buffers and shadow surfaces, and commits, and in three of every 256 command
+  buffers a `nmv2-pass` line for up to four render passes with their size, format, load and store action, draws and
+  label. With `tb321fu-measure=2` it logs none of these, but a `nmv2-slow` line for each command buffer that ended more
+  than 30 ms after its commit, or after the process's last one ended when that was later: that time, the uptime it
+  counts from, the fence, the draws, the dispatches and the grid of one of them, and the size, format, load action,
+  draws and label of its render passes, 383 characters at most. Work of a blit encoder is not in the line. The fence is
+  the one in the kernel's `metal long job` lines. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's
+  patches, the driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and links them against the
+  SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes with IOGPU's install name
+  and the names the link needs, and the run stops when one of those names is not IOGPU's. The bundle is signed ad hoc
+  with 4 KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and the IOGPU stub the link
+  took.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -486,7 +490,10 @@ fault the program reports itself), its two codes and the text the program gave. 
 that core and says that a broadcast TLB flush may not complete some memory accesses on it. My reading is that a late
 write can then still reach a page XNU has already copied, freed or given to another process. Linux ends each such flush
 with a second TLBI and DSB (`ARM64_WORKAROUND_REPEAT_TLBI_SYNC`), and the patch does the same in `sync_tlb_flush`, with
-which XNU ends its broadcast flushes on every core.
+which XNU ends its broadcast flushes on every core. `tb321fu-repeat-tlbi=0` leaves the second TLBI and DSB out for a
+whole boot, and `kern.tb321fu_repeat_tlbi` reads 1 or 0. With `tb321fu-stress=1`, root can keep the calling thread on
+one core by writing the core's number to `kern.tb321fu_bind` (`tb321fu-core-bind.patch`), for the stress program of the
+kept store's job (USB console).
 
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
@@ -1134,13 +1141,13 @@ artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/Nat
 to 7x the touch controller's firmware, with UniXNU's `scripts/addon-add-dir.py`; the CI addon carries no firmware, no
 bundle and no test script, and of the launchd jobs the log stream and the awake job alone. At 7y-first to `routine` the
 same machine also adds the login jobs, and at 7y-first to 7y-off the job of a kept store and its five test scripts, from
-`package`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`.
-The check refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or holds another set of files
-than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
-`Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages 7g-first, 7g and
-7m-first to 7x require; either of them with or without the awake job,
-`Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with mode 644
-and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
+`package`, and the stress program of the trustcache artifact as `stress/stress`. DarwinBoot hands the addon to the
+kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check refuses a payload whose addon is no
+NGPUADD2 file of the size its header gives, or holds another set of files than these: `bootshim/apfs_boot_util` with
+mode 755, alone or with the log stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
+`logstream/logstream.sh`, which stages 7g-first, 7g and 7m-first to 7x require; either of them with or without the awake
+job, `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with
+mode 644 and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
 `firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which
 require both, any of those with that file and `firmware/gen70900_sqe.fw`, also mode 644 at its pinned size and sha256;
 at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`, also
@@ -1153,11 +1160,12 @@ require `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` tha
 `Contents/MacOS/NativeAdrenoMetal` whose one SHA-256 CodeDirectory the trust cache holds, and
 `GPUBundles/NativeAdrenoMetal.publish`, empty, with mode 644. A stage refuses a pinned file it does not take, every
 other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7x refuses one with a
-`GPUBundles/` entry. The check also refuses a device tree without the `GpuAddon` record, and a trust cache with no
-SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20 bytes of
-the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it. The check
-reads the trust cache as DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past the offset table on 4
-byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6a it needs `--gpu-addon` and
+`GPUBundles/` entry. Stages 7y-first to 7y-off require `stress/stress` with mode 755 and a CDHash the trust cache holds,
+and every other stage refuses it. The check also refuses a device tree without the `GpuAddon` record, and a trust cache
+with no SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20
+bytes of the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it.
+The check reads the trust cache as DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past the offset
+table on 4 byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6a it needs `--gpu-addon` and
 `--trust-cache`, and compares the carried files with them.
 
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
@@ -1252,15 +1260,16 @@ stage of a rule, the rule holds for them too, `routine` without the console, the
 With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. All five may carry `fb-half-keep=0` and `tb321fu-app-protect=0` (Kernel),
-the first four also `tb321fu-kick=1` and `tb321fu-dock=1` (USB console), and all five carry `tb321fu-hold=1` and
-`cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
-`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from the Data
-store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
-`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
-for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store
-and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of
-`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
-from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+the first four also `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`
+(Kernel), and all five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
+`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
+other three test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
+tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
+could not wake from; the payload check asks for it at these five. Their GPU addon also holds the two login jobs, and at
+7y-first to 7y-off the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
+`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`.
+`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1378,11 +1387,11 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 96 of them, four for the voltages
-of the CPU clocks, five of refused launches, up to 32 of the waits at 70 and 100 s (Kernel) and twenty-nine of the kept
-store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the
-scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
-file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 104 of them, four for the
+voltages of the CPU clocks, five of refused launches, up to 32 of the waits at 70 and 100 s (Kernel) and thirty-seven of
+the kept store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the
+user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must
+be a plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1442,46 +1451,59 @@ start, the number of starts and tries, launchd's last two answers and the proces
 Safari at 220 s of uptime as the logged in user, ends the Dock once, which launchd starts again, and asks once more, 17
 s at most each time. The `dock restart:` note gives the Dock's old and new process id and both answers: where
 LaunchServices has Safari, as `default`, `cryptex` or `elsewhere`, whether the `Info.plist` at the default path can be
-read, and the kind macOS gives that path. Without a first answer the Dock is left alone. Without `tb321fu-heat-test=` it
-also reads the Dock's messages of the first 120 s after the boot from macOS's log at 180 s, for 54 s at most. The first
-`dock errors:` note gives the result codes of `log show` and of the reader, the number of messages and how many of them
-are errors. With a code other than 0 the numbers may be too low. Up to ten kinds of errors follow, those about Safari
-first: the second of the first one and their number, the library, the fixed text of the message, up to 90 characters,
-and the error's domain and code. Nothing else of what the message fills in is noted. At 180 s of uptime it notes in
-`kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process id and age of
-`usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of
-this boot for each program, by name alone. Report folders it cannot read count as errors. The `crash:` notes, up to
-four, hold the newest crash report of each program, reports of earlier boots included: the date, the program, the
-signal, the exception and the first six functions of the thread that crashed, each with its library, or the offset in
-the library when the report has no name for it. Library names are cut at 16 characters and function names at 26. Nothing
-else of a report is noted. A report without an exception is skipped, and one that cannot be read has only its date and
-the program. With no crash to tell, one note gives the number of programs with reports. The reader is stopped after 12 s
-at the latest. When it fails, its result code is the first of the four notes. The `dock:` note tells about Safari's tile
-in the first user's saved Dock, within 22 s: the file type and the path it holds and whether that path is there, whether
-macOS's default path is, where LaunchServices has Safari for root, where a new bookmark of the default path leads, and
-the path the tile's bookmark holds and where it leads. When the script behind the note crashes, the note keeps what it
-had read, and the notes after it follow. `default` stands for the default path, `cryptex:` for
-`/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads `elsewhere`. The
-job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of
-each user and of root with the list of the last start and notes how many are gone, have another inode or are new, with
-the names of the first two kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`,
-mode 600; a start whose folders gave an error or no entry leaves it as it is. Then it counts `usermanagerd`'s messages
-in the log of this boot about its persona file: how often it read the file, how often it could not, and how often it
-found no personas for a user and began to make new ones. The number of all its messages and the result of `log show`
-follow. With 0 for the first two and a result of 0 the log holds neither message, which does not show whether the file
-was read. Last at this time it notes how many of `containermanagerd`'s messages are about a deleted container, with the
-first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends after 32 s at the latest and the log
-queries after 42 and 110 s. At 430 s of uptime, before the long scroll of `wide.txt`, it notes the space on Data again,
-the pages stored in and occupied by the compressor, the pages swapped in and out, the files of `/private/var/vm` with
-their size, and the ten programs that used the most CPU time since they started, added up by name. Without `fb-turn` and
-`tb321fu-heat-test=` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were
-written in this boot, at background priority and for 22 s at most. It notes their number, the result of `find`, which is
-not 0 when the search was stopped or could not read everything, and the space they take for each folder, down to the
-fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The notes are written at
-most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data
-over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a
-sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s when the menu of the test script did not. The
-package run checks that the job does nothing without one of those arguments.
+read, and the kind macOS gives that path. Without a first answer the Dock is left alone. With `tb321fu-stress=1` it runs
+`package/stress/stress.c` for 60 s from 240 s of uptime on, which looks for memory errors in pages of its own, with
+threads kept on each core (Kernel). For 14 s one thread writes to a page while another makes the page read only and
+reads it again and again: a word that still changes is a late write. Each round starts once the writer has written
+again. For the next 14 s the second thread takes a copy on write of the page instead, and a change in the copy is a late
+write. In both tests each core writes against each other core for one second, and a write the writer itself no longer
+finds is a lost one. In the last 32 s a second program, on all cores, raises counters under `os_unfair_lock` and in
+`dispatch_sync`, and gives serial queues blocks that check their number and their order. Up to 320 more processes run
+beside the tests the whole time, each for about 2 s. They check their own memory, so new address spaces start all the
+time. The `stress:` notes hold counts alone: the rounds of each core from core 0 on, the errors, and for up to twelve
+pairs of cores the writer, the other core and the number, then the processes and how the second program ended. A process
+ended by signal 9 can also be macOS short of memory. The last note tells whether the second TLBI was on and how many
+threads were not on their core, and with more than 0 of these the core numbers do not hold. A line `rc 142` means the
+program was stopped after 75 s. Without `tb321fu-heat-test=` it also reads the Dock's messages of the first 120 s after
+the boot from macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result codes of `log show`
+and of the reader, the number of messages and how many of them are errors. With a code other than 0 the numbers may be
+too low. Up to ten kinds of errors follow, those about Safari first: the second of the first one and their number, the
+library, the fixed text of the message, up to 90 characters, and the error's domain and code. Nothing else of what the
+message fills in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files
+of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and
+the Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
+cannot read count as errors. The `crash:` notes, up to four, hold the newest crash report of each program, reports of
+earlier boots included: the date, the program, the signal, the exception and the first six functions of the thread that
+crashed, each with its library, or the offset in the library when the report has no name for it. Library names are cut
+at 16 characters and function names at 26. Nothing else of a report is noted. A report without an exception is skipped,
+and one that cannot be read has only its date and the program. With no crash to tell, one note gives the number of
+programs with reports. The reader is stopped after 12 s at the latest. When it fails, its result code is the first of
+the four notes. The `dock:` note tells about Safari's tile in the first user's saved Dock, within 22 s: the file type
+and the path it holds and whether that path is there, whether macOS's default path is, where LaunchServices has Safari
+for root, where a new bookmark of the default path leads, and the path the tile's bookmark holds and where it leads.
+When the script behind the note crashes, the note keeps what it had read, and the notes after it follow. `default`
+stands for the default path, `cryptex:` for `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the
+system's nor Safari's own reads `elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group
+Containers` and `Library/Daemon Containers` of each user and of root with the list of the last start and notes how many
+are gone, have another inode or are new, with the names of the first two kinds, the errors and the folders read. The
+list is `/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it
+is. Then it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file,
+how often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
+messages and the result of `log show` follow. With 0 for the first two and a result of 0 the log holds neither message,
+which does not show whether the file was read. Last at this time it notes how many of `containermanagerd`'s messages are
+about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends
+after 32 s at the latest and the log queries after 42 and 110 s. At 430 s of uptime, before the long scroll of
+`wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages swapped in
+and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time since they
+started, added up by name. Without `fb-turn` and `tb321fu-heat-test=` it looks at 454 s, after the marks of
+`restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at
+most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
+everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
+and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
+writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
+5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
+at 780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those
+arguments.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1533,7 +1555,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
-  `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`,
+  `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
   `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
   `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
   file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's

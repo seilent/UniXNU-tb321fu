@@ -66,6 +66,8 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'tb321fu-app-protect': (('0',), HOLD_STAGES),
             'tb321fu-kick': (('1',), KEPT_STAGES),
             'tb321fu-dock': (('1',), KEPT_STAGES),
+            'tb321fu-stress': (('1',), KEPT_STAGES),
+            'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
@@ -131,7 +133,7 @@ MAXVNODES, CONFIG_VNODES = 32768, 1024
 CORES = 8
 SUBTYPE, TRAITS = 'artwork-device-subtype', ('has-round-cornered-mac-display', 'partially-occluded-display',
                                              'oled-display', 'supports-burnin-mitigation')
-SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
+SHIM, STRESS, SHIM_MODE = 'bootshim/apfs_boot_util', 'stress/stress', 0o755
 BUNDLES, BUNDLE = 'GPUBundles/', 'GPUBundles/NativeAdrenoMetal.bundle/'
 BUNDLE_PLIST, BUNDLE_EXECUTABLE = f'{BUNDLE}Contents/Info.plist', f'{BUNDLE}Contents/MacOS/NativeAdrenoMetal'
 BUNDLE_CLASS, MARKER, MARKER_MODE = 'NativeAdrenoMetalDevice', 'GPUBundles/NativeAdrenoMetal.publish', 0o644
@@ -477,8 +479,10 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
         return [f'the GPU addon holds {bundled}, which only stages {METAL_NAMED} take'], None
     scripted = sorted(name for name in files if name.startswith('tour/'))
     hold = hold or {}
+    programs = (SHIM, STRESS) if KEPT.items() <= hold.items() else (SHIM,)
     if hold:
-        missing, extra = sorted(set(hold) - set(files)), sorted(set(scripted) - set(hold))
+        wanted = {*hold, *programs[1:]}
+        missing, extra = sorted(wanted - set(files)), sorted({*scripted, *({STRESS} & set(files))} - wanted)
         if missing or extra:
             return [f'the GPU addon lacks {missing} and holds {extra} beside them'], None
     elif scripted != (sorted(TOUR) if tour else []):
@@ -486,7 +490,8 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
                 f'{sorted(TOUR)} and no other stage any'], None
     entries = trust_entries(trust)
     failures = bundle_failures(files, entries) if metal else []
-    others = sorted(name for name in files if not name.startswith(BUNDLES) and name not in TOUR and name not in hold)
+    others = sorted(name for name in files if not name.startswith(BUNDLES) and name not in TOUR and name not in hold and
+                    name not in programs[1:])
     taken = [sorted([SHIM, *pinned, *held, *woken]) for held in ([*LOGS], *([] if logs else [[]]))
              for woken in ([*AWAKE], *([] if awake else [[]]))]
     if others not in taken:
@@ -494,8 +499,9 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
         wanted = f'{shim} with the log stream job' if logs else f'{shim} alone or with the log stream job'
         wanted += ' and the awake job' if awake else ', with or without the awake job'
         return failures + [f'the GPU addon holds {others}, not {wanted}'], None
-    mode, body = files[SHIM]
-    failures += [] if mode == SHIM_MODE else [f'{SHIM} has mode {mode:o}, not {SHIM_MODE:o}']
+    for name in programs:
+        mode = files[name][0]
+        failures += [] if mode == SHIM_MODE else [f'{name} has mode {mode:o}, not {SHIM_MODE:o}']
     for name, want_mode, size, digest in firmware:
         mode, blob = files[name]
         if mode != want_mode:
@@ -511,14 +517,14 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
                 failures.append(f'{name} has mode {mode:o}, not {LOGS_MODE:o}')
             if carried != (DEVICE / path).read_bytes():
                 failures.append(f'{name} is not the port\'s {path}')
-    digest = cdhash(body)
-    if digest is None:
-        return failures + [f'{SHIM} has no one SHA-256 CodeDirectory'], None
-    if entries is None:
-        failures.append('the trust cache is no bundle of version 2 modules')
-    elif entries.get(digest) != SHA256:
-        failures.append(f'the trust cache holds no SHA-256 entry for CDHash {digest.hex()} of {SHIM}')
-    return failures, digest.hex()
+    failures += [] if entries is not None else ['the trust cache is no bundle of version 2 modules']
+    digests = {name: cdhash(files[name][1]) for name in programs}
+    for name, digest in digests.items():
+        if digest is None:
+            failures.append(f'{name} has no one SHA-256 CodeDirectory')
+        elif entries is not None and entries.get(digest) != SHA256:
+            failures.append(f'the trust cache holds no SHA-256 entry for CDHash {digest.hex()} of {name}')
+    return failures, digests[SHIM].hex() if digests[SHIM] else None
 
 
 def seed_bytes(path):
