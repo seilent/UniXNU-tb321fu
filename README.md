@@ -454,9 +454,9 @@ for `persona` with an info its operation, the version over the type of the info,
 that fail, each with the last 96 characters of its path. For each process a call with the same number, error and first
 two arguments is kept once, and so is a lookup with the same error and path. Calls that wait and end in another place of
 the kernel, and Mach calls, are not kept. When a `usermanagerd` ends by a signal that makes no core, as at a shutdown,
-the kernel prints them all as `call-trace:` lines, so they are in the last part of the kernel log. At the boot of
-2026-12-28 `usermanagerd` aborted at the login with `_gPersonaManager != nil`, five times, and the login waited 20 s for
-it.
+the kernel prints them all as `call-trace:` lines, so they are in the last part of the kernel log. Up to 2026-12-29
+`usermanagerd` aborted at each login with `_gPersonaManager != nil`, five times, and the login waited 20 s for it: it
+skips its setup when the device tree calls the storage ephemeral, as this port's did (Payload).
 
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
@@ -1010,8 +1010,10 @@ published.
 
 The payload's device tree names the Data seed `PackedRAMDisk` (`packed_data_ramdisk` in `board.toml`): DarwinBoot hands
 the packed file to the kernel, where a dense copy would take the volume's whole container. `check-tb321fu-payload.py`
-refuses a DBRDISK1 seed without that record. The check reads the seed each entry's `initrd` names: at stages 6a and 6b
-it refuses one above 1 GiB, and at 6c-first to 7x and `routine` one of 2 GiB or less.
+refuses a DBRDISK1 seed without that record. `persistent_data` keeps `ephemeral-storage` out of `/chosen`, which UniXNU
+sets for a Data seed otherwise, and stages 7y-first to `routine` refuse a payload that has it. The check reads the seed
+each entry's `initrd` names: at stages 6a and 6b it refuses one above 1 GiB, and at 6c-first to 7x and `routine` one of
+2 GiB or less.
 
 The payload's device tree also sets `/chosen` `kernel-ctrr-to-be-enabled` to 0 (`[adt.chosen.u32]` in `board.toml`).
 iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asserts without the property.

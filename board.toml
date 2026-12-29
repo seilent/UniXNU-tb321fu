@@ -100,6 +100,7 @@ chip_id = "0x6050"
 owned_memory_size = "0x200000000"
 unique_chip_id = "required"
 packed_data_ramdisk = true
+persistent_data = true
 
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0

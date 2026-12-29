@@ -422,6 +422,9 @@ jobs:
               pairs = [(check.SUBTYPE.encode(), struct.pack('<I', value)) for value in subtype]
               pairs += [(name.encode(), struct.pack('<I', value)) for name, value in traits]
               return node(b'device-tree', children=[node(b'product', pairs)])
+          def kept(*value):
+              pairs = [(b'ephemeral-storage', struct.pack('<I', v)) for v in value]
+              return node(b'device-tree', children=[node(b'chosen', [(b'chip-id', bytes(4)), *pairs])])
           def menu(*titles, waits=5):
               return {'boot': {'timeout': waits}, 'entry': [{'title': 'macOS', 'action': 'xnu'},
                                 *({'title': title, 'action': 'reset'} for title in titles)]}
@@ -434,14 +437,15 @@ jobs:
               asleep = [check.sleep_failures(sleeps(*given), stage) for given in ((), (0,))]
               traits = ('has-round-cornered-mac-display', 'partially-occluded-display', 'oled-display',
                         'supports-burnin-mitigation')
-              found.append(check.panel_failures(panel(0), stage))
+              found += [check.panel_failures(panel(0), stage), check.kept_failures(kept(), stage)]
+              asleep += [check.kept_failures(kept(value), stage) for value in (0, 1)]
               asleep += [check.panel_failures(given, stage) for given in (
                   panel(1986), panel(), *(panel(0, traits=((name, value),)) for name in traits for value in (0, 1)))]
               bars, bare = ({'probe': [f'--no-{word}']} for word in ('reset', 'bars'))
               found.append(check.probe_failures(bare if hold else bars, stage))
               wrong.append(check.probe_failures(bars if hold else bare, stage))
               if any(found) or not all(wrong) or any(bool(line) != hold for line in asleep):
-                  raise SystemExit(f'the menu, sleep, panel and probe checks at stage {stage}: {found}, {wrong}, {asleep}')
+                  raise SystemExit(f'the menu, sleep, panel, storage and probe checks at stage {stage}: {found}, {wrong}, {asleep}')
           image = module('image', Path(sys.argv[2]).with_name('build-tb321fu-bootimg.py'))
           for ramdisk, takes in ((b'', ('bootloader', 'system')), (b'usb-console=1', ('bootloader',)),
                                  (b'x tb321fu-hold=1 y', ('system',)), (b'title = "MicroOS"', ('system',))):

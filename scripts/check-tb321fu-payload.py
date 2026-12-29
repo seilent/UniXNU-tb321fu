@@ -287,6 +287,12 @@ def sleep_failures(blob, stage):
         f'/defaults sleep-disabled is not 1, so stage {stage} could start a sleep it does not wake from']
 
 
+def kept_failures(blob, stage):
+    value = adt_child(adt_node(blob)[0], 'chosen')[0].get('ephemeral-storage')
+    return [] if stage not in HOLD_STAGES or value is None else [
+        f'/chosen has ephemeral-storage, so at stage {stage} usermanagerd skips its session setup and aborts at the login']
+
+
 def probe_failures(prepared, stage):
     wanted = BARLESS if stage in HOLD_STAGES else PREPARED_PROBE
     if prepared is None or prepared.get('probe') == wanted:
@@ -611,6 +617,7 @@ def main():
                     read = True
                     failures += cpu_failures(blob, args.stage) + window_failures(blob, args.stage)
                     failures += sleep_failures(blob, args.stage) + panel_failures(blob, args.stage)
+                    failures += kept_failures(blob, args.stage)
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0
