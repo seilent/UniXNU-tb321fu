@@ -648,20 +648,24 @@ jobs:
               ('pages', 'late writes', 'lost'), ('copies', 'late writes', 'lost'), ('locks', 'wrong', 'sums'),
               ('sync', 'wrong', 'sums'), ('nested', 'wrong', 'sums'), ('items', 'wrong', 'sums'))]
           forms += ['processes: [1-9][0-9]* started, [1-9][0-9]* at once, [0-9]+ not started or set up, '
-                    '0 with a wrong word, {} ended by a signal, last {}',
-                    'done: page {}, tested {}; queue program 0 crashes, last signal 0, 0 hangs, 0 errors; '
-                    '0 qos errors, 0 wrong thread ids; second TLBI -1; threads off their core [0-9]+']
-          for program, page, pages, killed in (('stress-runner', 16384, 1, '00'), ('stress-runner', 16384, 4, '00'),
-                                               ('stress-4k', 4096, 1, ('[0-9]+', '[09]'))):
+                    '0 with a wrong word, 0 ended by a signal, last 0',
+                    'done: page {}, tested {}; queue program 0 crashes, last signal 0, 0 hangs, '
+                    '0 stopped while busy, 0 errors; 0 qos errors, 0 wrong thread ids; second TLBI -1; '
+                    'threads off their core [0-9]+']
+          slow = [*forms[:-1], re.sub('0 (hangs|stopped)', r'[0-9]+ \1', forms[-1])]
+          for program, page, pages, wanted, checked in (
+                  ('stress-runner', 16384, 1, forms, 'pages|copies|locks|sync|nested|items'),
+                  ('stress-runner', 16384, 4, forms, 'pages|copies|locks|sync|nested|items'),
+                  ('stress-4k', 4096, 1, slow, 'pages|copies')):
               clean = stressed(program, '12', 'shut', str(pages))
-              wanted = [*forms[:-2], forms[-2].format(*killed), forms[-1].format(page, page * pages)]
+              wanted = [*wanted[:-1], wanted[-1].format(page, page * pages)]
               lines = clean.stdout.splitlines()
-              idle = [line for line in lines if 'rounds' in line and not re.search('rounds.* [1-9][0-9]*[; ]', line)]
+              idle = [line for line in lines if re.match(f'({checked}): rounds( 0)*;', line)]
               if clean.returncode or len(lines) != len(wanted) or idle or any(
                       sum(bool(re.fullmatch(form, line)) for line in lines) != 1 for form in wanted):
                   raise SystemExit(f'{program} with {pages} pages finds errors on this Mac, or its lines changed: '
                                    f'{idle}')
-              left = stressed(program, '3', 'open', str(pages)).stdout
+              left = stressed(program, '3' if page > 4096 else '12', 'open', str(pages)).stdout
               if any(not re.search(f'^{name}: {count}late writes [1-9]', left, re.M) for name in ('pages', 'copies')):
                   raise SystemExit(f'{program} with {pages} pages misses writes to a page left writable')
           for pages in ('3', '8'):

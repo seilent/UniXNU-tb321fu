@@ -2,6 +2,7 @@
 #include <Block.h>
 #include <dispatch/dispatch.h>
 #include <errno.h>
+#include <libproc.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
@@ -42,6 +43,8 @@
 #define SLICES 60
 #define PAIR_SLICES 14
 #define GUARD_SECONDS 15
+#define QUIET_SECONDS 5
+#define QUIET_TIMES 4
 
 extern char **environ;
 
@@ -83,7 +86,7 @@ struct line {
 };
 
 struct ends {
-	unsigned crashed, hung, failed;
+	unsigned crashed, hung, slow, failed;
 	int last;
 };
 
@@ -613,17 +616,27 @@ tell(const char *name, const struct tally *tally, const char *wrong, const char 
 	puts(row);
 }
 
+static uint64_t
+worked(pid_t pid)
+{
+	struct rusage_info_v0 used = {0};
+	proc_pid_rusage(pid, RUSAGE_INFO_V0, (rusage_info_t *)&used);
+	return used.ri_user_time + used.ri_system_time;
+}
+
 static void
 watch_queues(uint64_t end, struct tally sums[KINDS], struct ends *ends)
 {
 	while (mach_absolute_time() < end && ends->crashed + ends->hung + ends->failed < 50) {
+		uint64_t before = 0;
+		unsigned quiet = 0;
 		int pipes[2], status = 0;
 		bool stuck = false;
 		pid_t pid;
 		if (pipe(pipes) != 0) {
 			fail("pipe", errno);
 		}
-		const int error = start(&pid, "queues", end, ends->crashed + ends->hung, pipes[1]);
+		const int error = start(&pid, "queues", end, ends->crashed + ends->hung + ends->slow, pipes[1]);
 		close(pipes[1]);
 		if (error) {
 			fail("posix_spawn", error);
@@ -631,8 +644,15 @@ watch_queues(uint64_t end, struct tally sums[KINDS], struct ends *ends)
 		for (;;) {
 			struct pollfd ready = {.fd = pipes[0], .events = POLLIN};
 			struct tally tally;
-			if (poll(&ready, 1, 5000) == 0) {
-				ends->hung++;
+			if (poll(&ready, 1, QUIET_SECONDS * 1000) == 0) {
+				const uint64_t now = worked(pid);
+				const bool busy = now - before > ticks(0.005);
+				before = now;
+				if (busy && ++quiet < QUIET_TIMES && mach_absolute_time() < end + ticks(QUIET_SECONDS)) {
+					continue;
+				}
+				ends->hung += !busy;
+				ends->slow += busy;
 				stuck = true;
 				kill(pid, SIGKILL);
 				break;
@@ -640,6 +660,7 @@ watch_queues(uint64_t end, struct tally sums[KINDS], struct ends *ends)
 			if (read(pipes[0], &tally, sizeof(tally)) != (ssize_t)sizeof(tally) || tally.kind >= KINDS) {
 				break;
 			}
+			quiet = 0;
 			atomic_fetch_add(&unbound, tally.unbound);
 			add(&sums[tally.kind], &tally);
 		}
@@ -722,8 +743,9 @@ main(int count, char **given)
 	if (sysctlbyname("kern.tb321fu_repeat_tlbi", &repeat, &bytes, NULL, 0) != 0) {
 		repeat = -1;
 	}
-	printf("done: page %d, tested %zu; queue program %u crashes, last signal %d, %u hangs, %u errors; ",
-	    getpagesize(), span, ends.crashed, ends.last, ends.hung, ends.failed);
+	printf("done: page %d, tested %zu; queue program %u crashes, last signal %d, %u hangs, "
+	    "%u stopped while busy, %u errors; ", getpagesize(), span, ends.crashed, ends.last, ends.hung, ends.slow,
+	    ends.failed);
 	printf("%u qos errors, %u wrong thread ids; second TLBI %d; threads off their core %u\n",
 	    sums[ITEMS].qos + sums[NESTED].qos, sums[ITEMS].ids, repeat, atomic_load(&unbound));
 	return 0;
