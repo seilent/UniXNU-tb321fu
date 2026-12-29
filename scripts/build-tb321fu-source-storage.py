@@ -300,6 +300,7 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/AvoidedCores.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/Hold.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/Rtc.cpp', ['-I', str(device / 'package')], []),
+              (device / 'scripts/ufs-cases/PowerKey.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistCount.cpp', ['-I', str(ram)], []),
               (device / 'scripts/ufs-cases/PersistReset.cpp', ['-I', str(ram)], []),
@@ -524,7 +525,7 @@ def main():
     sources = [base, staged / 'NativeUfs.cpp', ram, unpatched, device / 'package/SourceStorage.cpp',
                device / 'package/SourceRootPolicies.cpp', device / 'package/SourceRootBinding.cpp',
                device / 'package/BootWatchdogPolicy.c', device / 'package/BootLog.c', device / 'package/KeyStore.cpp',
-               device / 'package/InitprocTrace.c', device / 'package/KeptClock.c',
+               device / 'package/InitprocTrace.c', device / 'package/KeptClock.c', device / 'package/PowerKey.c',
                device / 'package/Beat.c', device / 'package/CallTrace.c',
                unixnu / 'kits/VerifiedRoot/src/verified_root.c',
                unixnu / 'kits/VerifiedRoot/adapters/xnu_crypto.c', anchor]

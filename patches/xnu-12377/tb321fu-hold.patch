@@ -25,10 +25,10 @@ index 2c01849..c2b3c28 100644
  extern uint64_t TLockTimeOut;
 diff --git a/osfmk/arm64/tb321fu_hold.h b/osfmk/arm64/tb321fu_hold.h
 new file mode 100644
-index 0000000..9d0a4d6
+index 0000000..745e04b
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_hold.h
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,217 @@
 +// SPDX-License-Identifier: MIT
 +#pragma once
 +#include <stdbool.h>
@@ -58,6 +58,7 @@ index 0000000..9d0a4d6
 +extern volatile uint32_t tb321fu_power_returned, tb321fu_wdt_beats, boot_log_rounds;
 +uint64_t tb321fu_smc(uint64_t function, uint64_t argument, uint64_t *second);
 +void tb321fu_power_reset_now(void);
++void tb321fu_power_restart(void);
 +#endif
 +
 +enum tb321fu_hold_end {
@@ -247,10 +248,10 @@ index 0000000..9d0a4d6
 +}
 diff --git a/osfmk/arm64/tb321fu_power.c b/osfmk/arm64/tb321fu_power.c
 new file mode 100644
-index 0000000..6cbf0df
+index 0000000..b57a7ed
 --- /dev/null
 +++ b/osfmk/arm64/tb321fu_power.c
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,103 @@
 +// SPDX-License-Identifier: MIT
 +#include <arm/cpu_data_internal.h>
 +#include <arm64/tb321fu_hold.h>
@@ -266,8 +267,10 @@ index 0000000..6cbf0df
 +#define TB321FU_POWER_LOG_MS	5000U
 +
 +extern void tb321fu_usb_console_panic_drain(void);
++extern void native_tb321fu_key_start(void);
 +
 +volatile uint32_t tb321fu_power_returned;
++static uint32_t tb321fu_power_taken;
 +
 +static void __dead2
 +tb321fu_power_park(__unused void *unused)
@@ -289,6 +292,9 @@ index 0000000..6cbf0df
 +	if (function == 0) {
 +		return -1;
 +	}
++	while (__atomic_exchange_n(&tb321fu_power_taken, 1, __ATOMIC_ACQ_REL) != 0) {
++		delay_for_interval(1, NSEC_PER_SEC);
++	}
 +	printf("tb321fu power: %s asked, PSCI %x\n", type == kPEHaltCPU ? "halt" : "restart", function);
 +	for (; waited < TB321FU_POWER_LOG_MS && boot_log_rounds - rounds < 2; waited += 100) {
 +		delay_for_interval(100, NSEC_PER_MSEC);
@@ -308,6 +314,12 @@ index 0000000..6cbf0df
 +	for (;;) {
 +		__asm__ volatile ("wfi");
 +	}
++}
++
++void
++tb321fu_power_restart(void)
++{
++	(void)tb321fu_power_halt_restart(kPERestartCPU);
 +}
 +
 +void
@@ -338,6 +350,9 @@ index 0000000..6cbf0df
 +		PE_halt_restart = tb321fu_power_halt_restart;
 +	}
 +	printf("tb321fu power: PSCI off %d reset %d, handler %s\n", off, reset, installed ? "installed" : "not installed");
++	if (installed) {
++		native_tb321fu_key_start();
++	}
 +}
 +STARTUP(EARLY_BOOT, STARTUP_RANK_THIRD, tb321fu_power_install);
 diff --git a/osfmk/arm64/tb321fu_watchdog.c b/osfmk/arm64/tb321fu_watchdog.c

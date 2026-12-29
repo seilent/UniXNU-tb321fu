@@ -7,65 +7,23 @@
 #include <sys/vnode.h>
 #include <sys/vnode_if.h>
 #include <kern/clock.h>
-#include <vm/memory_types.h>
 #include <arm64/tb321fu_hold.h>
 #include <pexpert/pexpert.h>
-#include "Rtc.h"
+#include "RtcWindows.h"
 
-extern vm_offset_t ml_io_map_unmappable(vm_offset_t phys_addr, vm_size_t size, unsigned int flags);
-extern void ml_io_unmap(vm_offset_t addr, vm_size_t sz);
 void native_tb321fu_clock_set(void);
 int native_tb321fu_clock_write(void);
 
 static const char path[] = "/private/var/db/tb321fu-time";
-static const struct {
-	uint64_t base;
-	uint32_t bytes;
-} windows[] = {{TB321FU_RTC_CORE, TB321FU_RTC_CORE_BYTES}, {TB321FU_RTC_OWNERS, TB321FU_RTC_OWNERS_BYTES},
-	       {TB321FU_RTC_CHANNELS, TB321FU_RTC_CHANNELS_BYTES}};
-#define WINDOWS (sizeof(windows) / sizeof(windows[0]))
-
-static vm_offset_t
-rtc_address(void *context, uint64_t address)
-{
-	const vm_offset_t *mapped = context;
-
-	for (size_t i = 0; i < WINDOWS; i++) {
-		if (address >= windows[i].base && address - windows[i].base < windows[i].bytes) {
-			return mapped[i] + (vm_offset_t)(address - windows[i].base);
-		}
-	}
-	panic("tb321fu rtc: %#llx is in no window", address);
-}
-
-static uint32_t
-rtc_word(void *context, uint64_t address)
-{
-	uint32_t value;
-
-	__asm__ volatile("ldr %w0, [%1]\n\tdsb sy" : "=r"(value) : "r"(rtc_address(context, address)) : "memory");
-	return value;
-}
-
-static void
-rtc_command(void *context, uint64_t address, uint32_t value)
-{
-	__asm__ volatile("dsb sy\n\tstr %w0, [%1]" :: "r"(value), "r"(rtc_address(context, address)) : "memory");
-}
 
 static const char *
 rtc_read(uint32_t *counter, uint32_t *offset)
 {
-	vm_offset_t mapped[WINDOWS];
-
-	for (size_t i = 0; i < WINDOWS; i++) {
-		mapped[i] = ml_io_map_unmappable((vm_offset_t)windows[i].base, windows[i].bytes, VM_WIMG_IO);
-	}
-	const struct tb321fu_rtc_io io = {.context = mapped, .read = rtc_word, .write = rtc_command};
+	vm_offset_t mapped[TB321FU_RTC_WINDOWS];
+	const struct tb321fu_rtc_io io = tb321fu_rtc_map(mapped);
 	const char *verdict = tb321fu_rtc_read(&io, counter, offset);
-	for (size_t i = 0; i < WINDOWS; i++) {
-		ml_io_unmap(mapped[i], windows[i].bytes);
-	}
+
+	tb321fu_rtc_unmap(mapped);
 	return verdict;
 }
 

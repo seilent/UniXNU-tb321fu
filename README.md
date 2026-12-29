@@ -278,6 +278,15 @@ file, when that is later, and a missing or odd file changes nothing. A `tb321fu 
 and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads both, so a time set in macOS stays
 in the kept file alone.
 
+With `tb321fu-hold=1` and the watchdog a hold of the power key for 2 s restarts the tablet, from a kernel thread of its
+own, so neither the touch panel nor WindowServer has to work. `package/PowerKey.c` reads the PMK8550's power on
+peripheral over the PMIC bus every 100 ms, the status bit alone, and writes nothing there. It refuses a peripheral of
+another subtype. A key held since the start counts only after a release. The kernel then starts to sync Data, waits 5 s
+at most for that, and restarts as `reboot` does: it ends the processes, unmounts Data and calls the restart above. When
+that has not come after 12 s, the thread makes the call itself, without the unmount. A shorter press does nothing but
+print its length, since what macOS does with a power key here is not known. `package/PowerKey.h` holds the rule, and
+`scripts/ufs-cases/PowerKey.cpp` runs it at every build. Each step prints a `tb321fu key:` line.
+
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
 
@@ -1436,14 +1445,14 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
   `patches/xnu-12377/tb321fu-avoided-cores.patch`, `osfmk/kern/tb321fu_wake.h` of
   `patches/xnu-12377/tb321fu-swap-wake.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
-  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`, `package/Beat.c` and
-  `package/CallTrace.c`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
-  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
-  from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
-  (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of
-  UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and
-  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row, with
-  its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
+  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`, `package/RtcWindows.h`,
+  `package/PowerKey.c`, `package/PowerKey.h`, `package/Beat.c` and `package/CallTrace.c`, written for this port, and
+  `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control
+  transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from
+  `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`,
+  from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to
+  the watchdogd policy, and `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message
+  buffer and Data row, with its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
   `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
   `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
   `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
@@ -1493,4 +1502,6 @@ clock registers and the table's format from `drivers/cpufreq/qcom-cpufreq-hw.c`,
 `package/Rtc.h` takes facts from four files of Linux v7.4-rc2 and no line of any: the arbiter's registers, its map and
 the owner rule from `drivers/spmi/spmi-pmic-arb.c`, the counter and its control register from
 `drivers/rtc/rtc-pm8xxx.c`, whose SPDX lines name GPL-2.0-only, and the addresses from
-`arch/arm64/boot/dts/qcom/sm8650.dtsi` and `pmk8550.dtsi`, whose SPDX lines name BSD-3-Clause.
+`arch/arm64/boot/dts/qcom/sm8650.dtsi` and `pmk8550.dtsi`, whose SPDX lines name BSD-3-Clause. `package/PowerKey.h`
+takes facts from two files of Linux v6.18 and no line of either: the subtype, the status register and the key's bit in
+it from `drivers/input/misc/pm8941-pwrkey.c`, whose SPDX line names GPL-2.0-only, and the address from `pmk8550.dtsi`.
