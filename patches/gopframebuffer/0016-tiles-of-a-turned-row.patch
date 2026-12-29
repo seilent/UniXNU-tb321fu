@@ -1,0 +1,226 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 3cd1e90..002ec1a 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -203,7 +203,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     OSDeclareDefaultStructors(NativeLegacyDisplay)
+     IOMemoryMap *bootMapping=nullptr;
+     void *shadow=nullptr;uint64_t shadowBytes=0;bool shadowValid=false;
+-    uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfSince=0;
++    uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfTiles=0,halfSince=0;
+     native_legacy_half_key halfKey={};bool halfValid=false;
+     struct HeldFrame {
+         const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
+@@ -522,8 +522,7 @@ public:
+         endHeld();
+         if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
+         stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);
+-        if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*8);
+-        if(halfChanged)IOFreeData(halfChanged,(halfRows+7)/8);
++        dropHashes();
+         IOMobileFramebufferLegacy::free();
+     }
+     void stop(IOService *provider) override {
+@@ -728,6 +727,11 @@ public:
+         kept=true;
+         return map;
+     }
++    void dropHashes() {
++        if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*halfTiles*8);
++        if(halfChanged)IOFreeData(halfChanged,(halfRows+7)/8);
++        halfHashes=nullptr;halfChanged=nullptr;halfRows=0;halfTiles=0;halfValid=false;
++    }
+     bool convertHalf(IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,const native_legacy_place &place,uint32_t pixel,
+                      uint64_t mapTicks) {
+         static int rowsOff=-1;
+@@ -740,17 +744,14 @@ public:
+         native_legacy_target target={};
+         if(!turn && !native_legacy_place_target(panel,bootMapping->getLength(),rowBytes,&place,panelWide(),&target))return false;
+         const void *src=reinterpret_cast<const void *>(source->getVirtualAddress());
+-        if(!rowsOff && height>halfRows) {
+-            if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*8);
+-            if(halfChanged)IOFreeData(halfChanged,(halfRows+7)/8);
+-            halfHashes=static_cast<uint64_t *>(IOMallocData(uint64_t(height)*8));
+-            halfChanged=static_cast<uint8_t *>(IOMallocData((height+7)/8));
+-            if(!halfHashes || !halfChanged) {
+-                if(halfHashes)IOFreeData(halfHashes,uint64_t(height)*8);
+-                if(halfChanged)IOFreeData(halfChanged,(height+7)/8);
+-                halfHashes=nullptr;halfChanged=nullptr;halfRows=0;
+-            } else halfRows=height;
+-            halfValid=false;
++        const uint32_t tiles=native_legacy_row_tiles(width,turn);
++        if(!rowsOff && (height>halfRows || tiles>halfTiles)) {
++            const uint32_t rows=height>halfRows?height:halfRows,columns=tiles>halfTiles?tiles:halfTiles;
++            dropHashes();
++            halfRows=rows;halfTiles=columns;
++            halfHashes=static_cast<uint64_t *>(IOMallocData(uint64_t(rows)*columns*8));
++            halfChanged=static_cast<uint8_t *>(IOMallocData((rows+7)/8));
++            if(!halfHashes || !halfChanged)dropHashes();
+         }
+         uint64_t counts[4]={height,0,0,(uint64_t(1)<<32)|height};
+         const uint64_t transfers=&native_gop_transfers?native_gop_transfers:0;
+@@ -784,11 +785,11 @@ public:
+             for(uint32_t y=0;y<height && rowChecks();++y) {
+                 const bool converted=halfChanged[y>>3]&(1U<<(y&7));
+                 if(!converted && (skipped++&7))continue;
+-                const uint64_t *row=reinterpret_cast<const uint64_t *>(static_cast<const uint8_t *>(src)+sourceStride*y);
++                const uint8_t *row=static_cast<const uint8_t *>(src)+sourceStride*y;
+                 flush_dcache64((addr64_t)row,width*pixel,false);
+                 const unsigned at=converted?4:7;
+                 native_legacy_half_checks[at]=native_legacy_half_checks[at]+1;
+-                if(native_legacy_row_hash(row,width,pixel)!=halfHashes[y]) {
++                if(native_legacy_row_differs(row,width,pixel,tiles,halfHashes+uint64_t(tiles)*y,nullptr)) {
+                     native_legacy_half_checks[at+1]=native_legacy_half_checks[at+1]+1;
+                     if(converted) {
+                         if(!moved)first=y;
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index 18b6faf..4249f7c 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -402,7 +402,25 @@ static inline uint64_t native_legacy_row_hash(const uint64_t *row, uint32_t widt
+     return pixel == 4 ? native_legacy_bgra_row(0, row, width, 1, 0) : native_legacy_half_row_hash(row, width);
+ }
+ 
+-enum { NATIVE_LEGACY_TURN_ROWS = 16, NATIVE_LEGACY_TURN_BAND = 64, NATIVE_LEGACY_TURN_COLUMNS = 8 };
++enum { NATIVE_LEGACY_TURN_ROWS = 16, NATIVE_LEGACY_TURN_BAND = 64, NATIVE_LEGACY_TURN_COLUMNS = 8,
++    NATIVE_LEGACY_TURN_TILE = 256, NATIVE_LEGACY_TURN_TILES = 32 };
++
++static inline uint32_t native_legacy_row_tiles(uint32_t width, unsigned turn) {
++    return turn ? (width + NATIVE_LEGACY_TURN_TILE - 1) / NATIVE_LEGACY_TURN_TILE : 1;
++}
++
++static inline uint32_t native_legacy_row_differs(const uint8_t *row, uint32_t width, uint32_t pixel, uint32_t tiles,
++    const uint64_t *known, uint64_t *next) {
++    uint32_t differs = 0;
++    for (uint32_t tile = 0; tile < tiles; ++tile) {
++        const uint32_t from = tile * NATIVE_LEGACY_TURN_TILE,
++            span = tile + 1 < tiles ? NATIVE_LEGACY_TURN_TILE : width - from;
++        const uint64_t hash = native_legacy_row_hash((const uint64_t *)(const void *)(row + (uint64_t)from * pixel), span, pixel);
++        differs |= (uint32_t)(hash != known[tile]) << tile;
++        if (next) next[tile] = hash;
++    }
++    return differs;
++}
+ 
+ static inline uint32_t native_legacy_turn_pixel(const uint8_t *row, uint32_t x, uint32_t pixel, const uint8_t *table) {
+     return pixel == 4 ? ((const native_legacy_word *)(const void *)row)[x]
+@@ -426,41 +444,43 @@ static inline int native_legacy_turn_pass(volatile void *panel, uint64_t panelLe
+     uint32_t width, uint32_t height, uint32_t pixel, const uint8_t *table, uint64_t *hashes, uint8_t *changed, int valid,
+     int wide, uint64_t (*clock)(void), uint64_t counts[4]) {
+     const uint64_t across = ((uint64_t)shown->x + shown->width) * 4, down = (uint64_t)shown->y + shown->height;
+-    if ((turn != 1 && turn != 3) || (pixel != 4 && pixel != 8) || (pixel == 8 && !table) || !hashes != !changed ||
++    const uint32_t tiles = native_legacy_row_tiles(width, turn), whole = tiles < 32 ? (1U << tiles) - 1 : ~0U;
++    if ((turn != 1 && turn != 3) || tiles > NATIVE_LEGACY_TURN_TILES || (pixel != 4 && pixel != 8) || (pixel == 8 && !table) || !hashes != !changed ||
+         !width || !height || shown->width != height || shown->height != width || ((uintptr_t)panel & 3) ||
+         (panelStride & 3) || panelStride < across || panelStride * (down - 1) + across > panelLength ||
+         srcStride < (uint64_t)width * pixel || srcStride * (height - 1) + (uint64_t)width * pixel > srcLength) return 0;
+     volatile uint8_t *const base = (volatile uint8_t *)panel + native_legacy_place_offset(shown, panelStride);
+     const uint8_t *const in = (const uint8_t *)src;
+-    uint64_t converted = 0, skipped = 0, ticks = 0, first = 0, last = 0;
++    uint64_t written = 0, ticks = 0, first = 0, last = 0;
+     for (uint32_t i = 0; changed && i < (height + 7) / 8; ++i) changed[i] = 0;
+     const int back = turn == 1;
+     const int64_t step = back ? (int64_t)srcStride : -(int64_t)srcStride;
+     for (uint32_t band = 0; band < height; band += NATIVE_LEGACY_TURN_BAND) {
+-        uint32_t starts[NATIVE_LEGACY_TURN_BAND / NATIVE_LEGACY_TURN_ROWS], groups = 0;
++        uint32_t starts[NATIVE_LEGACY_TURN_BAND / NATIVE_LEGACY_TURN_ROWS], masks[NATIVE_LEGACY_TURN_BAND / NATIVE_LEGACY_TURN_ROWS],
++            groups = 0;
+         for (uint32_t row = band; row < height && row < band + NATIVE_LEGACY_TURN_BAND; row += NATIVE_LEGACY_TURN_ROWS) {
+             const uint32_t rows = height - row < NATIVE_LEGACY_TURN_ROWS ? height - row : NATIVE_LEGACY_TURN_ROWS;
+-            int same = valid && hashes;
++            uint32_t mask = valid && hashes ? 0 : whole;
+             const uint64_t start = clock ? clock() : 0;
+             for (uint32_t y = row; hashes && y < row + rows; ++y) {
+-                const uint64_t hash = native_legacy_row_hash((const uint64_t *)(const void *)(in + srcStride * y), width, pixel);
+-                same = same && hash == hashes[y];
+-                hashes[y] = hash;
++                uint64_t *const known = hashes + (uint64_t)tiles * y;
++                mask |= native_legacy_row_differs(in + srcStride * y, width, pixel, tiles, known, known);
+             }
+             if (clock) ticks += clock() - start;
+-            if (same) {
+-                skipped += rows;
+-                continue;
+-            }
+-            starts[groups++] = row;
++            if (!mask) continue;
++            starts[groups] = row;
++            masks[groups++] = mask;
+             for (uint32_t y = row; changed && y < row + rows; ++y) changed[y >> 3] |= (uint8_t)(1U << (y & 7));
+-            converted += rows;
++            for (uint32_t tile = 0; tile < tiles; ++tile)
++                if (mask >> tile & 1)
++                    written += (uint64_t)rows * (tile + 1 < tiles ? NATIVE_LEGACY_TURN_TILE : width - tile * NATIVE_LEGACY_TURN_TILE);
+             if (!first) first = row + 1;
+             last = row + rows;
+         }
+         for (uint32_t from = 0; groups && from < width; from += NATIVE_LEGACY_TURN_COLUMNS) {
+             const uint32_t end = width - from < NATIVE_LEGACY_TURN_COLUMNS ? width : from + NATIVE_LEGACY_TURN_COLUMNS;
+             for (uint32_t group = 0; group < groups; ++group) {
++                if (!(masks[group] >> from / NATIVE_LEGACY_TURN_TILE & 1)) continue;
+                 const uint32_t row = starts[group],
+                     rows = height - row < NATIVE_LEGACY_TURN_ROWS ? height - row : NATIVE_LEGACY_TURN_ROWS;
+                 for (uint32_t x = from; x < end; ++x)
+@@ -470,8 +490,8 @@ static inline int native_legacy_turn_pass(volatile void *panel, uint64_t panelLe
+             }
+         }
+     }
+-    counts[0] = converted;
+-    counts[1] = skipped;
++    counts[0] = (written + width - 1) / width;
++    counts[1] = height - counts[0];
+     counts[2] = ticks;
+     counts[3] = (first << 32) | last;
+     return 1;
+diff --git a/Test/request-state.c b/Test/request-state.c
+index e49ad24..06d1fda 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -434,6 +434,45 @@ int main(void) {
+             assert(!native_legacy_turn_pass(panel,sizeof(panel),PITCH*4,&shown,turn,frame,need,stride,at->width,at->height,pixel,table,hashes,0,1,wide,0,counts));
+         }
+     }
++    {
++        enum { FW=600, FH=40, TILES=3 };
++        static uint64_t frame[FW*FH] __attribute__((aligned(64)));
++        static uint32_t panel[FH*FW] __attribute__((aligned(64))),wanted[FH*FW];
++        static uint8_t table[32768];
++        static uint64_t hashes[FH*TILES],known[TILES],next[TILES];
++        const struct native_legacy_place all={0,0,FW,FH};
++        const struct {uint32_t x,y;} dots[]={{0,0},{255,15},{256,16},{511,31},{512,32},{599,39}};
++        uint64_t seed=11,counts[4];uint8_t changed[(FH+7)/8];
++        assert(native_legacy_row_tiles(FW,3)==TILES&&native_legacy_row_tiles(FW,0)==1&&native_legacy_row_tiles(256,1)==1&&native_legacy_row_tiles(257,1)==2);
++        for(unsigned i=0;i<32768;++i)table[i]=(uint8_t)(i*31>>7);
++        for(unsigned i=0;i<FW*FH;++i){seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;frame[i]=seed&0x3fff3fff3fff3fffULL;}
++        for(unsigned turn=1;turn<4;turn+=2) {
++            const struct native_legacy_place shown=native_legacy_place_turn(&all,turn,FW,FH);
++            #define PASS(valid) native_legacy_turn_pass(panel,sizeof(panel),FH*4,&shown,turn,frame,sizeof(frame),FW*8,FW,FH,8,table,hashes,changed,valid,1,0,counts)
++            assert(PASS(0)&&counts[0]==FH&&!counts[1]);
++            for(unsigned i=0;i<FH*FW;++i)panel[i]=0x5a5a5a5aU;
++            assert(PASS(1)&&!counts[0]&&counts[1]==FH&&!counts[3]);
++            for(unsigned d=0;d<sizeof(dots)/sizeof(dots[0]);++d) {
++                const uint32_t tile=dots[d].x/256,group=dots[d].y/16,rows=group==2?8:16,span=tile==2?88:256;
++                frame[FW*dots[d].y+dots[d].x]^=0x40;
++                for(unsigned i=0;i<FH*FW;++i)panel[i]=wanted[i]=0x5a5a5a5aU;
++                for(uint32_t y=group*16;y<group*16+rows;++y)for(uint32_t x=tile*256;x<tile*256+span;++x)
++                    wanted[FH*(turn==3?x:FW-1-x)+(turn==3?FH-1-y:y)]=native_legacy_half_pixel(frame[FW*y+x],table);
++                memcpy(known,hashes+TILES*dots[d].y,sizeof(known));
++                assert(native_legacy_row_differs((const uint8_t *)(frame+FW*dots[d].y),FW,8,TILES,known,next)==1U<<tile);
++                assert(PASS(1)&&!memcmp(panel,wanted,sizeof(panel))&&!memcmp(next,hashes+TILES*dots[d].y,sizeof(next)));
++                assert(counts[0]==((uint64_t)rows*span+FW-1)/FW&&counts[0]+counts[1]==FH);
++                assert(counts[3]==((uint64_t)(group*16+1)<<32|(group*16+rows)));
++                for(uint32_t y=0;y<FH;++y)assert(((changed[y/8]>>(y%8))&1)==(y/16==group));
++            }
++            frame[0]^=0x40;frame[FW*5+300]^=0x40;frame[FW*39+599]^=0x40;
++            for(unsigned i=0;i<FH*FW;++i)panel[i]=0x5a5a5a5aU;
++            assert(PASS(1)&&counts[0]==((uint64_t)16*512+8*88+FW-1)/FW);
++            uint64_t stale=0;for(unsigned i=0;i<FH*FW;++i)stale+=panel[i]==0x5a5a5a5aU;
++            assert(stale==(uint64_t)FH*FW-16*512-8*88);
++            #undef PASS
++        }
++    }
+     {
+         struct native_legacy_gpu_fence wait={7,1};
+         assert(!native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,6)&&native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,7));
