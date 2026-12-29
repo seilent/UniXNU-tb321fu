@@ -30,6 +30,7 @@ extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
+extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
 }
@@ -58,6 +59,8 @@ static uint32_t noteCount;
 
 static tour::Script script;
 static const tour::Step *touching;
+static tour::Window window;
+static_assert(sizeof(window) == sizeof(uint64_t), "the window's place is read at once");
 
 static uint32_t microseconds(uint64_t abstime)
 {
@@ -238,7 +241,22 @@ static void touchStep(const tour::Step &step)
         printf("tb321fu tour: skipped %.24s, late\n", name);
         return;
     }
-    __atomic_store_n(&touching, &step, __ATOMIC_RELEASE);
+    const tour::Step *touch = &step;
+    if (step.inside) {
+        static tour::Step aimed[2];
+        static unsigned turns;
+        tour::Window place;
+        __atomic_load(&window, &place, __ATOMIC_ACQUIRE);
+        tour::Step &next = aimed[turns % 2];
+        if (!tour::aim(step, place, native_legacy_turn() != 0, next)) {
+            printf("tb321fu tour: skipped %.24s, not in the window at %d %d, %d by %d\n", name, place.x, place.y,
+                   place.width, place.height);
+            return;
+        }
+        turns++;
+        touch = &next;
+    }
+    __atomic_store_n(&touching, touch, __ATOMIC_RELEASE);
     printf("tb321fu tour: %.24s at %u ms\n", name, uptimeMs());
 }
 
@@ -376,6 +394,21 @@ int native_tb321fu_tour_size(int *value, int set)
     }
     __atomic_store_n(&scriptSized, *value == 1, __ATOMIC_RELEASE);
     printf("tb321fu tour: display size set %d at %u ms\n", *value, uptimeMs());
+    return 0;
+}
+
+int native_tb321fu_tour_window(const char *text)
+{
+    if (!sizeFirst) {
+        return EPERM;
+    }
+    tour::Window place;
+    if (!tour::windowParse(text, static_cast<uint32_t>(strlen(text)), place)) {
+        return EINVAL;
+    }
+    __atomic_store(&window, &place, __ATOMIC_RELEASE);
+    printf("tb321fu tour: window at %d %d, %d by %d, at %u ms\n", place.x, place.y, place.width, place.height,
+           uptimeMs());
     return 0;
 }
 

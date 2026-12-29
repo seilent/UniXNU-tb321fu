@@ -56,6 +56,29 @@ int main (int argc, char **argv)
   assert (refused ("5 picture a\n5004 mark b 1000\n", 2) && !parse ("5 picture a\n5005 mark b 1000\n"));
   assert (refused ("5 tap 1 2 100\n104 tap 1 2 100\n", 2) && !parse ("5 tap 1 2 100\n105 tap 1 2 100\n"));
   assert (refused ("5 mark a 1000\n2000 mark a 1000\n", 2) && !parse ("5 mark a 1000\n5 tap 1 2 100\n"));
+  assert (!parse ("5 tap in 1920 300 100\n6000 drag in 11800 300 13800 -1700 1000 1000\n") && script.steps[0].inside);
+  assert (script.steps[1].inside && script.steps[1].toX == 13800 && script.steps[1].toY == -1700);
+  for (const char *bad : {"5 tap in", "5 tap in 1 2", "5 tap in 1 - 100", "5 tap in 25600 1 100", "5 tap in 1 --2 100",
+                          "5 tap inn 1 2 100", "5 drag in 1 2 3 1000 1000", "5 drag 1 2 -3 4 1000 1000", "5 tap in in 1 2 100"})
+    assert (parse (bad));
+  tour::Window place = {};
+  const auto window = [&place] (const std::string &text) {
+    return tour::windowParse (text.data (), static_cast<uint32_t> (text.size ()), place);
+  };
+  assert (window ("60 383 740 860") && place.x == 60 && place.y == 383 && place.width == 740 && place.height == 860);
+  assert (window ("-40 -5 740 860") && place.x == -40 && place.y == -5);
+  for (const char *bad : {"", "1 2 3", "1 2 0 4", "1 2 3 -4", "1 2 3 4 5", "1 2 3 4097", "a 2 3 4", "1 2 3 4 "})
+    assert (!window (bad));
+  assert (window ("60 383 740 860") && !parse ("5 drag in 11800 300 9800 2300 1000 11000\n"));
+  tour::Step aimed = {};
+  assert (tour::aim (script.steps[0], place, false, aimed) && aimed.x == 13000 && aimed.y == 7960);
+  assert (aimed.toX == 11000 && aimed.toY == 9960 && aimed.length == 11000 && aimed.pass == 1000);
+  uint16_t aimedX = 0, aimedY = 0;
+  assert (tour::touchPlace (aimed, 505, aimedX, aimedY) && aimedX == 12000 && aimedY == 8960);
+  assert (window ("60 383 500 860") && !tour::aim (script.steps[0], place, false, aimed));
+  assert (window ("300 383 740 860") && !tour::aim (script.steps[0], place, false, aimed));
+  assert (tour::aim (script.steps[0], place, true, aimed) && window ("0 0 0 1") == false);
+  assert (!tour::aim (script.steps[0], tour::Window (), false, aimed));
   std::string many;
   for (unsigned at = 0; at < 33; ++at) many += std::to_string (at) + " picture p" + std::to_string (at) + "\n";
   assert (refused (many, 33));

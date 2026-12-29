@@ -6,20 +6,26 @@ namespace tour {
 
 static const unsigned kSteps = 32, kNameBytes = 24;
 static const uint16_t kMaxX = 15999, kMaxY = 25599;
+static const int32_t kPoint = 20;
 static const uint32_t kMaxMs = 900000, kPictureGap = 5000, kEveryMs = 8;
 
 enum Kind : uint8_t { kPicture, kMark, kTap, kDrag };
 
 struct Step {
     uint32_t at, length, pass, every;
-    uint16_t x, y, toX, toY;
+    int32_t x, y, toX, toY;
     Kind kind;
+    bool inside;
     char name[kNameBytes];
 };
 
 struct Script {
     Step steps[kSteps];
     unsigned count, line;
+};
+
+struct alignas(8) Window {
+    int16_t x, y, width, height;
 };
 
 struct Cursor {
@@ -73,14 +79,41 @@ static inline bool wordIs(const char *word, const char *wanted)
     return *word == *wanted;
 }
 
-static inline bool placeTake(Cursor &cursor, bool wide, uint16_t &x, uint16_t &y)
+static inline bool signedTake(Cursor &cursor, uint32_t most, int32_t &value)
 {
+    while (cursor.at < cursor.end && isBlank(*cursor.at)) {
+        cursor.at++;
+    }
+    const bool below = cursor.at + 1 < cursor.end && *cursor.at == '-' && !isBlank(cursor.at[1]);
+    cursor.at += below;
+    uint32_t size = 0;
+    const bool good = numberTake(cursor, most, size);
+    value = below ? -(int32_t)size : (int32_t)size;
+    return good;
+}
+
+static inline bool placeTake(Cursor &cursor, bool wide, bool inside, int32_t &x, int32_t &y)
+{
+    if (inside) {
+        return signedTake(cursor, kMaxY, x) && signedTake(cursor, kMaxY, y);
+    }
     uint32_t first = 0, second = 0;
     if (!numberTake(cursor, wide ? kMaxY : kMaxX, first) || !numberTake(cursor, wide ? kMaxX : kMaxY, second)) {
         return false;
     }
-    x = (uint16_t)first;
-    y = (uint16_t)second;
+    x = (int32_t)first;
+    y = (int32_t)second;
+    return true;
+}
+
+static inline bool insideTake(Cursor &cursor)
+{
+    Cursor next = cursor;
+    char word[kNameBytes];
+    if (!wordTake(next, word) || !wordIs(word, "in")) {
+        return false;
+    }
+    cursor = next;
     return true;
 }
 
@@ -97,14 +130,17 @@ static inline bool lineTake(Cursor cursor, bool wide, Step &step)
         good = wordTake(cursor, step.name) && numberTake(cursor, 60000, step.length) && step.length >= 1000;
     } else if (good && wordIs(word, "tap")) {
         step.kind = kTap;
-        good = placeTake(cursor, wide, step.x, step.y) && numberTake(cursor, 2000, step.length) &&
+        step.inside = insideTake(cursor);
+        good = placeTake(cursor, wide, step.inside, step.x, step.y) && numberTake(cursor, 2000, step.length) &&
                step.length >= 20;
         step.toX = step.x;
         step.toY = step.y;
         step.pass = step.length;
     } else if (good && wordIs(word, "drag")) {
         step.kind = kDrag;
-        good = placeTake(cursor, wide, step.x, step.y) && placeTake(cursor, wide, step.toX, step.toY) &&
+        step.inside = insideTake(cursor);
+        good = placeTake(cursor, wide, step.inside, step.x, step.y) &&
+               placeTake(cursor, wide, step.inside, step.toX, step.toY) &&
                numberTake(cursor, 60000, step.pass) && step.pass >= 100 && numberTake(cursor, 60000, step.length) &&
                step.length >= step.pass && step.length % step.pass == 0;
         while (cursor.at < cursor.end && isBlank(*cursor.at)) {
@@ -193,9 +229,38 @@ static inline bool touchPlace(const Step &step, uint32_t now, uint16_t &x, uint1
     }
     const uint32_t into = now - step.at, pass = into / step.pass, part = into % step.pass;
     const int32_t along = (int32_t)(pass % 2 ? step.pass - part : part);
-    x = (uint16_t)(step.x + ((int32_t)step.toX - step.x) * along / (int32_t)step.pass);
-    y = (uint16_t)(step.y + ((int32_t)step.toY - step.y) * along / (int32_t)step.pass);
+    x = (uint16_t)(step.x + (step.toX - step.x) * along / (int32_t)step.pass);
+    y = (uint16_t)(step.y + (step.toY - step.y) * along / (int32_t)step.pass);
     return true;
+}
+
+static inline bool windowParse(const char *text, uint32_t bytes, Window &window)
+{
+    Cursor cursor = {text, text + bytes};
+    int32_t part[4];
+    for (int32_t &value : part) {
+        if (!signedTake(cursor, 4096, value)) {
+            return false;
+        }
+    }
+    window = {(int16_t)part[0], (int16_t)part[1], (int16_t)part[2], (int16_t)part[3]};
+    return cursor.at == cursor.end && part[2] > 0 && part[3] > 0;
+}
+
+static inline bool onPanel(int32_t x, int32_t y, bool wide)
+{
+    return x >= 0 && y >= 0 && x <= (wide ? kMaxY : kMaxX) && y <= (wide ? kMaxX : kMaxY);
+}
+
+static inline bool aim(const Step &step, const Window &window, bool wide, Step &aimed)
+{
+    aimed = step;
+    aimed.x += window.x * kPoint;
+    aimed.y += window.y * kPoint;
+    aimed.toX += window.x * kPoint;
+    aimed.toY += window.y * kPoint;
+    return step.x >= 0 && step.y >= 0 && step.x < window.width * kPoint && step.y < window.height * kPoint &&
+           onPanel(aimed.x, aimed.y, wide) && onPanel(aimed.toX, aimed.toY, wide);
 }
 
 }

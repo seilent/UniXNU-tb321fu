@@ -19,6 +19,9 @@ const RESIZES = {
 }
 const KEPT = { border: [RESIZES.border[0], 695000, 10000] }
 const USUAL_AT = 385000
+const WINDOW_AT = [419000, 457500]
+const WINDOW_WAIT = 7000
+const SETTINGS = 'com.apple.systempreferences'
 const BEFORE = 3000
 const AFTER = 1000
 const HOT = 900
@@ -259,6 +262,30 @@ function usual() {
     return now === USUAL ? said : `${said}, for this session in place of ${now}`
 }
 
+function placed(owners, layer) {
+    const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+    const found = windows.find((window) => owners.includes(window.kCGWindowOwnerPID) &&
+        window.kCGWindowLayer === layer && window.kCGWindowBounds.Width > 400)
+    const place = found && found.kCGWindowBounds
+    return place ? [place.X, place.Y, place.Width, place.Height].map(Math.round) : null
+}
+
+function aimed(at) {
+    sleepUntil(at)
+    const read = () => placed(ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(SETTINGS))
+        .map((app) => app.processIdentifier), 0)
+    let place = read()
+    while (!place && uptime() < at + WINDOW_WAIT) {
+        sleepUntil(uptime() + 500)
+        place = read()
+    }
+    if (!place) {
+        throw new Error('no window')
+    }
+    shell.doShellScript(`/usr/sbin/sysctl kern.tb321fu_tour_window='${place.join(' ')}'`)
+    return place.join(' ')
+}
+
 function resize(wanted) {
     shell.doShellScript(`/usr/bin/osascript -l JavaScript '${SCALE}' session '${wanted}'`)
     sleepUntil(uptime() + 2000)
@@ -336,6 +363,17 @@ function run(argv) {
         if (read !== '399 219') {
             throw new Error(`a click at 399 219 reads ${read}`)
         }
+        const shown = open('small')
+        try {
+            sleepUntil(uptime() + 500)
+            const place = placed([$.NSProcessInfo.processInfo.processIdentifier], LEVEL)
+            const wide = Number($.NSScreen.mainScreen.frame.size.width)
+            if (!place || place[2] !== wide) {
+                throw new Error(`the own window reads ${place}, the screen is ${wide} wide`)
+            }
+        } finally {
+            close(shown)
+        }
         return ['full', 'small'].map((kind) => `${kind} ${show(kind, uptime() + 1000)}`).join('\n')
     }
     const words = sysctl('kern.bootargs').split(/\s+/)
@@ -345,7 +383,8 @@ function run(argv) {
     }
     const first = number === 1 ? [] : [told('usual', usual)]
     if (number > 2) {
-        return save(first[0])
+        const windows = number === 3 ? WINDOW_AT.map((at) => told('window', () => aimed(at))) : []
+        return save([...first, ...windows].join(', '))
     }
     const kept = number === 2
     const plan = kept ? KEPT : RESIZES
