@@ -1083,7 +1083,8 @@ jobs:
             '{"imageOffset": 4660, "symbol": "_dispatch_assert_queue_fail_long", "imageIndex": 1},' \
             '{"imageOffset": 43981, "imageIndex": 0}, {"imageOffset": 3, "symbol": "three", "imageIndex": 1},' \
             '{"imageOffset": 4, "symbol": "four", "imageIndex": 1}, {"imageOffset": 5, "symbol": "five", "imageIndex": 1},' \
-            '{"imageOffset": 6, "symbol": "six", "imageIndex": 9}, {"imageOffset": 7, "symbol": "seven", "imageIndex": 1}]}],' \
+            '{"imageOffset": 6, "symbol": "six", "imageIndex": 9}, {"imageOffset": 7, "symbol": "seven", "imageIndex": 1},' \
+            '{"imageOffset": 8, "symbol": "eight", "imageIndex": 0}]}],' \
             '"usedImages": [{"name": "indexer", "path": "/Users/one/indexer"}, {"name": "libdispatch.dylib"}]}' \
             >"$reports/indexer-2026-12-30-033500.ips"
           touch -t 202612300335 "$reports/indexer-2026-12-30-033500.ips"
@@ -1094,6 +1095,7 @@ jobs:
           touch -t 202612300320 "$work/user/cut one-2026-12-30-032000.ips"
           printf '%s\n' "$rows 12-30 03:35 indexer, SIGTRAP, EXC_BREAKPOINT: libdispatch.dyli _dispatch_assert_queue_fai; $(
             )indexer +0xabcd; libdispatch.dyli three; libdispatch.dyli four; libdispatch.dyli five; ? six" \
+            "$rows 12-30 03:35 indexer, libdispatch below, of 8 frames: 6 seven" \
             "$rows 12-30 03:35 indexer said BUG IN CLIENT: one | two; x0 fffffffffffffffd 1 2 3 4 5 6 7 8 9 a b" \
             "$rows 12-30 03:35 indexer x12 c d e f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c" \
             "$rows 12-30 03:30 helper, SIGSEGV, EXC_BAD_ACCESS, KERN_INVALID_ADDRESS at 0x10: no frames" \

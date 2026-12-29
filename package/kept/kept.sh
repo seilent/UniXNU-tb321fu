@@ -79,11 +79,11 @@ crash_notes() {
             }
             const threads = report.threads || [], images = report.usedImages || []
             const thread = threads[report.faultingThread] || threads.find((one) => one.triggered) || {}
-            const frames = (thread.frames || []).slice(0, 6).map((frame) => {
-                const image = String((images[frame.imageIndex] || {}).name || "?").split("/").pop()
-                return `${short(image, 16)} ${frame.symbol ? short(frame.symbol, 26) :
-                    `+0x${Number(frame.imageOffset).toString(16)}`}`
-            })
+            const stack = thread.frames || []
+            const from = (frame) => String((images[frame.imageIndex] || {}).name || "?").split("/").pop()
+            const at = (frame, size) => frame.symbol ? short(frame.symbol, size) :
+                `+0x${Number(frame.imageOffset).toString(16)}`
+            const frames = stack.slice(0, 6).map((frame) => `${short(from(frame), 16)} ${at(frame, 26)}`)
             const kind = [exception.signal, exception.type, exception.subtype].filter(Boolean).join(", ")
             const name = short(report.procName || "?", 16)
             const lines = [`${name}, ${short(kind, 74)}: ${frames.join("; ") || "no frames"}`]
@@ -92,6 +92,10 @@ crash_notes() {
             }
             const told = [].concat((report.asi || {})["libdispatch.dylib"] || "nothing").join(" | ")
             const said = `${name} said ${short(told, 140)}`
+            const under = stack.map((frame, place) => place > 5 && /^libdispatch/.test(from(frame)) ?
+                `${place} ${at(frame, 44)}` : "").filter(Boolean).join("; ") || "none"
+            const list = under.length > 310 ? `${under.slice(0, 304)}; more` : under
+            lines.push(`${name}, libdispatch below, of ${stack.length} frames: ${list}`)
             const x = ((thread.threadState || {}).x || []).map((one) => BigInt(one.value).toString(16))
             return !x.length ? [...lines, `${said}, no registers`] :
                 [...lines, [`${said}; x0`, ...x.slice(0, 12)].join(" "), [`${name} x12`, ...x.slice(12, 29)].join(" ")]
@@ -123,7 +127,7 @@ crash_notes() {
     {
         [ "$rc" = 0 ] || echo "reader rc $rc"
         /usr/bin/sed -n 's/^- //p' "$said"
-    } | /usr/bin/sed -n 1,12p | while IFS= read -r line; do note "crash: $line"; done
+    } | /usr/bin/sed -n 1,16p | while IFS= read -r line; do note "crash: $line"; done
     /bin/rm -f "$said" "$said.list"
 }
 
