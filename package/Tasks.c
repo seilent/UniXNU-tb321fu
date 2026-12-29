@@ -45,6 +45,11 @@
 #define TASKS_GRID_NS (NSEC_PER_SEC / 60)
 #define TASKS_REST_NS (100ULL * NSEC_PER_MSEC)
 #define TASKS_LATE_NS (25ULL * NSEC_PER_MSEC)
+#define TASKS_HELD_BYTES (512U * 1024U)
+#define TASKS_HELD_TRIES 40
+#define TASKS_HELD_PAUSE_MS 50
+#define TASKS_CACHE_BASE 0x180000000ULL
+#define TASKS_CACHE_SIZE 0x180000000ULL
 
 SCALABLE_COUNTER_DECLARE(vm_statistics_pageins)
 SCALABLE_COUNTER_DECLARE(vm_statistics_decompressions)
@@ -157,6 +162,7 @@ static struct tasks_sleeps {
 } tasks_starts[2];
 enum { TASKS_WAITS = 24, TASKS_WAITS_SHOWN = 6, TASKS_ROW = 480 };
 extern void native_tb321fu_mark_row(const char *row);
+extern int native_tb321fu_note(const char *text);
 static struct tasks_waits {
 	uint32_t frames;
 	uint64_t off;
@@ -1028,6 +1034,357 @@ tasks_owner_pid(uint64_t tid)
 		proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_owner_callout, &owner, NULL, NULL);
 	}
 	return owner.pid;
+}
+
+enum {
+	TASKS_HELD_PIDS = 12, TASKS_HELD_THREADS = 160, TASKS_HELD_LABELS = 96, TASKS_HELD_KERNEL = 6,
+	TASKS_HELD_USER = 14, TASKS_HELD_LABEL = 64, TASKS_HELD_ROW = 460, TASKS_HELD_MORE = 48
+};
+
+struct tasks_held_thread {
+	uint64_t tid, event, owner, to, kernel[TASKS_HELD_KERNEL], user[TASKS_HELD_USER];
+	uint32_t turnstile, flags, hops;
+	int pid;
+	int16_t label;
+	uint8_t type;
+};
+
+struct tasks_held_label {
+	int16_t id;
+	char name[TASKS_HELD_LABEL];
+};
+
+static struct tasks_held {
+	void *buffer;
+	unsigned pids, threads, more, labels;
+	int pid[TASKS_HELD_PIDS];
+	char name[TASKS_HELD_PIDS][17];
+	uint64_t slide;
+	struct tasks_held_thread thread[TASKS_HELD_THREADS];
+	struct tasks_held_label label[TASKS_HELD_LABELS];
+} tasks_held;
+
+static const char *const tasks_held_names[] = {"syspolicyd", "sandboxd", "tccd", "logd", "opendirectoryd", "launchd",
+	                                       "WindowServer"};
+static const char *const tasks_held_types[] = {"unnamed", "mutex", "receive", "portset", "send", "transit", "semaphore",
+	                                       "rwlock", "rwlock", "rwlock", "ulock", "pmutex", "prwlock", "prwlock",
+	                                       "cond", "parked", "sync", "process", "inherit", "eventlink", "compressor",
+	                                       "parked"};
+
+static int
+tasks_held_callout(struct proc *p, __unused void *arg)
+{
+	const char *name = proc_best_name(p);
+	const int pid = proc_pid(p);
+	for (unsigned i = 0; i < sizeof(tasks_held_names) / sizeof(tasks_held_names[0]); i++) {
+		if (pid > 0 && tasks_held.pids < TASKS_HELD_PIDS && strcmp(name, tasks_held_names[i]) == 0) {
+			tasks_held.pid[tasks_held.pids] = pid;
+			strlcpy(tasks_held.name[tasks_held.pids++], name, sizeof(tasks_held.name[0]));
+		}
+	}
+	return TASKS_RETURNED;
+}
+
+struct tasks_held_named {
+	int pid;
+	char name[17];
+};
+
+static int
+tasks_held_name_callout(struct proc *p, void *arg)
+{
+	struct tasks_held_named *named = arg;
+	if (proc_pid(p) == named->pid) {
+		strlcpy(named->name, proc_best_name(p), sizeof(named->name));
+	}
+	return TASKS_RETURNED;
+}
+
+static int
+tasks_held_shot(int pid, unsigned *bytes)
+{
+	int rc = KERN_LOCK_OWNED;
+	uint32_t running, disabled;
+	for (unsigned attempt = 0; attempt < TASKS_HELD_TRIES && rc == KERN_LOCK_OWNED; attempt++) {
+		if (attempt) {
+			static int pause;
+			assert_wait_timeout((event_t)&pause, THREAD_UNINT, TASKS_HELD_PAUSE_MS, NSEC_PER_MSEC);
+			thread_block(THREAD_CONTINUE_NULL);
+		}
+		*bytes = 0;
+		tasks_gate(&running, &disabled);
+		if (running > 1 && disabled) {
+			continue;
+		}
+		rc = stack_snapshot_from_kernel(pid, tasks_held.buffer, TASKS_HELD_BYTES, TASKS_SHOT_FLAGS, 0, 0, bytes);
+	}
+	return rc;
+}
+
+static struct tasks_held_thread *
+tasks_held_find(uint64_t tid)
+{
+	for (unsigned i = 0; i < tasks_held.threads; i++) {
+		if (tasks_held.thread[i].tid == tid) {
+			return &tasks_held.thread[i];
+		}
+	}
+	return NULL;
+}
+
+static void
+tasks_held_frames(kcdata_iter_t iter, struct tasks_held_thread *thread)
+{
+	const uint32_t type = kcdata_iter_array_elem_type(iter), size = kcdata_iter_array_elem_size(iter);
+	const uint32_t count = kcdata_iter_array_elem_count(iter);
+	uint64_t *frames = NULL;
+	uint32_t most = 0;
+	if (type == STACKSHOT_KCTYPE_KERN_STACKFRAME64 || type == STACKSHOT_KCTYPE_KERN_STACKLR64) {
+		frames = thread->kernel;
+		most = TASKS_HELD_KERNEL;
+	} else if (type == STACKSHOT_KCTYPE_USER_STACKFRAME64 || type == STACKSHOT_KCTYPE_USER_STACKLR64) {
+		frames = thread->user;
+		most = TASKS_HELD_USER;
+	}
+	for (uint32_t i = 0; size >= sizeof(uint64_t) && i < count && i < most; i++) {
+		memcpy(&frames[i], (const char *)kcdata_iter_payload(iter) + (size_t)i * size, sizeof(uint64_t));
+	}
+}
+
+static void
+tasks_held_waits(kcdata_iter_t iter)
+{
+	const uint32_t type = kcdata_iter_array_elem_type(iter), size = kcdata_iter_array_elem_size(iter);
+	const uint32_t count = kcdata_iter_array_elem_count(iter);
+	const char *payload = kcdata_iter_payload(iter);
+	for (uint32_t i = 0; i < count; i++) {
+		if (type == STACKSHOT_KCTYPE_THREAD_WAITINFO && size >= sizeof(thread_waitinfo_v2_t)) {
+			thread_waitinfo_v2_t info;
+			memcpy(&info, payload + (size_t)i * size, sizeof(info));
+			struct tasks_held_thread *thread = tasks_held_find(info.waiter);
+			if (thread) {
+				thread->type = info.wait_type;
+				thread->flags = info.wait_flags;
+				thread->owner = info.owner;
+				thread->label = thread->label ? thread->label : info.portlabel_id;
+			}
+		} else if (type == STACKSHOT_KCTYPE_THREAD_TURNSTILEINFO && size >= sizeof(thread_turnstileinfo_v2_t)) {
+			thread_turnstileinfo_v2_t info;
+			memcpy(&info, payload + (size_t)i * size, sizeof(info));
+			struct tasks_held_thread *thread = tasks_held_find(info.waiter);
+			if (thread) {
+				thread->turnstile = (uint32_t)info.turnstile_flags;
+				thread->to = info.turnstile_context;
+				thread->hops = info.number_of_hops;
+				thread->label = info.portlabel_id ? info.portlabel_id : thread->label;
+			}
+		}
+	}
+}
+
+static void
+tasks_held_read(unsigned bytes)
+{
+	struct tasks_held_thread *thread = NULL;
+	struct tasks_held_label *label = NULL;
+	tasks_held.threads = tasks_held.more = tasks_held.labels = 0;
+	kcdata_iter_t iter = kcdata_iter(tasks_held.buffer, bytes);
+	KCDATA_ITER_FOREACH(iter) {
+		const uint32_t type = kcdata_iter_type(iter), size = kcdata_iter_size(iter);
+		if (type == KCDATA_TYPE_CONTAINER_BEGIN && kcdata_iter_container_valid(iter)) {
+			const uint32_t kind = kcdata_iter_container_type(iter);
+			thread = NULL;
+			label = NULL;
+			if (kind == STACKSHOT_KCCONTAINER_THREAD && tasks_held.threads == TASKS_HELD_THREADS) {
+				tasks_held.more++;
+			} else if (kind == STACKSHOT_KCCONTAINER_THREAD) {
+				thread = &tasks_held.thread[tasks_held.threads++];
+				*thread = (struct tasks_held_thread){.tid = kcdata_iter_container_id(iter), .pid = -1};
+			} else if (kind == STACKSHOT_KCCONTAINER_PORTLABEL && tasks_held.labels < TASKS_HELD_LABELS) {
+				label = &tasks_held.label[tasks_held.labels++];
+				*label = (struct tasks_held_label){.id = (int16_t)kcdata_iter_container_id(iter)};
+			}
+		} else if (type == KCDATA_TYPE_CONTAINER_END) {
+			thread = NULL;
+			label = NULL;
+		} else if (type == STACKSHOT_KCTYPE_THREAD_SNAPSHOT && thread &&
+		    size >= offsetof(struct thread_snapshot_v4, ths_last_run_time)) {
+			struct thread_snapshot_v4 shot;
+			memcpy(&shot, kcdata_iter_payload(iter), offsetof(struct thread_snapshot_v4, ths_last_run_time));
+			thread->event = shot.ths_wait_event;
+			const int parked = (shot.ths_ss_flags & kThreadIdleWorker) != 0;
+			thread->type = (uint8_t)(parked ? kThreadWaitParkedWorkQueue : kThreadWaitNone);
+		} else if (type == STACKSHOT_KCTYPE_PORTLABEL_NAME && label && size) {
+			strlcpy(label->name, kcdata_iter_payload(iter), size < sizeof(label->name) ? size : sizeof(label->name));
+		} else if (type == STACKSHOT_KCTYPE_SHAREDCACHE_LOADINFO && size >= sizeof(tasks_held.slide)) {
+			memcpy(&tasks_held.slide, kcdata_iter_payload(iter), sizeof(tasks_held.slide));
+		} else if (type == KCDATA_TYPE_ARRAY && thread && kcdata_iter_array_valid(iter)) {
+			tasks_held_frames(iter, thread);
+		}
+	}
+	iter = kcdata_iter(tasks_held.buffer, bytes);
+	KCDATA_ITER_FOREACH(iter) {
+		if (kcdata_iter_type(iter) == KCDATA_TYPE_ARRAY && kcdata_iter_array_valid(iter)) {
+			tasks_held_waits(iter);
+		}
+	}
+}
+
+static int
+tasks_held_owner(const struct tasks_held_thread *thread)
+{
+	if (thread->turnstile & STACKSHOT_TURNSTILE_STATUS_BLOCKED_ON_TASK) {
+		return (int)thread->to;
+	}
+	if (thread->turnstile & STACKSHOT_TURNSTILE_STATUS_THREAD) {
+		return tasks_owner_pid(thread->to);
+	}
+	if (thread->owner == STACKSHOT_WAITOWNER_KERNEL) {
+		return 0;
+	}
+	if (!thread->owner || thread->owner >= STACKSHOT_WAITOWNER_SUSPENDED || thread->type == kThreadWaitSemaphore ||
+	    thread->type == kThreadWaitPortReceive || thread->type == kThreadWaitPortSetReceive ||
+	    thread->type == kThreadWaitPortSendInTransit) {
+		return -1;
+	}
+	const int is_pid = thread->type == kThreadWaitPortSend || thread->type == kThreadWaitOnProcess;
+	return is_pid ? (int)thread->owner : tasks_owner_pid(thread->owner);
+}
+
+static const char *
+tasks_held_label_name(int16_t id)
+{
+	for (unsigned i = 0; id > 0 && i < tasks_held.labels; i++) {
+		if (tasks_held.label[i].id == id) {
+			return tasks_held.label[i].name;
+		}
+	}
+	return "";
+}
+
+static int
+tasks_held_idle(const struct tasks_held_thread *thread)
+{
+	return thread->type == kThreadWaitParkedWorkQueue || thread->type == kThreadWaitParkedBoundWorkQueue ||
+	       thread->type == kThreadWaitPortSetReceive;
+}
+
+static const char *
+tasks_held_type(const struct tasks_held_thread *thread)
+{
+	if (thread->type == kThreadWaitPortReceive && (thread->flags & STACKSHOT_WAITINFO_FLAGS_SPECIALREPLY)) {
+		return "reply";
+	}
+	const unsigned known = sizeof(tasks_held_types) / sizeof(tasks_held_types[0]);
+	return thread->type < known ? tasks_held_types[thread->type] : "kernel";
+}
+
+static void
+tasks_held_stack(const char *name, int pid, const struct tasks_held_thread *thread)
+{
+	char kernel[TASKS_HELD_KERNEL * 18] = "", user[TASKS_HELD_USER * 18] = "";
+	size_t kernel_at = 0, user_at = 0;
+	for (unsigned i = 0; i < TASKS_HELD_KERNEL && thread->kernel[i]; i++) {
+		kernel_at += scnprintf(kernel + kernel_at, sizeof(kernel) - kernel_at, " %llx", thread->kernel[i]);
+	}
+	for (unsigned i = 0; i < TASKS_HELD_USER && thread->user[i]; i++) {
+		const uint64_t at = thread->user[i], from = at - tasks_held.slide;
+		const int cached = from >= TASKS_CACHE_BASE && from < TASKS_CACHE_BASE + TASKS_CACHE_SIZE;
+		user_at += scnprintf(user + user_at, sizeof(user) - user_at, " %llx", cached ? from : at);
+	}
+	printf("tb321fu waits: %.16s %d tid %llu, %.10s %u flags %x event %llx owner %llu, turnstile %x to %llu "
+	    "over %u, port %.63s\n", name, pid, thread->tid, tasks_held_type(thread), thread->type, thread->flags,
+	    thread->event, thread->owner, thread->turnstile, thread->to, thread->hops,
+	    tasks_held_label_name(thread->label));
+	printf("tb321fu waits: tid %llu kernel%s\n", thread->tid, kernel);
+	printf("tb321fu waits: tid %llu user%s\n", thread->tid, user);
+}
+
+static void
+tasks_held_row(const char *name, int pid)
+{
+	char row[TASKS_HELD_ROW], part[120];
+	unsigned idle = 0, left = 0;
+	for (unsigned i = 0; i < tasks_held.threads; i++) {
+		struct tasks_held_thread *thread = &tasks_held.thread[i];
+		if (tasks_held_idle(thread)) {
+			idle++;
+		} else {
+			thread->pid = tasks_held_owner(thread);
+		}
+	}
+	size_t at = scnprintf(row, sizeof(row), "waits, %.16s %d: %u threads, %u idle", name, pid,
+	    tasks_held.threads + tasks_held.more, idle);
+	for (unsigned i = 0; i < tasks_held.threads; i++) {
+		const struct tasks_held_thread *thread = &tasks_held.thread[i];
+		unsigned same = 0, before = 0;
+		if (tasks_held_idle(thread)) {
+			continue;
+		}
+		for (unsigned j = 0; j < tasks_held.threads; j++) {
+			const struct tasks_held_thread *other = &tasks_held.thread[j];
+			if (!tasks_held_idle(other) && tasks_held_type(other) == tasks_held_type(thread) &&
+			    other->pid == thread->pid && other->label == thread->label &&
+			    (thread->type || other->event == thread->event)) {
+				same++;
+				before += j < i;
+			}
+		}
+		tasks_held_stack(name, pid, thread);
+		if (before) {
+			continue;
+		}
+		struct tasks_held_named named = {thread->pid, ""};
+		if (thread->pid > 0) {
+			proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_held_name_callout, &named, NULL, NULL);
+		}
+		const char *port = tasks_held_label_name(thread->label);
+		size_t used = scnprintf(part, sizeof(part), "; %u %.10s%s%.63s", same, tasks_held_type(thread),
+		    port[0] ? " " : "", port);
+		if (thread->pid >= 0) {
+			used += scnprintf(part + used, sizeof(part) - used, " > %.16s %d", thread->pid ? named.name : "kernel",
+			    thread->pid);
+		} else if (!thread->type) {
+			used += scnprintf(part + used, sizeof(part) - used, " %llx", thread->event);
+		}
+		if (at + used + TASKS_HELD_MORE > sizeof(row)) {
+			left++;
+			continue;
+		}
+		memcpy(row + at, part, used + 1);
+		at += used;
+	}
+	if (left || tasks_held.more) {
+		scnprintf(row + at, sizeof(row) - at, "; left out %u waits, %u threads", left, tasks_held.more);
+	}
+	(void)native_tb321fu_note(row);
+}
+
+void
+native_tb321fu_tasks_held(void)
+{
+	if (!tasks_held.buffer) {
+		tasks_held.buffer = kalloc_data(TASKS_HELD_BYTES, Z_WAITOK);
+	}
+	if (!tasks_held.buffer) {
+		(void)native_tb321fu_note("waits, no buffer");
+		return;
+	}
+	tasks_held.pids = 0;
+	proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_held_callout, NULL, NULL, NULL);
+	for (unsigned i = 0; i < tasks_held.pids; i++) {
+		unsigned bytes = 0;
+		printf("tb321fu waits: %.16s %d\n", tasks_held.name[i], tasks_held.pid[i]);
+		const int rc = tasks_held_shot(tasks_held.pid[i], &bytes);
+		if (rc == KERN_SUCCESS) {
+			tasks_held_read(bytes);
+			tasks_held_row(tasks_held.name[i], tasks_held.pid[i]);
+		} else {
+			char row[80];
+			snprintf(row, sizeof(row), "waits, %.16s %d: no stackshot, %d", tasks_held.name[i], tasks_held.pid[i], rc);
+			(void)native_tb321fu_note(row);
+		}
+	}
 }
 
 static void

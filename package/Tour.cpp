@@ -30,6 +30,7 @@ extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
+extern "C" void native_tb321fu_tasks_held(void);
 extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
@@ -43,7 +44,7 @@ static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const size_t kRowBytes = 480;
-static const uint32_t kRows = 64, kNotes = 48;
+static const uint32_t kRows = 64, kNotes = 64, kHeldMs = 100000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -346,6 +347,13 @@ static void tourMain(void *, wait_result_t)
     thread_terminate(current_thread());
 }
 
+static void heldMain(void *, wait_result_t)
+{
+    sleepUntil(kHeldMs);
+    native_tb321fu_tasks_held();
+    thread_terminate(current_thread());
+}
+
 void native_tb321fu_mark_row(const char *row)
 {
     const uint32_t count = markRowCount;
@@ -431,7 +439,12 @@ void native_tb321fu_tour_start(void)
     }
     sizeFirst = enabled > 1;
     scriptName = enabled == 3 && native_legacy_turn() ? kWideScript : kScripts[enabled - 1];
-    thread_t thread = nullptr;
+    thread_t thread = nullptr, held = nullptr;
+    if (kernel_thread_start(heldMain, nullptr, &held) == KERN_SUCCESS) {
+        thread_deallocate(held);
+    } else {
+        printf("tb321fu tour: no thread for the waits\n");
+    }
     const kern_return_t status = kernel_thread_start(tourMain, nullptr, &thread);
     if (status != KERN_SUCCESS) {
         printf("tb321fu tour: not started (no thread, %d)\n", status);

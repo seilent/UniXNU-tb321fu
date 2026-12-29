@@ -632,6 +632,15 @@ with its class and its own count. The third report in a row with the same busy s
 one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each with its class,
 bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one. Each of these
 lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
+
+With `tb321fu-tour=` the kernel takes one stackshot each of `syspolicyd`, `sandboxd`, `tccd`, `logd`, `opendirectoryd`,
+`launchd` and WindowServer at 100 s of uptime, up to 12 processes. Each gets one `waits,` note with its threads, the
+idle ones, and for the others how many wait in the same way, for a reply, a lock or a port, with the port's service name
+and the process at the end of what they wait for, where XNU knows it. The `tb321fu waits:` lines give the same for each
+thread that is not idle, with the first 6 kernel and 14 user return addresses, those in the shared cache less its slide.
+No process, file or service of macOS is asked, so the notes also come when these processes hang. A stackshot that is
+refused for 2 s, by another one or by a core that refuses signals, is noted as `no stackshot`.
+
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
@@ -1343,11 +1352,11 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 48 of them, four for the voltages
-of the CPU clocks, five of refused launches and eleven of the kept store's job (below), which the log window's slots
-repeat as `[note]` rows. The job reads four files of the user's, the scale result, the mode list, that copy and the test
-result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
-id. The report prints printable ASCII only.
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 64 of them, four for the voltages
+of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and eleven of the kept store's
+job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the scale
+result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file
+of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
