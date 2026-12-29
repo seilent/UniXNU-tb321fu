@@ -647,42 +647,42 @@ the time between two touch reports, 8 ms when absent or 0. `kept.txt` begins wit
 to 90 s: the first two are taken before WindowServer draws and, with `-noprogress`, show what the boot menu left on the
 panel. `restart.txt` opens System Settings from the Apple menu, scrolls its side list, moves its window there and back
 and then taps Restart. With `fb-turn` the kernel reads `wide.txt` in place of `restart.txt`. Its places are those of the
-turned display, and it opens System Settings, drags in the middle of its window, first for 11 s and then for 60 s, and
-taps Restart. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside
-a mark or less than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the
-controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the last report,
-so the rest of the path is that of a finger. A mark prints twelve `tb321fu mark:` lines at its end: its measured length
-with the frames, rows and times of the copier, WindowServer and the GPU, then the gaps between accepted frames with the
-cores of WindowServer's swap thread, then how many of those swaps ran on the core the scheduler chose, that thread's
-time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then the accepted
-frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and for each of the four the swap
-thread's CPU time and the GPU submits a frame, the frames whose submits could not be read, which go to the next one, and
-the touch reports sent. The `top` line names the 8 processes still running at the mark's end that used the most CPU time
-from a second before the mark, or from its start when another mark ends there, and the `crowd` line those that ran on a
-preferred core each time a foreground thread went to a core to avoid because no preferred one was free: 8 of them by
-name, `gone` for a process that ended, `coming` for the cores only woken, and `rest` for all others. The `maps` line
-gives the mappings the copier began to keep, used again and dropped during the mark. The `copies` line gives the copies,
-the frames' rows and the converted ones, and the summed times of the whole copies, of their flush, hashes, conversion
-and second hashes, and of the mapping. The `hottest` line gives the hottest of the 24 sensors at the mark's start and at
-its end, each as group, TSENS block, sensor and tenths of a degree, then the hottest CPU and GPU reading of the mark,
-the reads and those at 90 degrees or more. The two `waits` lines take all sleeps of WindowServer's swap thread in the
-mark, for the frames up to 25 ms after the last one and those 25 to 100 ms after it: the frames, the time the thread did
-not run, the time it slept, and the six threads that ended most of it, each as name, process, thread and kind of wait,
-then the number and the time of the sleeps in ms. Process -1 stands for an interrupt, and -2 for the rest once 11 pairs
-of a thread and a kind of wait were seen between two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2 a port
-or a port set, 6 a semaphore, 8 a kernel lock. The log's slots repeat the `maps`, `copies`, `hottest` and `waits` lines
-in turn as `[mark]` rows until the end, since the message buffer loses them within half a minute of a busy system.
-During a mark the kernel reads the temperatures and the clocks once a second: the fourth line also gives the hottest CPU
-and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the
-seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the
-mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Scripts 2 to 4 touch
-nothing until `kern.tb321fu_tour_size` is 1: without it each touch prints `tb321fu tour: skipped` with `display size not
-set`. A touch whose place counts from a window prints `not in the window` until `kern.tb321fu_tour_window` holds that
-window's left, top, width and height in points, when it starts outside the window, or when it leaves the display.
-`patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may write while such a script runs
-and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel reads the temperature, and at
-90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch
-that starts later than half its length is skipped the same way.
+turned display, and it opens System Settings, drags in the middle of its window on the Desktop & Dock page, first for 11
+s and then for 60 s, and taps Restart. A script with an unknown form, a step out of order, a mark or a touch inside
+another, or a picture inside a mark or less than 5 s before one is refused with its line number. The touch thread adds
+the scripted finger to the controller's own contacts as contact 10, at each turn of its loop that comes at least that
+time after the last report, so the rest of the path is that of a finger. A mark prints twelve `tb321fu mark:` lines at
+its end: its measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the gaps
+between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core the
+scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then the
+temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and for
+each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose submits could not be read,
+which go to the next one, and the touch reports sent. The `top` line names the 8 processes still running at the mark's
+end that used the most CPU time from a second before the mark, or from its start when another mark ends there, and the
+`crowd` line those that ran on a preferred core each time a foreground thread went to a core to avoid because no
+preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only woken, and
+`rest` for all others. The `maps` line gives the mappings the copier began to keep, used again and dropped during the
+mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed times of the whole
+copies, of their flush, hashes, conversion and second hashes, and of the mapping. The `hottest` line gives the hottest
+of the 24 sensors at the mark's start and at its end, each as group, TSENS block, sensor and tenths of a degree, then
+the hottest CPU and GPU reading of the mark, the reads and those at 90 degrees or more. The two `waits` lines take all
+sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms after the last one and those 25 to 100 ms
+after it: the frames, the time the thread did not run, the time it slept, and the six threads that ended most of it,
+each as name, process, thread and kind of wait, then the number and the time of the sleeps in ms. Process -1 stands for
+an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait were seen between two frames, or 23 in
+the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The log's slots repeat
+the `maps`, `copies`, `hottest` and `waits` lines in turn as `[mark]` rows until the end, since the message buffer loses
+them within half a minute of a busy system. During a mark the kernel reads the temperatures and the clocks once a
+second: the fourth line also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or
+more, and the lowest clock of each domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100
+degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark ends early, so its lines
+cover a shorter time. Scripts 2 to 4 touch nothing until `kern.tb321fu_tour_size` is 1: without it each touch prints
+`tb321fu tour: skipped` with `display size not set`. A touch whose place counts from a window prints `not in the window`
+until `kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts outside the
+window, or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any
+user may write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch
+the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and
+prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1343,16 +1343,18 @@ panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes even
 AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2, 3 and 4 the job first
 looks at the display's size at 385 s and sets 800x1280 points, or 1280x800 with `fb-turn`, for the session when another
 one is saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
-`kern.tb321fu_tour_size` to 1. With 3 the job then reads the place of the System Settings window from macOS's window
-list, at 419 s and once more at 457.5 s, and writes it to `kern.tb321fu_tour_window`, so the script's touches in that
-window find it wherever it opened. Before each read it writes a window of one point, so a touch after a failed read is
-skipped. The saved size stays and comes back at the next login. Before each step the job reads `kern.tb321fu_heat` and
-skips the step at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and
-closes the window at 100 degrees. The result, one word or error for each step and for the last one also `tap 399 219`,
-`tap none in 1598x998` with whether this window or another lay on top at that place when it opened and at the end, and
-the count of each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id.
-The package run opens both windows for a second on its runner, finds its own window in the window list, reads a click of
-its own at 399, 219, and runs the job there as at login, where it has to write `off` within 2 s.
+`kern.tb321fu_tour_size` to 1. With 3 and `fb-turn` it opens the Desktop & Dock page at 418.2 s, or up to 7 s later once
+System Settings runs, so that each start scrolls the same page. The picture `settings` shows whether it opened. With 3
+it then reads the place of the System Settings window from macOS's window list, at 419 s and once more at 457.5 s, and
+writes it to `kern.tb321fu_tour_window`, so the script's touches in that window find it wherever it opened. Before each
+read it writes a window of one point, so a touch after a failed read is skipped. The saved size stays and comes back at
+the next login. Before each step the job reads `kern.tb321fu_heat` and skips the step at 90 degrees or more or with no
+value. The job reads it once a second while a window is open too, and closes the window at 100 degrees. The result, one
+word or error for each step and for the last one also `tap 399 219`, `tap none in 1598x998` with whether this window or
+another lay on top at that place when it opened and at the end, and the count of each event type it got, or the error,
+goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens both windows for a second on
+its runner, finds its own window in the window list, reads a click of its own at 399, 219, looks up that System Settings
+takes the address of the page, and runs the job there as at login, where it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
 with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local

@@ -22,6 +22,8 @@ const USUAL_AT = 385000
 const WINDOW_AT = [419000, 457500]
 const WINDOW_WAIT = 7000
 const SETTINGS = 'com.apple.systempreferences'
+const PAGE = 'x-apple.systempreferences:com.apple.Desktop-Settings.extension'
+const PAGE_AT = 418200
 const BEFORE = 3000
 const AFTER = 1000
 const HOT = 900
@@ -274,11 +276,29 @@ function point(place) {
     shell.doShellScript(`/usr/sbin/sysctl kern.tb321fu_tour_window='${place.join(' ')}'`)
 }
 
+function settings() {
+    return ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(SETTINGS))
+        .map((app) => app.processIdentifier)
+}
+
+function page() {
+    sleepUntil(PAGE_AT)
+    while (!settings().length && uptime() < PAGE_AT + WINDOW_WAIT) {
+        sleepUntil(uptime() + 500)
+    }
+    if (!settings().length) {
+        throw new Error('System Settings is not open')
+    }
+    if (!$.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(PAGE))) {
+        throw new Error('the page did not open')
+    }
+    return 'ok'
+}
+
 function aimed(at) {
     sleepUntil(at)
     point([0, 0, 1, 1])
-    const read = () => placed(ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(SETTINGS))
-        .map((app) => app.processIdentifier), 0)
+    const read = () => placed(settings(), 0)
     let place = read()
     while (!place && uptime() < at + WINDOW_WAIT) {
         sleepUntil(uptime() + 500)
@@ -368,6 +388,10 @@ function run(argv) {
         if (read !== '399 219') {
             throw new Error(`a click at 399 219 reads ${read}`)
         }
+        const handler = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString(PAGE))
+        if (handler.isNil() || ObjC.unwrap(handler.lastPathComponent) !== 'System Settings.app') {
+            throw new Error('System Settings does not take the page')
+        }
         const shown = open('small')
         try {
             sleepUntil(uptime() + 500)
@@ -388,8 +412,9 @@ function run(argv) {
     }
     const first = number === 1 ? [] : [told('usual', usual)]
     if (number > 2) {
+        const pages = number === 3 && TURNED ? [told('page', page)] : []
         const windows = number === 3 ? WINDOW_AT.map((at) => told('window', () => aimed(at))) : []
-        return save([...first, ...windows].join(', '))
+        return save([...first, ...pages, ...windows].join(', '))
     }
     const kept = number === 2
     const plan = kept ? KEPT : RESIZES

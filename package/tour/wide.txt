@@ -2,7 +2,7 @@
 405000 tap 400 240 100
 408000 tap 2000 2120 100
 408000 mark open-a 10000
-425000 picture settings
+427000 picture settings
 433000 drag in 7200 10800 7200 3800 1000 11000
 433000 mark scroll-a 10000
 450000 picture scrolled
