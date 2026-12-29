@@ -29,6 +29,7 @@ extern "C" void native_tb321fu_tour_start(void);
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
+extern "C" int native_tb321fu_note(const char *text);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
 }
@@ -40,7 +41,7 @@ static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const size_t kRowBytes = 480;
-static const uint32_t kRows = 64;
+static const uint32_t kRows = 64, kNotes = 24;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -52,6 +53,8 @@ struct Counts {
 
 static char markRows[kRows][kRowBytes];
 static uint32_t markRowCount;
+static char noteRows[kNotes][kRowBytes];
+static uint32_t noteCount;
 
 static tour::Script script;
 static const tour::Step *touching;
@@ -335,10 +338,28 @@ void native_tb321fu_mark_row(const char *row)
 uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
 {
     const uint32_t count = __atomic_load_n(&markRowCount, __ATOMIC_ACQUIRE), kept = count < kRows ? count : kRows;
-    if (kept) {
-        snprintf(row, bytes, "[mark] %s", markRows[(count - kept + index % kept) % kRows]);
+    const uint32_t all = kept + __atomic_load_n(&noteCount, __ATOMIC_ACQUIRE), at = all ? index % all : 0;
+    if (at < kept) {
+        snprintf(row, bytes, "[mark] %s", markRows[(count - kept + at) % kRows]);
+    } else if (all) {
+        snprintf(row, bytes, "[note] %s", noteRows[at - kept]);
     }
-    return kept;
+    return all;
+}
+
+int native_tb321fu_note(const char *text)
+{
+    const uint32_t at = noteCount;
+    if (!text[0]) {
+        return EINVAL;
+    }
+    if (at >= kNotes) {
+        return ENOSPC;
+    }
+    strlcpy(noteRows[at], text, sizeof(noteRows[at]));
+    __atomic_store_n(&noteCount, at + 1, __ATOMIC_RELEASE);
+    printf("tb321fu note: %s\n", text);
+    return 0;
 }
 
 int native_tb321fu_tour_size(int *value, int set)

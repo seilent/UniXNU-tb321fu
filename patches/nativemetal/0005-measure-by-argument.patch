@@ -7,24 +7,25 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  struct NMV2Xr10Answer {
      BOOL formats;
      char argument[24];
-+    BOOL measured;
++    BOOL measured, slow;
  };
  
  static const NMV2Xr10Answer &nm_v2_xr10_answer(void) {
 -    static NMV2Xr10Answer sAnswer = {YES, "absent"};
-+    static NMV2Xr10Answer sAnswer = {YES, "absent", NO};
++    static NMV2Xr10Answer sAnswer = {YES, "absent", NO, NO};
      static dispatch_once_t sOnce;
      dispatch_once(&sOnce, ^{
          char args[1024] = {};
-@@ -1132,6 +1133,7 @@
+@@ -1132,6 +1133,8 @@
                  sAnswer.formats = NO;
                  strlcpy(sAnswer.argument, "0", sizeof(sAnswer.argument));
              }
 +            if (strcmp(word, "tb321fu-measure=1") == 0) sAnswer.measured = YES;
++            if (strcmp(word, "tb321fu-measure=2") == 0) sAnswer.slow = YES;
          }
      });
      return sAnswer;
-@@ -1145,6 +1147,117 @@
+@@ -1145,6 +1148,127 @@
             answer.argument);
  }
  
@@ -42,6 +43,16 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
 +
 +static BOOL nm_v2_measured(void) {
 +    return nm_v2_xr10_answer().measured;
++}
++
++static BOOL nm_v2_slow_wanted(void) {
++    return nm_v2_xr10_answer().slow;
++}
++
++static const char *nm_v2_cost_name(NSString *label) {
++    static const char prefix[] = "com.apple.coreanimation.";
++    const char *name = label.UTF8String ?: "-";
++    return strncmp(name, prefix, sizeof(prefix) - 1u) == 0 ? name + sizeof(prefix) - 1u : name;
 +}
 +
 +static uint64_t nm_v2_cost_thread(void) {
@@ -142,7 +153,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  // Log each distinct (code, message) error once per process, so a refusal is visible even when the
  // client swallows the NSError (RenderBox, IconRendering, WebKit). Remembers up to 256 messages.
  static void nm_v2_note_error_once(const char *domain, NSInteger code, NSString *msg) {
-@@ -3776,7 +3889,7 @@
+@@ -3776,7 +3900,7 @@
      const BOOL hadIdleBeforeNoCopy = [self _hasIdleOrPendingIoSurfaceRoots];
      uint32_t effGpuAccess = effectiveWantRo ? 1u : 3u;
      NmV2ResourceInfo rootInfo{};
@@ -151,7 +162,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                                                NM_FMT_NONE, NM_LAYOUT_LINEAR,
                                                (uint32_t)pinBytes, 1, (uint32_t)pinBytes,
                                                pageBase, effGpuAccess, &effGpuAccess, &rootInfo);
-@@ -3786,7 +3899,7 @@
+@@ -3786,7 +3910,7 @@
          if (purged || hadIdleBeforeNoCopy) {
              effGpuAccess = effectiveWantRo ? 1u : 3u;
              rootInfo = NmV2ResourceInfo{};
@@ -160,7 +171,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                                                NM_FMT_NONE, NM_LAYOUT_LINEAR,
                                                (uint32_t)pinBytes, 1, (uint32_t)pinBytes,
                                                pageBase, effGpuAccess, &effGpuAccess, &rootInfo);
-@@ -3845,7 +3958,7 @@
+@@ -3845,7 +3969,7 @@
          int32_t rwAllocRc = rwResRc;
          if (rwRes) {
              effGpuAccess = 3u;
@@ -169,7 +180,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                                                  NM_FMT_NONE, NM_LAYOUT_LINEAR,
                                                  (uint32_t)pinBytes, 1, (uint32_t)pinBytes,
                                                  pageBase, 3u, &effGpuAccess, &rootInfo);
-@@ -5466,7 +5579,7 @@
+@@ -5466,7 +5590,7 @@
      // fence waits (`nm_v2_wait_fence`) can never invert lock ordering with `_releaseIoSurfaceRoot:`.
      NmV2ResourceInfo rootInfo{};
      uint32_t effGpuAccess = effWantRo ? 1u : 3u;
@@ -178,7 +189,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          _dev, NM_RES_EXTERNAL_IOSURFACE, totalPinBytes, 4096, fmt, NM_LAYOUT_LINEAR,
          width, height, bpr, pageAlignedBase, effGpuAccess, &effGpuAccess, &rootInfo);
      if (rc != NM_V2_OK && rootInfo.token_id == 0 &&
-@@ -5481,7 +5594,7 @@
+@@ -5481,7 +5605,7 @@
              [_ioSurfaceRootCond unlock];
              effGpuAccess = effWantRo ? 1u : 3u;
              rootInfo = NmV2ResourceInfo{};
@@ -187,7 +198,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                  _dev, NM_RES_EXTERNAL_IOSURFACE, totalPinBytes, 4096, fmt, NM_LAYOUT_LINEAR,
                  width, height, bpr, pageAlignedBase, effGpuAccess, &effGpuAccess, &rootInfo);
          }
-@@ -6920,6 +7033,8 @@
+@@ -6920,6 +7044,8 @@
                                   batch:(NmV2CommandBatch *)batch
                                outFence:(uint64_t *)outFence
                              outFaulted:(BOOL *)outFaulted {
@@ -196,7 +207,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      if (outFence) *outFence = 0ULL;
      if (outFaulted) *outFaulted = NO;
      if (!_dev || !batch) return NM_V2_ERR_BACKEND;
-@@ -7169,6 +7284,7 @@
+@@ -7169,6 +7295,7 @@
                      r->_physRange.byteExtent > (uint64_t)allocSize - r->_physRange.relOffset) {
                      copyOk = NO;
                  } else {
@@ -204,7 +215,16 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                      const uint8_t *srcBase = (const uint8_t *)surfBase + r->_physRange.relOffset;
                      uint8_t *dstBase = (uint8_t *)r->_res.cpu_ptr;
                      for (size_t y = 0; y < r->_planeHeight; ++y) {
-@@ -10088,6 +10204,7 @@
+@@ -9871,6 +9998,8 @@
+     BOOL _retainedReferences;
+     uint32_t _diagDrawCount;
+     uint32_t _diagDispatchCount;
++    size_t _slowUsed;
++    char _slowPasses[384];
+     uint32_t _diagLastRpW;
+     uint32_t _diagLastRpH;
+     uint32_t _diagLastRpMrt;
+@@ -10088,6 +10217,7 @@
      uint32_t _primitiveRestartIndex;
      BOOL _hasDrawnInPass;
      BOOL _ended;
@@ -212,7 +232,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      // nm03 P0-4 (Switch UseMemo): Direct-mapped per-encoder useResource: deduplication cache
      // (strictly for non-faultable owned resources; keyed by ptr + token_id/gen + plane1 token_id/gen).
      struct {
-@@ -12646,6 +12763,7 @@
+@@ -12646,6 +12776,7 @@
              withBytes:(const void *)pixelBytes
            bytesPerRow:(NSUInteger)bytesPerRow
          bytesPerImage:(NSUInteger)bytesPerImage {
@@ -220,7 +240,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      if (_isImmutableGpuRo || _layout == NM_LAYOUT_UBWC_4 || (_desc && _desc.sampleCount > 1)) {
          return;
      }
-@@ -18759,6 +18877,7 @@
+@@ -18759,6 +18890,7 @@
  - (void)setResponsibleProcess:(pid_t)pid { _responsiblePid = pid; }
  - (void)_commitBuffer:(NMV2CommandBuffer *)cb preferInline:(BOOL)preferInline {
      if (!cb) return;
@@ -228,7 +248,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      [cb _runCommitTimeUboCopies];
      NSArray<NMV2ResidencySet *> *queueSets = nil;
      NMV2_LOCK(self) {
-@@ -19892,6 +20011,7 @@
+@@ -19892,6 +20024,7 @@
              if (outErr) *outErr = nm_make_error(NM_V2_ERR_BACKEND, @"IOSurfaceLock(RO) failed during deferred UBO copy");
              return NO;
          }
@@ -236,7 +256,23 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          memcpy((uint8_t *)dc->_dstBo->_res.cpu_ptr + dc->_dstOff,
                 (const uint8_t *)buf->_res.cpu_ptr + dc->_srcOff, dc->_copyBytes);
          if (buf->_iosurface) IOSurfaceUnlock(buf->_iosurface, kIOSurfaceLockReadOnly, nullptr);
-@@ -21386,6 +21506,7 @@
+@@ -20400,6 +20533,15 @@
+         [_pendingEventSignals removeAllObjects];
+         [_pendingEventWaits removeAllObjects];
+     }
++    static std::atomic<double> sLastEnd{0.0};
++    const double began = nm_v2_slow_wanted() ? std::max((double)_kernelEndTime, sLastEnd.exchange(nowSec)) : nowSec;
++    const double slowMs = (nowSec - began) * 1000.0;
++    if (slowMs > 30.0) {
++        os_log(nm_v2_os_log(),
++               "nmv2-slow %u ms from %u ms, fence %llu, draws %u dispatches %u grid %ux%u of %ux%u%{public}s",
++               (uint32_t)slowMs, (uint32_t)(began * 1000.0), (unsigned long long)_fenceValue, _diagDrawCount,
++               _diagDispatchCount, _diagMaxCsGridX, _diagMaxCsGridY, _diagMaxCsTpgX, _diagMaxCsTpgY, _slowPasses);
++    }
+     // Signal encoded events whether or not the command buffer succeeded: waiters observe the failure through
+     // the command buffer's status/error, and an unsignalled event would block them until they time out.
+     if (signals.count > 0) {
+@@ -21386,6 +21528,7 @@
          [_queue _commitBuffer:self preferInline:preferInline];
          return;
      }
@@ -244,11 +280,11 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      [self _runCommitTimeUboCopies];
      [self _registerCommittedShadowWritesIfNeeded];
      BOOL shouldRun = NO;
-@@ -22653,6 +22774,13 @@
+@@ -22653,6 +22796,13 @@
      }
      enc->_renderWidth = derivedWidth;
      enc->_renderHeight = derivedHeight;
-+    if (nm_v2_measured()) {
++    if (nm_v2_measured() || nm_v2_slow_wanted()) {
 +        MTLRenderPassColorAttachmentDescriptor *first = desc.colorAttachments[0];
 +        enc->_costFormat = (uint32_t)first.texture.pixelFormat;
 +        enc->_costLoad = (uint32_t)first.loadAction;
@@ -258,7 +294,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      enc->_slots->viewports[0] = MTLViewport{0.0, 0.0, (double)derivedWidth, (double)derivedHeight, 0.0, 1.0};
      enc->_slots->scissors[0] = MTLScissorRect{0, 0, derivedWidth, derivedHeight};
      enc->_viewportCount = 1u;
-@@ -24228,6 +24356,8 @@
+@@ -24228,6 +24378,8 @@
                  return NO;
              }
              BOOL copyOk = NO;
@@ -267,7 +303,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
              if (dSr) {
                  void *db = IOSurfaceGetBaseAddress(dSurf);
                  const size_t da = IOSurfaceGetAllocSize(dSurf);
-@@ -24270,6 +24400,7 @@
+@@ -24270,6 +24422,7 @@
                      effBpr, effBpi, sPhysStart, samePhysSurf,
                      (size_t)rowBytes, (size_t)copyBy, (size_t)sourceSize.depth, forceBounce);
              }
@@ -275,7 +311,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
              nm_v2_unlock_iosurface_pair(lockPair);
              if (!copyOk) {
                  [st _endDirectCpuCacheScope:cpuScope writeRanges:{} writeExtraTokens:{}];
-@@ -24339,8 +24470,11 @@
+@@ -24339,8 +24492,11 @@
          }
          const uint8_t *srcBase = (const uint8_t *)s->_res.cpu_ptr + sourceOffset;
          uint8_t *stageBase = (uint8_t *)stage->_res.cpu_ptr;
@@ -289,7 +325,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          }
          if (s->_iosurface) IOSurfaceUnlock(s->_iosurface, kIOSurfaceLockReadOnly, nullptr);
          [st _endDirectCpuCacheScope:cpuScope writeRanges:{} writeExtraTokens:{}];
-@@ -28707,6 +28841,10 @@
+@@ -28707,6 +28863,17 @@
  - (void)endEncoding {
      if (_ended) return;
      _ended = YES;
@@ -297,10 +333,17 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
 +        nm_v2_cost_pass(_renderWidth, _renderHeight, _costFormat, _costLoad, _costStore,
 +                        _cmdBuf ? _cmdBuf->_diagDrawCount - _costDraws : 0u, self.label);
 +    }
++    if (_cmdBuf && nm_v2_slow_wanted()) {
++        const size_t used = _cmdBuf->_slowUsed, room = sizeof(_cmdBuf->_slowPasses);
++        const int added = snprintf(_cmdBuf->_slowPasses + used, room - used, ", %ux%u f%u l%u d%u %.32s", _renderWidth,
++                                   _renderHeight, _costFormat, _costLoad, _cmdBuf->_diagDrawCount - _costDraws,
++                                   nm_v2_cost_name(self.label));
++        if (added > 0) _cmdBuf->_slowUsed = std::min(used + (size_t)added, room - 1u);
++    }
      if (_slots) {
          if (_ownsSlots) {
              delete _slots;
-@@ -30253,6 +30391,7 @@
+@@ -30253,6 +30420,7 @@
                  NM_FMT_NONE, (uint32_t)allocBytes, 1u, (uint32_t)allocBytes, &viewInfo);
              if (vrc == NM_V2_OK && viewInfo.token_id != 0 && viewInfo.cpu_ptr) {
                  if (pointer) {
@@ -308,7 +351,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                      memcpy(viewInfo.cpu_ptr, pointer, length);
                      nm_v2_resource_mark_cpu_written(st->_dev, viewInfo.token_id, viewInfo.token_generation,
                                                      viewInfo.token_kind, viewInfo.token_flags);
-@@ -30327,7 +30466,8 @@
+@@ -30327,7 +30495,8 @@
          }
          if (info.cpu_ptr) {
              if (pointer) {
@@ -318,7 +361,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                  nm_v2_resource_mark_cpu_written(st->_dev, info.token_id, info.token_generation,
                                                  info.token_kind, info.token_flags);
              } else if (fromPool) {
-@@ -30367,6 +30507,7 @@
+@@ -30367,6 +30536,7 @@
          }
      }
      if (pointer && info.cpu_ptr) {

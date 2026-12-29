@@ -129,7 +129,7 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   rows, first half swap, held copies, held waits, copy parts, kept maps, copy fences, copy gpu waits, copy rows, copy
   band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
   scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
-  lines, of the log's `[show]`, `[start]`, `[touch]` and `[mark]` rows, the panic text of the copier, and the
+  lines, of the log's `[show]`, `[start]`, `[touch]`, `[mark]` and `[note]` rows, the panic text of the copier, and the
   `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so
   the display, its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings
   and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the
@@ -219,11 +219,16 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   command buffers of a thread a `nmv2-cost` line with the count, the wall time and the thread's CPU time of its memory
   imports, copies by the CPU into textures, new buffers, staged uniform buffers and shadow surfaces, and commits, and in
   three of every 256 command buffers a `nmv2-pass` line for up to four render passes with their size, format, load and
-  store action, draws and label. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's patches, the
-  driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and links them against the SDK's
-  frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes with IOGPU's install name and
-  the names the link needs, and the run stops when one of those names is not IOGPU's. The bundle is signed ad hoc with 4
-  KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and the IOGPU stub the link took.
+  store action, draws and label. With `tb321fu-measure=2` it logs none of these, but a `nmv2-slow` line for each command
+  buffer that ended more than 30 ms after its commit, or after the process's last one ended when that was later: that
+  time, the uptime it counts from, the fence, the draws, the dispatches and the grid of one of them, and the size,
+  format, load action, draws and label of its render passes, 383 characters at most. Work of a blit encoder is not in
+  the line. The fence is the one in the kernel's `metal long job` lines. The run builds Mesa's shader compiler at
+  UniXNU's pin with UniXNU's patches, the driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and
+  links them against the SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes
+  with IOGPU's install name and the names the link needs, and the run stops when one of those names is not IOGPU's. The
+  bundle is signed ad hoc with 4 KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and
+  the IOGPU stub the link took.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -372,9 +377,9 @@ that ended a multiple of 1/60 s after the previous frame's sleep ended, within 0
 `queued` counts the frames with 0, 1, 2 and more earlier frames not yet on the panel when the sleep ended. `off` is the
 whole time the thread did not run, and `after` the time from the end of the sleep to the frame, with later waits.
 `ticks` is the number of display ticks since the boot. The `[mark]` rows repeat what the last marks of the test script
-counted (below). The difference of two slots is what happened between them, over the last 34 minutes. The writer reads
-the GPT back every 30 rounds and stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors
-in a row.
+counted, and `[note]` rows what the log stream job noted (below). The difference of two slots is what happened between
+them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and stops for good with a `tb321fu log:`
+line when the GPT changed or after 3 write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -655,9 +660,9 @@ was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu t
 scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Scripts 2 to 4 touch nothing until
 `kern.tb321fu_tour_size` is 1: without it each touch prints `tb321fu tour: skipped` with `display size not set`.
 `patches/xnu-12377/tb321fu-tour-size.patch` adds that sysctl, which any user may write while such a script runs and
-nobody otherwise. Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or
-GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is
-skipped the same way.
+nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel reads the temperature, and at 90
+degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that
+starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1156,15 +1161,16 @@ GPU addon must carry the job beside the boot shim (Payload).
 Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
 stage of a rule, the rule holds for them too, `routine` without the console, the log stream, the trace arguments and
 `fb-half-checks`. 7y-restart and `routine` may carry `fb-turn=1` or `fb-turn=3` (Kernel), and no other stage takes it.
-All five may carry `fb-half-keep=0` and carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and
-names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
-`data-reset=1`; the other three test stages start from the Data store it leaves, which takes an image with the same Data
-seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
-which this port could not wake from; the payload check asks for it at these five. Their GPU addon also holds the two
-login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt`,
-`tour/shutdown.txt` and `tour/wide.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives
-UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
-its `arguments`.
+7y-restart may carry `tb321fu-measure=2`, with which the Metal device logs its slow command buffers (CI) and the log
+stream job puts them in the log window (USB console), and no other stage takes that value. All five may carry
+`fb-half-keep=0` and carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
+`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
+other three test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
+tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
+could not wake from; the payload check asks for it at these five. Their GPU addon also holds the two login jobs, and at
+7y-first to 7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt` and
+`tour/wide.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder
+the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1280,9 +1286,12 @@ of uptime on, the clock of the test script, in the script's third scroll. `tb321
 two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
 in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a driver, or
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
-still runs at 800 s is stopped. The job reads four files of the user's, the scale result, the mode list, that copy and
-the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this
-boot's session id. The report prints printable ASCII only.
+still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
+with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 24 of them, which the log
+window's slots repeat as `[note]` rows. The job reads four files of the user's, the scale result, the mode list, that
+copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
+this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login

@@ -4,6 +4,21 @@ case " $(/usr/sbin/sysctl -n kern.bootargs) " in
 *) exit 0 ;;
 esac
 
+bounded() {
+    ran=0
+    while [ "$ran" -lt 90 ] && kill -0 "$1" 2>/dev/null; do
+        /bin/sleep 1
+        ran=$((ran + 1))
+    done
+    waited=$((waited + ran))
+    if [ "$ran" -ge 90 ]; then
+        kill "$1" 2>/dev/null
+        /bin/sleep 2
+        kill -9 "$1" 2>/dev/null
+    fi
+    wait "$1" 2>/dev/null
+}
+
 login_log() {
     file=/private/var/ngpu/logstream/login.log
     launched=$(LC_ALL=C /bin/ps -o lstart= -p "$(/usr/bin/pgrep -o -x loginwindow)" 2>/dev/null)
@@ -13,19 +28,7 @@ login_log() {
     (umask 077 && exec /usr/bin/log show --start "$from" --style compact --predicate \
         'process IN {"loginwindow", "opendirectoryd", "authd", "securityd", "keybagd", "SecurityAgent"}' \
         >"$file" 2>&1) &
-    show=$!
-    ran=0
-    while [ "$ran" -lt 90 ] && kill -0 "$show" 2>/dev/null; do
-        /bin/sleep 1
-        ran=$((ran + 1))
-    done
-    waited=$((waited + ran))
-    if [ "$ran" -ge 90 ]; then
-        kill "$show" 2>/dev/null
-        /bin/sleep 2
-        kill -9 "$show" 2>/dev/null
-    fi
-    wait "$show" 2>/dev/null
+    bounded "$!"
     printf 'tb321fu login log: rc %d, from %s, stream from %s\n' "$?" "$from" "$stream"
     /usr/bin/awk -v attached="$attached" '
         BEGIN {
@@ -230,6 +233,24 @@ sample_result() {
     sample_lines "$1" "$2" "$3" "$kept.txt"
 }
 
+slow_jobs() {
+    case " $(/usr/sbin/sysctl -n kern.bootargs) " in
+    *" tb321fu-measure=2 "*) ;;
+    *) return ;;
+    esac
+    file=/private/var/ngpu/logstream/slow.log
+    /bin/rm -f "$file"
+    (umask 077 && exec /usr/bin/log show --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" --style compact \
+        --predicate 'eventMessage BEGINSWITH "nmv2-slow "' >"$file" 2>&1) &
+    bounded "$!"
+    rc=$?
+    LC_ALL=C /usr/bin/sed -n 's/.*nmv2-slow //p' "$file" | /usr/bin/sort -rn >"$file.sorted"
+    /usr/sbin/sysctl kern.tb321fu_note="command buffers over 30 ms: $(/usr/bin/grep -c . "$file.sorted"), log show rc $rc"
+    /usr/bin/sed -n 1,20p "$file.sorted" | while IFS= read -r line; do
+        /usr/sbin/sysctl kern.tb321fu_note="$(printf '%.470s' "$line")"
+    done
+}
+
 samples() {
     case " $(/usr/sbin/sysctl -n kern.bootargs) " in
     *" tb321fu-measure=1 "*) ;;
@@ -310,6 +331,7 @@ waited=60
     scale_result
     listed_modes
     saved_displays
+    slow_jobs
     counted=$(uptime_boot)
     case $counted in
     '' | *[!0-9]*) counted= ;;

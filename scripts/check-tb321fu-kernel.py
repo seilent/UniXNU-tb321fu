@@ -22,7 +22,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
            '_native_ufs_touch_error', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
-           '_native_tb321fu_tour_size', '_sysctl__kern_tb321fu_tour_size',
+           '_native_tb321fu_tour_size', '_sysctl__kern_tb321fu_tour_size', '_native_tb321fu_note',
+           '_sysctl__kern_tb321fu_note',
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_tb321fu_key_start', '_tb321fu_power_restart',
            '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest', '_tb321fu_wake_watched',
@@ -82,7 +83,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'%.24s, maps new %u used %u freed %u other drops %u\0',
         b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
         b'%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over %d %u\0',
-        b'tb321fu mark: %s\n', b'[mark] %s\0')
+        b'tb321fu mark: %s\n', b'[mark] %s\0', b'tb321fu note: %s\n', b'[note] %s\0')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n',
