@@ -1243,15 +1243,15 @@ stage of a rule, the rule holds for them too, `routine` without the console, the
 With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. All five may carry `fb-half-keep=0` and `tb321fu-app-protect=0` (Kernel),
-the first four also `tb321fu-kick=1` (USB console), and all five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their
-boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`.
-Only 7y-first carries `data-reset=1`; the other three test stages start from the Data store it leaves, which takes an
-image with the same Data seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so
-XNU refuses each sleep, which this port could not wake from; the payload check asks for it at these five. Their GPU
-addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store and `tour/kept.txt`,
-`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`.
-`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
-`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+the first four also `tb321fu-kick=1` and `tb321fu-dock=1` (USB console), and all five carry `tb321fu-hold=1` and
+`cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
+`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from the Data
+store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
+`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
+for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store
+and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of
+`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
+from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1370,7 +1370,7 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 64 of them, four for the voltages
-of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and twenty-one of the kept
+of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and twenty-two of the kept
 store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the
 scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
 file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
@@ -1429,7 +1429,11 @@ report that names no program is taken again at the next start if it is still the
 `tb321fu-kick=1` it starts `guidedbrowsingd` through launchd every 2 s from 45 to 165 s of uptime and ends that process
 each time, which repeats the start of a program of the App volume while the desktop comes up. At the end it starts the
 program once more and leaves it running. The `kick:` notes give the first start, the number of starts and tries,
-launchd's last two answers and the process ids. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and
+launchd's last two answers and the process ids. With `tb321fu-dock=1` it asks for Safari at 220 s of uptime as the
+logged in user, ends the Dock once, which launchd starts again, and asks once more, 17 s at most each time. The `dock
+restart:` note gives the Dock's old and new process id and both answers: where LaunchServices has Safari, as `default`,
+`cryptex` or `elsewhere`, whether the `Info.plist` at the default path can be read, and the kind macOS gives that path.
+Without a first answer the Dock is left alone. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and
 free on Data, the files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which
 loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of this boot for each program, by name
 alone. Report folders it cannot read count as errors. The `crash:` notes, up to four, hold the newest crash report of

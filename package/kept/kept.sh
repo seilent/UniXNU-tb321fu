@@ -140,6 +140,54 @@ kick_notes() {
     note "kick: $started starts in $tries tries, last rc $rc, then rc $?, pids$pids"
 }
 
+dock_ask() {
+    said=/private/var/db/tb321fu-dock
+    /bin/rm -f "$said"
+    (umask 077 && exec /bin/launchctl asuser "$1" /usr/bin/sudo -n -H -u "#$1" /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("AppKit")
+        const app = "/System/Cryptexes/App/System/Applications/Safari.app", key = "NSURLLocalizedTypeDescriptionKey"
+        const place = (path) => path === app ? "default" :
+            /\/Preboot\/Cryptexes\/App\/System\/Applications\/Safari\.app$/i.test(path) ? "cryptex" : "elsewhere"
+        const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier("com.apple.Safari")
+        console.log(`- LaunchServices has ${url.isNil() ? "none" : place(ObjC.unwrap(url.path))}`)
+        const readable = $.NSFileManager.defaultManager.isReadableFileAtPath(`${app}/Contents/Info.plist`)
+        console.log(`- Info.plist ${readable ? "" : "not "}readable`)
+        const values = $.NSURL.fileURLWithPath(app).resourceValuesForKeysError($([key]), null)
+        const kind = values.isNil() ? values : values.objectForKey(key)
+        console.log(`- kind ${kind.isNil() ? "none" : ObjC.unwrap(kind)}`)' >"$said" 2>&1) &
+    bounded "$!" 15
+    printf 'rc %d%s' "$?" "$(/usr/bin/sed -n 's/^- /, /p' "$said" | /usr/bin/tr -d '\n')"
+    /bin/rm -f "$said"
+}
+
+dock_again() {
+    wait_until 220
+    user=$(/usr/bin/stat -f %u /dev/console) fresh= waited=0
+    case $user in
+    '' | 0)
+        note 'dock restart: no user at the console'
+        return
+        ;;
+    esac
+    before=$(dock_ask "$user")
+    case $before in
+    'rc 0'*) ;;
+    *)
+        note "dock restart: not done, asked with $before"
+        return
+        ;;
+    esac
+    pid=$(/usr/bin/pgrep -o -x -u "$user" Dock)
+    [ -z "$pid" ] || kill "$pid"
+    while [ "$waited" -lt 20 ]; do
+        /bin/sleep 1
+        waited=$((waited + 1)) fresh=$(/usr/bin/pgrep -o -x -u "$user" Dock)
+        [ -z "$fresh" ] || [ "$fresh" = "$pid" ] || break
+    done
+    /bin/sleep 5
+    note "dock restart: before $before; pid ${pid:-none} to ${fresh:-none}, $waited s; after $(dock_ask "$user")"
+}
+
 stall_read() {
     said=/private/var/db/tb321fu-stall report=$1 how='as saved'
     /bin/rm -f "$said" "$said.text"
@@ -426,6 +474,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     while IFS= read -r line; do say "items $line"; done &
 if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
+    case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     {
         wait_until 110
         stall_notes

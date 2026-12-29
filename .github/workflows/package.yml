@@ -410,6 +410,8 @@ jobs:
               wrong.append({**given, 'tb321fu-app-protect': '1'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-kick': '1'})
               wrong.append({**given, 'tb321fu-kick': '0'})
+              (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-dock': '1'})
+              wrong.append({**given, 'tb321fu-dock': '0'})
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}
@@ -913,8 +915,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded wait_until kick_notes data_note store_notes crash_notes stall_read stall_notes \
-            tile_note container_note persona_note deletion_note memory_notes file_note; do
+          for name in note bounded wait_until kick_notes dock_ask dock_again data_note store_notes crash_notes \
+            stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -1002,6 +1004,10 @@ jobs:
           tail -n 2 "$work/notes" | sed -n 1p | grep -E 'kept, kick: first start [0-9]+ at 16[0-9] s, try 1$'
           tail -n 1 "$work/notes" | grep -E 'kept, kick: [2-9] starts in [2-9] tries, last rc 0, then rc 0, pids( [0-9]+)+$'
           pkill -f "^$work/bin/guidedbrowsingd\$"
+          sudo env NOTES="$work/notes" boot=$(($(date +%s) - 220)) sh -c '. "$1"; dock_again' notes "$work/notes.sh"
+          asked='rc 0, LaunchServices has (default|cryptex|elsewhere), Info\.plist readable, kind [^,;]+'
+          tail -n 1 "$work/notes" | tee /dev/stderr |
+            grep -E "kept, dock restart: before $asked; pid [0-9]+ to [0-9]+, [0-9]+ s; after $asked\$"
           reports=$work/reports
           mkdir "$reports"
           sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"
