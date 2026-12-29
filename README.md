@@ -1311,9 +1311,9 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 40 of them, four for the voltages
-of the CPU clocks and nine of the kept store's job (below), which the log window's slots repeat as `[note]` rows. The
-job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192,
-65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
+of the CPU clocks and ten of the kept store's job (below), which the log window's slots repeat as `[note]` rows. The job
+reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536
+and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
 printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
@@ -1370,7 +1370,11 @@ log of this boot are about a deleted container, with the first two; with `tb321f
 Reading the folders ends after 32 s at the latest and the log query after 152 s. At 430 s of uptime, before the long
 scroll of `wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages
 swapped in and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time
-since they started, added up by name. The notes are written at most once in a boot: a job that launchd starts again
+since they started, added up by name. Without `fb-turn` and `tb321fu-heat-test=` it looks at 454 s, after the marks of
+`restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at
+most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
+everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
+and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
 writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3 or 4 it restarts or shuts down at
 780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those

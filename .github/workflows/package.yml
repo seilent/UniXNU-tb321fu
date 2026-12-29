@@ -904,7 +904,7 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded data_note store_notes container_note deletion_note memory_notes; do
+          for name in note bounded data_note store_notes container_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -949,6 +949,15 @@ jobs:
           [ "$(row deletion_note)" = "$rows 1 of 2 messages, log show rc 0; [com.apple.containermanager:x] DELETED: [~/b] (c)" ]
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           [ "$(row deletion_note)" = "$rows 0 of 0 messages, log show rc 137" ]
+          disk=$work/disk
+          mkdir -p "$disk/private/var/db/one/two/three" "$disk/Users/one"
+          dd if=/dev/zero of="$disk/private/var/db/one/two/three/big" bs=1048576 count=70 2>/dev/null
+          dd if=/dev/zero of="$disk/Users/one/big" bs=1048576 count=66 2>/dev/null
+          dd if=/dev/zero of="$disk/private/var/db/small" bs=1048576 count=60 2>/dev/null
+          sync
+          sed -i '' "s#/System/Volumes/Data#$disk#g" "$work/notes.sh"
+          rows='kern.tb321fu_note=kept, new files over 64 MiB:'
+          [ "$(row file_note)" = "$rows 2 with find rc 0,70 MiB in /private/var/db/one,66 MiB in /Users" ]
           [ "$(cd "$work" && echo tb321fu-*)" = tb321fu-containers ]
       - name: Sample lines
         id: sample

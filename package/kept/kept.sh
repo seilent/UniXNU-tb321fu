@@ -119,6 +119,29 @@ memory_notes() {
         /usr/bin/sed -n 1,10p | /usr/bin/paste -s -d , -)"
 }
 
+file_note() {
+    found=/private/var/db/tb321fu-files
+    (umask 077 && exec /usr/sbin/taskpolicy -b /usr/bin/find -x /System/Volumes/Data -type f -size +64M \
+        -newermt "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" -exec /usr/bin/stat -f '%b %N' {} \; \
+        >"$found" 2>/dev/null) &
+    bounded "$!" 20
+    rc=$?
+    note "new files over 64 MiB: $(/usr/bin/awk -v rc="$rc" -v top=/System/Volumes/Data '
+        index($2, top "/") != 1 { next }
+        { size = $1 / 2048; sub(/^[0-9]+ /, ""); path = substr($0, length(top) + 1)
+          count = split(path, part, "/"); folder = ""
+          for (n = 2; n < count && n < 6; n++) folder = folder "/" part[n]
+          if (path ~ /^\/Users\//) folder = "/Users"
+          if (path ~ /^\/private\/var\/folders\//) folder = "/private/var/folders"
+          if (path ~ /^\/private\/tmp\//) folder = "/private/tmp"
+          if (folder == "") folder = "/"
+          used[folder] += size; files++ }
+        END { printf "%d with find rc %d\n", files, rc; fflush()
+              for (folder in used) printf "%d MiB in %s\n", used[folder], folder | "/usr/bin/sort -rn" }' "$found" |
+        /usr/bin/sed -n 1,7p | /usr/bin/paste -s -d , -)"
+    /bin/rm -f "$found"
+}
+
 uptime_boot() {
     /usr/bin/osascript -l JavaScript -e 'ObjC.import("Foundation")
         Math.round(Date.now() / 1000 - $.NSProcessInfo.processInfo.systemUptime)'
@@ -166,6 +189,13 @@ if [ -z "$noted" ]; then
         esac
         wait_until 430
         memory_notes
+        case $arguments in
+        *" fb-turn="* | *" tb321fu-heat-test="*) ;;
+        *)
+            wait_until 454
+            file_note
+            ;;
+        esac
     } &
 fi
 case $arguments in
