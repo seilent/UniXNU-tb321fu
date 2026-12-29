@@ -904,13 +904,44 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          sed -n '/^note() {$/,/^}$/p; /^store_notes() {$/,/^}$/p' device/package/kept/kept.sh |
-            sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
+          for name in note bounded store_notes container_note deletion_note; do
+            sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
+          done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
           NOTES=$work/notes boot=$(date -v-1H +%s) sh -c '. "$1"; store_notes' notes "$work/notes.sh"
           cat "$work/notes"
           [ "$(grep -c '^kern\.tb321fu_note=kept, ' "$work/notes")" = 4 ] && [ "$(grep -c . "$work/notes")" = 4 ]
           grep -Eqx 'kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free' "$work/notes"
+          home=$work/home/one/Library
+          mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
+          sed -i '' "s#/Users/\* /private/var/root#$work/home/* $work/root#; s#/private/var/db/tb321fu-#$work/tb321fu-#
+            s#/usr/bin/log show#sh $work/log#; s#bounded \"\$!\" 150#bounded \"\$!\" 3#" "$work/notes.sh"
+          row() {
+            NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
+            tail -n 1 "$work/notes"
+          }
+          rows='kern.tb321fu_note=kept, containers:' none='gone 0, other inode 0'
+          [ "$(row container_note)" = "$rows 5 now, 0 at the last start, $none, new 5, errors 0, folders 3" ]
+          mv "$home/Containers/one" "$work/one"
+          mkdir "$home/Containers/one"
+          rmdir "$home/Containers/two"
+          [ "$(row container_note)" = "$rows 4 now, 5 at the last start, gone 1, other inode 1, new 0, errors 0, folders 3$(
+            ); gone: two; other inode: one" ]
+          [ "$(row container_note)" = "$rows 4 now, 4 at the last start, $none, new 0, errors 0, folders 3" ]
+          chmod 000 "$home/Containers"
+          row container_note | grep 'errors [1-9]' >/dev/null
+          chmod 755 "$home/Containers"
+          [ "$(row container_note)" = "$rows 4 now, 4 at the last start, $none, new 0, errors 0, folders 3" ]
+          [ "$(stat -f %Lp "$work/tb321fu-containers")" = 600 ]
+          rows='kern.tb321fu_note=kept, container deletions:'
+          printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
+            '2026-12-29 12:00:01.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] ready' \
+            '2026-12-29 12:00:02.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] DELETED: [/Users/a/b] (c)' \
+            '2026-12-29 12:00:03.000 Df other[8:1e] [x:x] containermanagerd[9] is deleting' LOG >"$work/log"
+          [ "$(row deletion_note)" = "$rows 1 of 2 messages, log show rc 0; [com.apple.containermanager:x] DELETED: [~/b] (c)" ]
+          printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
+          [ "$(row deletion_note)" = "$rows 0 of 0 messages, log show rc 137" ]
+          [ "$(cd "$work" && echo tb321fu-*)" = tb321fu-containers ]
       - name: Sample lines
         id: sample
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||

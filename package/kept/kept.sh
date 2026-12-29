@@ -16,17 +16,90 @@ note() {
     /usr/sbin/sysctl kern.tb321fu_note="$(printf '%.400s' "kept, $*")" >/dev/null
 }
 
+bounded() {
+    ran=0
+    while [ "$ran" -lt "$2" ] && kill -0 "$1" 2>/dev/null; do
+        /bin/sleep 1
+        ran=$((ran + 1))
+    done
+    if [ "$ran" -ge "$2" ]; then
+        kill "$1" 2>/dev/null
+        /bin/sleep 2
+        kill -9 "$1" 2>/dev/null
+    fi
+    wait "$1" 2>/dev/null
+}
+
 store_notes() {
     note "data $(/bin/df -k /private/var | /usr/bin/awk 'NR == 2 { print $3 " KiB used, " $4 " free" }')"
     note "keybags: $(/bin/ls -lT /private/var/db/keybags 2>&1 | /usr/bin/awk 'NF > 8 { print $NF, $5, $6, $7, $8; next }
         !/^total/' |
         /usr/bin/paste -s -d , -)"
-    note "usermanagerd: $(/bin/ps -axo pid=,etime=,comm= | /usr/bin/awk '/usermanagerd$/ { print $1, $2 }' |
-        /usr/bin/paste -s -d , -)"
+    note "usermanagerd: $(/bin/ps -axwwo pid=,etime=,comm= | /usr/bin/awk '/usermanagerd$/ { print $1, $2 }' |
+        /usr/bin/paste -s -d , -)$(/bin/ps -axwwo etime=,comm= |
+        /usr/bin/awk -v up="$(($(/bin/date +%s) - boot))" '
+            { count = split($1, part, "[-:]"); age = 0
+              for (n = 1; n <= count; n++) age = age * (count - n == 2 && count == 4 ? 24 : 60) + part[n]
+              name = $0; sub(/.*\//, "", name) }
+            name == "loginwindow" || name == "Dock" || name == "Finder" { printf "; %s at %d s", name, up - age }')"
     note "crash reports: $(/usr/bin/find /Library/Logs/DiagnosticReports /Users/*/Library/Logs/DiagnosticReports \
-        -name '*.ips' -newermt "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" 2>/dev/null |
-        /usr/bin/sed 's|.*/||; s/-20[0-9][0-9]-.*//' | /usr/bin/sort | /usr/bin/uniq -c | /usr/bin/sort -rn |
-        /usr/bin/awk '{ $1 = $1; print }' | /usr/bin/paste -s -d , -)"
+        -name '*.ips' -newermt "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" 2>&1 | /usr/bin/awk '
+            /^find: .*No such file/ { next }
+            /^find: / { errors++; next }
+            { sub(/.*\//, ""); sub(/-20[0-9][0-9]-.*/, ""); count[$0]++ }
+            END { printf "errors %d\n", errors; fflush()
+                  for (name in count) print count[name], name | "/usr/bin/sort -rn" }' | /usr/bin/paste -s -d , -)"
+}
+
+container_note() {
+    list=/private/var/db/tb321fu-containers
+    /bin/rm -f "$list.new" "$list.err"
+    set --
+    for home in /Users/* /private/var/root; do
+        for kind in Containers 'Group Containers' 'Daemon Containers'; do
+            [ ! -d "$home/Library/$kind" ] || set -- "$@" "$home/Library/$kind"
+        done
+    done
+    (umask 077 && exec /usr/bin/find "$@" -mindepth 1 -maxdepth 1 -type d -exec /usr/bin/stat -f '%i %N' {} + \
+        >"$list.new" 2>"$list.err") &
+    bounded "$!" 30
+    rc=$?
+    errors=$(/usr/bin/grep -c . "$list.err")
+    [ "$rc" = 0 ] || [ "$errors" != 0 ] || errors=1
+    note "containers: $(/usr/bin/awk -v saved="$list" -v errors="$errors" -v folders="$#" '
+        function add(names, path) { sub(/.*\//, "", path); return names (names == "" ? "" : ", ") path }
+        BEGIN { while ((getline line < saved) > 0) { at = index(line, " ")
+                    was[substr(line, at + 1)] = substr(line, 1, at - 1); before++ } }
+        { at = index($0, " "); path = substr($0, at + 1); now++
+          if (!(path in was)) { fresh++; next }
+          if (was[path] != substr($0, 1, at - 1)) { moved++; other = add(other, path) }
+          delete was[path] }
+        END { for (path in was) { lost++; gone = add(gone, path) }
+              printf "%d now, %d at the last start, gone %d, other inode %d, new %d, errors %d, folders %d", now,
+                  before, lost, moved, fresh, errors, folders
+              if (lost) printf "; gone: %s", gone
+              if (moved) printf "; other inode: %s", other }' "$list.new")"
+    if [ "$errors" = 0 ] && [ -s "$list.new" ]; then
+        /bin/mv "$list.new" "$list"
+    fi
+    /bin/rm -f "$list.new" "$list.err"
+}
+
+deletion_note() {
+    said=/private/var/db/tb321fu-deletions
+    /bin/rm -f "$said"
+    (umask 077 && exec /usr/bin/log show --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" --style compact \
+        --predicate 'process BEGINSWITH "containermanager"' >"$said" 2>&1) &
+    bounded "$!" 150
+    rc=$?
+    note "container deletions: $(/usr/bin/awk -v rc="$rc" '
+        !/^[^[]*containermanager[^[]*\[/ { next }
+        { all++ }
+        !/deleting|DELETED:/ { next }
+        { sub(/^[^[]*\[[^]]*\] */, ""); gsub(/\/Users\/[^\/]*/, "~")
+          if (++count < 3) row = row "; " substr($0, 1, 150) }
+        END { printf "%d of %d messages, log show rc %d%s", count, all, rc, row }' "$said")"
+    /bin/rm -f "$said"
 }
 
 uptime_boot() {
@@ -48,11 +121,13 @@ case $boot in
     ;;
 esac
 /bin/rm -f "$load"
+noted=1
 count=$(($(/usr/bin/grep -c '^boot ' "$file" 2>/dev/null) + 1))
 session=$(/usr/sbin/sysctl -n kern.bootsessionuuid)
 if ! /usr/bin/grep -qs "^boot [0-9]* $session " "$file"; then
     printf 'boot %d %s %s\n' "$count" "$session" "$(/bin/date '+%Y-%m-%d %H:%M:%S')" >>"$file"
     /bin/sync
+    noted=
 fi
 /usr/bin/grep '^boot ' "$file" | while IFS= read -r line; do say "$line"; done
 say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "$file" | /usr/bin/tail -n 1)"
@@ -63,10 +138,17 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     { item = item $0 "\n" }
     END { if (item ~ /tb321fu/) printf "%s", item }' | /usr/bin/head -n 160 |
     while IFS= read -r line; do say "items $line"; done &
-{
-    wait_until 180
-    store_notes
-} &
+if [ -z "$noted" ]; then
+    {
+        wait_until 180
+        store_notes
+        container_note
+        case $arguments in
+        *" tb321fu-heat-test="*) ;;
+        *) deletion_note ;;
+        esac
+    } &
+fi
 case $arguments in
 *" uefi-watchdog-hang="*)
     wait_until 1200
