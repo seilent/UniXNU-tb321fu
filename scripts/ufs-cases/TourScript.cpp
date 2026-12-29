@@ -29,7 +29,7 @@ int main (int argc, char **argv)
     const std::string lines ((std::istreambuf_iterator<char> (more)), std::istreambuf_iterator<char> ());
     assert (!lines.empty () && !tour::scriptParse (lines.data (), static_cast<uint32_t> (lines.size ()), script,
                                                    strstr (argv[other], "/wide.txt") != nullptr));
-    assert (script.steps[0].at == 400000);
+    assert (script.steps[0].at == (strstr (argv[other], "/kept.txt") ? 33000 : 400000));
   }
   std::ifstream file (argv[1], std::ios::binary);
   const std::string text ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());

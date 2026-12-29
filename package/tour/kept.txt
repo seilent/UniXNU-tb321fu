@@ -1,3 +1,13 @@
+33000 picture start-33
+36000 picture start-36
+40000 picture start-40
+44000 picture start-44
+50000 picture start-50
+56000 picture start-56
+62000 picture start-62
+68000 picture start-68
+76000 picture start-76
+90000 picture start-90
 400000 picture desk
 410000 tap 400 240 100
 413000 picture apple-menu
