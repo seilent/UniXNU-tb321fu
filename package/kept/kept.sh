@@ -142,48 +142,57 @@ tile_note() {
         const SAFARI = "/System/Cryptexes/App/System/Applications/Safari.app"
         const files = $.NSFileManager.defaultManager
         const known = /^\/(System\/(?!Volumes\/Data\/)|private\/preboot\/|Applications\/Safari|Volumes\/AppCryptex\/)/
-        const plain = (path) => path ? path.replace("file://", "").replace(/\/$/, "") : ""
-        const place = (path) => !path ? "none" : plain(path) === SAFARI ? "default" : known.test(plain(path)) ? path :
-            "elsewhere"
-        const there = (path) => path && files.fileExistsAtPath(path) ? "there" : "not there"
-        const fault = (error) => error[0] ? `${ObjC.unwrap(error[0].domain)} ${error[0].code}` : "no error"
+        const plain = (path) => path.replace("file://", "").replace(/\/$/, "")
+        const place = (path) => !path ? "none" : plain(path) === SAFARI ? "default" : !known.test(plain(path)) ?
+            "elsewhere" : plain(path).replace(/^.*\/(P|p)reboot\/Cryptexes\/App\//, "cryptex:/")
+        const there = (path) => path && files.fileExistsAtPath(plain(path)) ? "there" : "not there"
+        const tell = (text) => console.log(`- ${text}`)
+        function text(values, key) {
+            const value = values.isNil() ? values : values.objectForKey(key)
+            return value.isNil() ? "" : String(ObjC.unwrap(value))
+        }
         function leads(book) {
-            const [stale, error] = [Ref(), Ref()]
             const url = $.NSURL.URLByResolvingBookmarkDataOptionsRelativeToURLBookmarkDataIsStaleError(book, 0x300, $(),
-                stale, error)
-            return url.isNil() ? `nowhere, ${fault(error)}` :
-                `to ${place(ObjC.unwrap(url.path))}${stale[0] ? ", stale" : ""}`
+                null, null)
+            return url.isNil() ? "nowhere" : `to ${place(ObjC.unwrap(url.path))}`
         }
         function run(paths) {
             const path = paths.find((one) => files.isReadableFileAtPath(one))
             const saved = path && $.NSDictionary.dictionaryWithContentsOfFile(path)
             const list = saved && !saved.isNil() && saved.objectForKey("persistent-apps")
             if (!list || list.isNil()) {
-                return "no saved Dock"
+                return tell("no saved Dock")
             }
-            const tiles = ObjC.deepUnwrap(list)
-            const at = tiles.findIndex(({ "tile-data": tile }) => tile && [tile["bundle-identifier"],
-                tile["file-label"], tile["file-data"] && tile["file-data"]._CFURLString].some((text) =>
-                /(^|\.|\/)Safari(\.app\/?)?$/.test(text)))
-            if (at < 0) {
-                return `no tile among ${tiles.length}`
+            const count = Number(list.count)
+            for (let at = 0; at < count; at++) {
+                const tile = list.objectAtIndex(at).objectForKey("tile-data")
+                const link = tile.isNil() ? "" : text(tile.objectForKey("file-data"), "_CFURLString")
+                if (![text(tile, "bundle-identifier"), text(tile, "file-label"), link].some((name) =>
+                    /(^|\.|\/)Safari(\.app\/?)?$/.test(name))) {
+                    continue
+                }
+                tell(`tile ${at + 1} of ${count}; type ${text(tile, "file-type")}; path ${place(link)}, ${there(link)}`)
+                tell(`default ${there(SAFARI)}`)
+                const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier("com.apple.Safari")
+                tell(`LaunchServices has ${url.isNil() ? "none" : place(ObjC.unwrap(url.path))}`)
+                const fresh = $.NSURL.fileURLWithPath(SAFARI)
+                    .bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0x20000000, $(), $(), null)
+                tell(fresh.isNil() ? "no new bookmark" : `a new bookmark leads ${leads(fresh)}`)
+                const book = tile.objectForKey("book")
+                if (book.isNil()) {
+                    return tell("no bookmark")
+                }
+                const values = $.NSURL.resourceValuesForKeysFromBookmarkData($(["_NSURLPathKey"]), book)
+                const held = text(values, "_NSURLPathKey")
+                tell(`bookmark holds ${place(held)}, ${there(held)}`)
+                return tell(`bookmark leads ${leads(book)}`)
             }
-            const tile = tiles[at]["tile-data"]
-            const link = tile["file-data"] && tile["file-data"]._CFURLString
-            const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier("com.apple.Safari")
-            const book = list.objectAtIndex(at).objectForKey("tile-data").objectForKey("book")
-            const error = Ref()
-            const fresh = $.NSURL.fileURLWithPath(SAFARI)
-                .bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0x20000000, $(), $(), error)
-            return [`tile ${at + 1} of ${tiles.length}`, `type ${tile["file-type"]}`,
-                `path ${place(link)}, ${there(plain(link))}`, `default ${there(SAFARI)}`,
-                `LaunchServices for root has ${url.isNil() ? "none" : place(ObjC.unwrap(url.path))}`,
-                book.isNil() ? "no bookmark" : `bookmark of ${book.length} bytes leads ${leads(book)}`,
-                fresh.isNil() ? `no new bookmark, ${fault(error)}` : `a new bookmark leads ${leads(fresh)}`].join("; ")
+            tell(`no tile among ${count}`)
         }' /Users/*/Library/Preferences/com.apple.dock.plist >"$said" 2>&1) &
     bounded "$!" 20
     rc=$?
-    note "dock: rc $rc, $(/usr/bin/sed -n '$p' "$said")"
+    note "dock: rc $rc, $(/usr/bin/awk '
+        sub(/^- /, "") || /execution error/ { printf "%s%s", count++ ? "; " : "", $0 }' "$said")"
     /bin/rm -f "$said"
 }
 

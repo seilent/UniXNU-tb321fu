@@ -961,21 +961,35 @@ jobs:
           [ "$(row tile_note)" = "$rows no tile among 1" ]
           plutil -insert persistent-apps.1 -json '{"tile-data": {"file-type": 41, "file-label": "Safari", "file-data":
             {"_CFURLStringType": 15, "_CFURLString": "file:///System/Cryptexes/App/System/Applications/Safari.app/"}}}' "$dock"
-          row tile_note | grep -E "$rows tile 2 of 2; type 41; path default, there; default there; $(
-            )LaunchServices for root has (default|[^ ;]*/Safari\.app); no bookmark; a new bookmark leads to [^;]+$"
+          app='(default|[^ ;]*/Safari\.app)' new='a new bookmark leads to [^;]+'
+          row tile_note | tee /dev/stderr | grep -E "$rows tile 2 of 2; type 41; path default, there; default there; $(
+            )LaunchServices has $app; $new; no bookmark\$"
           plutil -replace persistent-apps.1.tile-data.file-data._CFURLString -string \
             file:///System/Volumes/Data/Users/one/Safari.app/ "$dock"
-          row tile_note | grep "$rows tile 2 of 2; type 41; path elsewhere, not there; "
+          row tile_note | tee /dev/stderr | grep "$rows tile 2 of 2; type 41; path elsewhere, not there; "
+          book() {
+            osascript -l JavaScript -e 'ObjC.import("Foundation")
+              function run(paths) {
+                return ObjC.unwrap($.NSURL.fileURLWithPath(paths[0])
+                  .bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0, $(), $(), null)
+                  .base64EncodedStringWithOptions(0))
+              }' "$1"
+          }
           mkdir "$work/Gone.app"
-          book=$(osascript -l JavaScript -e 'ObjC.import("Foundation")
-            function run(paths) {
-              return ObjC.unwrap($.NSURL.fileURLWithPath(paths[0])
-                .bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0, $(), $(), null)
-                .base64EncodedStringWithOptions(0))
-            }' "$work/Gone.app")
+          gone=$(book "$work/Gone.app")
           rmdir "$work/Gone.app"
-          plutil -insert persistent-apps.1.tile-data.book -data "$book" "$dock"
-          row tile_note | grep -E 'bookmark of [0-9]+ bytes leads nowhere, NSCocoaErrorDomain [0-9]+; a new bookmark leads to '
+          plutil -insert persistent-apps.1.tile-data.book -data "$gone" "$dock"
+          row tile_note | tee /dev/stderr | grep -E "$new; bookmark holds elsewhere, not there; bookmark leads nowhere\$"
+          plutil -replace persistent-apps.1.tile-data.book \
+            -data "$(book /System/Cryptexes/App/System/Applications/Safari.app)" "$dock"
+          row tile_note | tee /dev/stderr | grep -E "$new; bookmark holds $app, there; bookmark leads to $app\$"
+          printf '%s\n' "osascript -l JavaScript -e 'console.log(\"- tile 1 of 1\"); delay(20)' &" 'sleep 8' \
+            'kill -SEGV $!' 'wait $!' >"$work/crash"
+          sed "s#/usr/bin/osascript#sh $work/crash#" "$work/notes.sh" >"$work/crash.sh"
+          NOTES=$work/notes sh -c '. "$1"; tile_note; note next' notes "$work/crash.sh"
+          tail -n 2 "$work/notes"
+          tail -n 2 "$work/notes" | sed -n 1p | grep -Fx 'kern.tb321fu_note=kept, dock: rc 139, tile 1 of 1'
+          [ "$(tail -n 1 "$work/notes")" = 'kern.tb321fu_note=kept, next' ]
           mkdir "$work/bin"
           printf '%s\n' '#include <unistd.h>' 'int main(void) { for (;;) pause(); }' >"$work/bin/kick.c"
           cc -o "$work/bin/guidedbrowsingd" "$work/bin/kick.c"
