@@ -87,9 +87,12 @@ def main():
     parser.add_argument('--unixnu', required=True, type=Path)
     parser.add_argument('--uefi', required=True, type=Path)
     parser.add_argument('--kernel-arg', action='append', default=[], help='as unixnu build payload --kernel-arg')
+    parser.add_argument('--no-bars', action='store_true', help='leave the entry probe out, so the kernel paints no bar')
     parser.add_argument('--reset-delay', type=reset_delay, help='a PSCI reset this many seconds after the MMU is on; none without it')
     parser.add_argument('--plain-out', type=Path, help='also keep the probed and sealed kernel.macho here')
     args = parser.parse_args()
+    if args.no_bars and args.reset_delay:
+        parser.error('--reset-delay is part of the entry probe, which --no-bars leaves out')
 
     report_path = args.out.with_name(args.out.name + '.json')
     outputs = [args.out, report_path] + ([args.plain_out] if args.plain_out else [])
@@ -105,14 +108,15 @@ def main():
     os_profile = profile(args.unixnu, board)
     check_kernel(original, os_profile['arch'])
     line = kernel_line(args.unixnu, board, args.kernel_arg)
-    options = ['--reset-delay', str(args.reset_delay)] if args.reset_delay else ['--no-reset']
+    options = (['--no-bars'] if args.no_bars else ['--reset-delay', str(args.reset_delay)] if args.reset_delay else
+               ['--no-reset'])
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-kernel-', dir=args.out.parent) as scratch:
         work = Path(scratch) / 'kernel.macho'
         work.write_bytes(original)
-        patched = probe(args.unixnu, args.uefi, work, options)
+        patched = 'left out' if args.no_bars else probe(args.unixnu, args.uefi, work, options)
         probed = work.read_bytes()
-        if probed == original:
+        if probed == original and not args.no_bars:
             raise SystemExit('the entry probe changed no byte of the kernel')
         changed = sum(sum(1 for a, b in zip(original[at:at + BLOCK], probed[at:at + BLOCK]) if a != b)
                       for at in range(0, len(original), BLOCK) if original[at:at + BLOCK] != probed[at:at + BLOCK])

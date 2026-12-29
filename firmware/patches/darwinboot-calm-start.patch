@@ -1,0 +1,54 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.c b/DarwinBootPkg/Driver/DarwinBoot.c
+index 5af8d39..887c77d 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -29,6 +29,13 @@
+ #define KERNEL_LIMIT SIZE_256MB
+ #define MAX_SEGMENTS 64
+ 
++#ifdef DARWINBOOT_CALM
++#define Print(...)  do { } while (FALSE)
++#define HANDOFF_BAND(Base)  0
++#else
++#define HANDOFF_BAND(Base)  (Base)
++#endif
++
+ typedef struct {
+   UINT64  Address;
+   UINT64  Size;
+@@ -1187,6 +1194,7 @@ Boot (
+   Print (L"DARWINBOOT: command line: %a\n", CommandLine);
+   Print (L"DARWINBOOT: inputs validated; exiting boot services\n");
+ 
++#ifndef DARWINBOOT_CALM
+   //
+   // The same facts in large type over the whole screen. The firmware's log
+   // draws far larger than the text console, and the form feed clears the
+@@ -1216,6 +1224,7 @@ Boot (
+           READ_SYSREG (id_aa64mmfr0_el1) & 0xF, (((READ_SYSREG (id_aa64mmfr0_el1) >> 28) & 0xF) == 0xF) ? "NOT supported" : "supported"));
+   DEBUG ((DEBUG_ERROR, "ID_AA64PFR0_EL1  0x%lx\n", READ_SYSREG (id_aa64pfr0_el1)));
+   DEBUG ((DEBUG_ERROR, "\nExiting boot services. A green bar across the top\nmarks the loader handoff before the kernel branch.\n"));
++#endif
+   for (Attempt = 0; Attempt < 3; Attempt++) {
+     MapSize = Capacity;
+     Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &Stride, &Version);
+@@ -1241,7 +1250,7 @@ Boot (
+     Status = gBS->ExitBootServices (mImage, Key);
+     if (!EFI_ERROR (Status)) {
+       if (Excluded == NULL) {
+-        DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, WindowSize, Video[0], Video[2] * Video[4]);
++        DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, WindowSize, HANDOFF_BAND (Video[0]), Video[2] * Video[4]);
+         CpuDeadLoop ();
+       }
+       // The usable memory behind the head leaves the data cache as the head does in DarwinEnter. An excluded
+@@ -1252,7 +1261,7 @@ Boot (
+         Cursor = DarwinRangeBase (Excluded, Index) + DarwinRangeSize (Excluded, Index);
+       }
+       if (Address + WindowSize > Cursor) { DarwinFlush (Cursor, Address + WindowSize - Cursor); }
+-      DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, HeadSize, Video[0], Video[2] * Video[4]);
++      DarwinEnter (ArgsAddress, Address + Kernel.Entry - Kernel.Base, Address, HeadSize, HANDOFF_BAND (Video[0]), Video[2] * Video[4]);
+       CpuDeadLoop ();
+     }
+     if (Status != EFI_INVALID_PARAMETER) { CpuDeadLoop (); }

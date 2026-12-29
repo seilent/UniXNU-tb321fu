@@ -63,6 +63,9 @@
   DeadManLib|tb321fuPkg/Library/DeadManLib/DeadManLib.inf
   UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
   FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
+!if $(DEAD_MAN_LAND_SYSTEM) == TRUE
+  SerialPortLib|MdePkg/Library/BaseSerialPortLibNull/BaseSerialPortLibNull.inf
+!endif
 
 [LibraryClasses.common.SEC]
   PlatformSecLib|tb321fuPkg/Library/PlatformSecLib/PlatformSecLib.inf
@@ -76,8 +79,25 @@
     <LibraryClasses>
       NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
       ExtractGuidedSectionLib|MdePkg/Library/DxeExtractGuidedSectionLib/DxeExtractGuidedSectionLib.inf
+!if $(DEAD_MAN_LAND_SYSTEM) == TRUE
+      SerialPortLib|SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.inf
+    <PcdsFixedAtBuild>
+      gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000000
+    <BuildOptions>
+      *_*_*_CC_FLAGS = -DDARWINBOOT_REFUSAL_WAIT -DDARWINBOOT_CALM
+!else
     <BuildOptions>
       *_*_*_CC_FLAGS = -DDARWINBOOT_REFUSAL_WAIT
+!endif
   }
   shengPkg/Drivers/ShengKeyInputDxe/ShengKeyInputDxe.inf
+!if $(DEAD_MAN_LAND_SYSTEM) == TRUE
+  tb321fuPkg/Drivers/Tb321fuDeadManDxe/Tb321fuDeadManDxe.inf {
+    <LibraryClasses>
+      SerialPortLib|SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.inf
+    <PcdsFixedAtBuild>
+      gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000000
+  }
+!else
   tb321fuPkg/Drivers/Tb321fuDeadManDxe/Tb321fuDeadManDxe.inf
+!endif

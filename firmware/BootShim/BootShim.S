@@ -77,17 +77,17 @@ _Arm:
   mov   x2, xzr
   smc   #0
   orr   x24, x24, x0
-  mov   x0, #DEAD_MAN_BAND_SHIM_ARM
-  ldr   w1, =DEAD_MAN_BAND_GREEN
-  ldr   w2, =DEAD_MAN_BAND_ORANGE
   orr   w3, w21, w25
-  cmp   w3, #0
-  csel  w1, w1, w2, eq
+  orr   w3, w3, w24
+  cbz   w3, _Copy
+  mov   x0, #DEAD_MAN_BAND_SHIM_ARM
+  ldr   w1, =DEAD_MAN_BAND_ORANGE
   ldr   w2, =DEAD_MAN_BAND_RED
   cmp   w24, #0
   csel  w1, w1, w2, eq
   bl    _Band
 
+_Copy:
   mov   x4, x20
   ldr   x5, =FD_BASE
   cmp   x4, x5
@@ -99,9 +99,6 @@ _CopyLoop:
   stp   x2, x3, [x5], #16
   subs  x6, x6, #16
   b.ne  _CopyLoop
-  mov   x0, #DEAD_MAN_BAND_SHIM_COPY
-  ldr   w1, =DEAD_MAN_BAND_BLUE
-  bl    _Band
   ldr   x5, =FD_BASE
 
 _Entry:

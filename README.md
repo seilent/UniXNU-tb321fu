@@ -69,11 +69,11 @@ repository.
   again and hands the results to DXE. DXE logs them beside its own read of the reason and pings the watchdog at once,
   every 2 s for 180 s, and once more at ExitBootServices. With the reason set, a bite ends in fastboot
   (`DEAD_MAN_LAND_SYSTEM` below is the other way). The 180 s is `DEAD_MAN_BUDGET` in `board.toml`.
-- Until the log starts, the shim and SEC paint a band of 409600 bytes per stage at the top of the panel (64 rows at the
-  6400 byte stride): green the shim's download mode clear, SDI call and watchdog arm (orange when the clear or the SDI
-  call failed, red when the arm failed), blue the FD copy, cyan SEC entry, yellow SEC's C code, magenta SEC's reboot
-  reason, download mode read back and watchdog (orange when the reason or the read back failed or the dump bits are
-  still set, red when the watchdog arm failed), white the display SMMU detach. The log's first screen clears them.
+- The shim paints a band of 409600 bytes at the top of the panel (64 rows at the 6400 byte stride) only for a failure:
+  orange when its download mode clear or SDI call failed, red when its watchdog arm failed. SEC paints a band for each
+  of its steps: yellow its C code, magenta its reboot reason, download mode read back and watchdog (orange when the
+  reason or the read back failed or the dump bits are still set, red when the watchdog arm failed), white the display
+  SMMU detach. SEC clears the panel right after them, so a band stays only when SEC stops there.
 - `DEAD_MAN_BITE_PROBE = "TRUE"` in `board.toml` builds the bite probe: DXE masks interrupts after its first ping and
   spins, and the watchdog bites 30 s later. With no bite in 120 s it sends PSCI SYSTEM_RESET. Off by default.
 - `DEAD_MAN_LAND_SYSTEM = "TRUE"` in `board.toml` clears the reboot reason in place of setting it, so a bite, a reset
@@ -83,6 +83,12 @@ repository.
   failed in SEC. DXE logs `tb321fu-landing=system` or `tb321fu-landing=bootloader`, `check-tb321fu-fv.py` finds that
   word in the built driver and compares it with `board.toml`, and `build-tb321fu-bootimg.py` puts only a payload with
   `tb321fu-hold=1` or a `MicroOS` menu row on the first kind, and no such payload on the other. Off by default.
+- Firmware built with `DEAD_MAN_LAND_SYSTEM = "TRUE"` keeps a good start calm. SEC then paints a band only for a
+  failure, and the firmware's log draws nothing but the errors of the dead man driver and of DarwinBoot. An error that
+  ends the start stays on the panel for 5 s. `firmware/patches/darwinboot-calm-start.patch` leaves out DarwinBoot's text
+  and its green band, so the boot menu's picture stays on the panel until the kernel or macOS draws. A refused boot
+  still shows its page. A crash in another driver or a SEC step that fails later shows nothing, and the watchdog resets
+  the tablet.
 - DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with
   the LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to
   the size its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot
@@ -963,19 +969,20 @@ From the UniXNU checkout, with the files of the kernel, data-seed and trustcache
 -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built from them
 fits stages 4 to 7x (Stages); a `--kernel-arg` replaces the board argument of the same name and removes none, so
 `routine` takes a copy of `board.toml` whose `kernel_args` have no `usb-console=1`, and `-noprogress` in place of `-v`
-and `vc-text=1`. The kernel then draws nothing on the panel: the boot menu's picture stays there with the entry probe's
-bars until macOS draws, and the kernel log still goes to the log window. With neither, XNU draws its own progress bar,
-and nothing stops it when macOS takes the panel. Drawing takes about 11 ms a line once the text scrolls, and the
-kernel's main thread draws much of it (2026-12-29).
+and `vc-text=1`. The kernel then draws nothing on the panel, which keeps the boot menu's picture until macOS draws, and
+the kernel log still goes to the log window. With neither, XNU draws its own progress bar, and nothing stops it when
+macOS takes the panel. Drawing takes about 11 ms a line once the text scrolls, and the kernel's main thread draws much
+of it (2026-12-29).
 
-The kernel of stages 3 to 7x carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right
-before the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
-`kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the payload's kernel
-arguments, then the LZMA pack. The script refuses anything but an arm64e kernel collection, and a seal that fails stops
-it. `unixnu build payload` then takes its output with the same `--kernel-arg` list, and `check-tb321fu-payload.py
---prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments or kernel differ from what
-was sealed. Stages 3 to 7x need the report, and the check refuses a kernel probed with anything but the bars alone
-(`--no-reset`). Stage 4:
+The kernel of stages 3 to 7x, those from 7y-first on left out, carries the entry probe's bars: blue at kernel entry with
+the MMU off, magenta right before the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py`
+makes it from the plain `kernel.macho`: UniXNU's `patch-xnu-entry-probe.py`, then UniXNU's source crypto seal with the
+payload's kernel arguments, then the LZMA pack. The script refuses anything but an arm64e kernel collection, and a seal
+that fails stops it. `unixnu build payload` then takes its output with the same `--kernel-arg` list, and
+`check-tb321fu-payload.py --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments
+or kernel differ from what was sealed. Stages 3 to 7x need the report, and the check refuses a kernel probed with
+anything but the bars alone (`--no-reset`). Stages 7y-first to 7y-off and `routine` take a kernel with no bars, made
+with `--no-bars`, which leaves the probe out. Stage 4:
 
 ```
 ../UniXNU-tb321fu/scripts/prepare-tb321fu-kernel.py kernel.macho kernel-probe.lzma --unixnu . --uefi ../uefi-sheng \
@@ -1381,21 +1388,21 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
-  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, written for DarwinBoot in UniXNU under
-  its license, and `patches/unixnu/payload-system-title.patch`, a change to UniXNU's `scripts/unixnu/payload.py`, and
-  `patches/unixnu/seed-floor-1gib.patch` and `seed-desktop.patch`, changes to its `make-macos-data-seed.py` and
-  `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
-  `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3,
-  whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `NativeRamBlock.cpp` and
-  `PersistOverlay.h` in `drivers/RamBlock` of UniXNU@0c1bac3d with the new `PersistStop.h` and `PersistCount.h`, the
-  patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`, `NativeLegacyDisplay.cpp` and
-  `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in `patches/armcpu`, changes to `ArmCpu.cpp` of
-  UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose `LICENSE` is BSD-2-Clause-Patent,
-  `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and `SourceStorageGate.h`, from
-  `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, `package/KeyStore.cpp`, written
-  after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written after
-  `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation, after
-  the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
+  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch` and `darwinboot-calm-start.patch`,
+  written for DarwinBoot in UniXNU under its license, and `patches/unixnu/payload-system-title.patch`, a change to
+  UniXNU's `scripts/unixnu/payload.py`, and `patches/unixnu/seed-floor-1gib.patch` and `seed-desktop.patch`, changes to
+  its `make-macos-data-seed.py` and `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in
+  `scripts/ufs-cases`, changes to `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h`
+  of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to
+  `NativeRamBlock.cpp` and `PersistOverlay.h` in `drivers/RamBlock` of UniXNU@0c1bac3d with the new `PersistStop.h` and
+  `PersistCount.h`, the patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`,
+  `NativeLegacyDisplay.cpp` and `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in
+  `patches/armcpu`, changes to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose
+  `LICENSE` is BSD-2-Clause-Patent, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
+  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
+  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
+  after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
+  after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
   `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES and Ethernet
   parts, after those parts of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`,
   from UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of

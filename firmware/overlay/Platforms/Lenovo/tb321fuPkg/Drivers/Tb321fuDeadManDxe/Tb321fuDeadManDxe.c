@@ -16,6 +16,7 @@
 #define DEAD_MAN_PERIOD_SECONDS  2
 #define DEAD_MAN_PERIOD          (DEAD_MAN_PERIOD_SECONDS * 10000000ULL)
 #define BITE_PROBE_SECONDS       120
+#define LEAVE_SECONDS            5
 
 STATIC CONST CHAR8  *CONST  mLanding =
   FixedPcdGetBool (PcdDeadManLandSystem) ? "tb321fu-landing=system" : "tb321fu-landing=bootloader";
@@ -110,7 +111,7 @@ DeadManPing (
   if (mPings >= mPingLimit) {
     gBS->SetTimer (mPingEvent, TimerCancel, 0);
     DEBUG ((
-      DEBUG_WARN,
+      DEBUG_ERROR,
       "DeadMan: firmware budget spent after %u pings, the watchdog bites %u ms after the last one\n",
       mPings,
       FixedPcdGet32 (PcdDeadManTimeoutMs)
@@ -135,13 +136,26 @@ DeadManExitBootServices (
 
 STATIC
 VOID
+Spin (
+  IN UINT32  Seconds
+  )
+{
+  UINT64  Start;
+  UINT64  Ticks;
+
+  Ticks = MultU64x32 (ArmGenericTimerGetTimerFreq (), Seconds);
+  Start = ArmGenericTimerGetSystemCount ();
+  while (ArmGenericTimerGetSystemCount () - Start < Ticks) {
+  }
+}
+
+STATIC
+VOID
 BiteProbe (
   VOID
   )
 {
   ARM_MONITOR_ARGS  Args;
-  UINT64            Start;
-  UINT64            Ticks;
 
   DEBUG ((
     DEBUG_WARN,
@@ -151,11 +165,7 @@ BiteProbe (
     ));
 
   ArmDisableInterrupts ();
-  Ticks = MultU64x32 (ArmGenericTimerGetTimerFreq (), BITE_PROBE_SECONDS);
-  Start = ArmGenericTimerGetSystemCount ();
-  while (ArmGenericTimerGetSystemCount () - Start < Ticks) {
-  }
-
+  Spin (BITE_PROBE_SECONDS);
   DEBUG ((DEBUG_ERROR, "DeadMan: bite probe, no bite in %u s, PSCI SYSTEM_RESET\n", BITE_PROBE_SECONDS));
   Args.Arg0 = ARM_SMC_ID_PSCI_SYSTEM_RESET;
   ArmMonitorCall (&Args);
@@ -172,7 +182,8 @@ Leave (
 {
   ARM_MONITOR_ARGS  Args;
 
-  DEBUG ((DEBUG_ERROR, "DeadMan: %a, PSCI 0x%08x\n", Why, Function));
+  DEBUG ((DEBUG_ERROR, "DeadMan: %a, %a, PSCI 0x%08x\n", mLanding, Why, Function));
+  Spin (LEAVE_SECONDS);
   Args.Arg0 = Function;
   ArmMonitorCall (&Args);
   DEBUG ((DEBUG_ERROR, "DeadMan: PSCI returned %d\n", (INT32)Args.Arg0));

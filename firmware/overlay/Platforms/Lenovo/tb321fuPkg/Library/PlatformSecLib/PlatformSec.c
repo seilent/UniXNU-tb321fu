@@ -40,9 +40,13 @@ PlatformInitialize (
 {
   CONST UINT16               MdpStreams[] = { 0x1C00, 0x1C01, 0x1C04, 0x1C06 };
   CONST DEAD_MAN_SEC_RECORD  *Sec;
+  CONST BOOLEAN              Calm = FixedPcdGetBool (PcdDeadManLandSystem);
   UINT32                     Color;
 
-  PaintBand (DEAD_MAN_BAND_SEC_C, DEAD_MAN_BAND_YELLOW);
+  if (!Calm) {
+    PaintBand (DEAD_MAN_BAND_SEC_C, DEAD_MAN_BAND_YELLOW);
+  }
+
   DeadManSecArm (FixedPcdGet32 (PcdDeadManTimeoutMs), FixedPcdGetBool (PcdDeadManLandSystem), &gDeadManShim);
   Sec   = DeadManSecRecord ();
   Color = DEAD_MAN_BAND_MAGENTA;
@@ -52,7 +56,12 @@ PlatformInitialize (
     Color = DEAD_MAN_BAND_ORANGE;
   }
 
-  PaintBand (DEAD_MAN_BAND_SEC_ARM, Color);
+  if (!Calm || (Color != DEAD_MAN_BAND_MAGENTA)) {
+    PaintBand (DEAD_MAN_BAND_SEC_ARM, Color);
+  }
+
   ArmSmmuDetach (MdpStreams, ARRAY_SIZE (MdpStreams));
-  PaintBand (DEAD_MAN_BAND_SEC_SMMU, DEAD_MAN_BAND_WHITE);
+  if (!Calm) {
+    PaintBand (DEAD_MAN_BAND_SEC_SMMU, DEAD_MAN_BAND_WHITE);
+  }
 }

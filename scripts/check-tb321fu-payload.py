@@ -16,7 +16,7 @@ from xml.parsers.expat import ExpatError
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tb321fu_maps import adt_child, adt_node, payload_efi
 
-PREPARED_PROBE = ['--no-reset']
+PREPARED_PROBE, BARLESS = ['--no-reset'], ['--no-bars']
 TOUR_STAGES = ('7u-first', '7u', '7v', '7w-first', '7w', '7w-8bit', '7x')
 KEPT_STAGES = ('7y-first', '7y-heat', '7y-restart', '7y-off')
 HOLD_STAGES = (*KEPT_STAGES, 'routine')
@@ -28,7 +28,7 @@ ARGUMENT_BYTES = 1000
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
                    '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
-                   '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES[:-1])
+                   '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 STAGES = ('2', '3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first', '7c',
           '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first', '7l',
           '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', '7r',
@@ -284,6 +284,13 @@ def sleep_failures(blob, stage):
     value = adt_child(adt_node(blob)[0], 'defaults')[0].get('sleep-disabled')
     return [] if stage not in HOLD_STAGES or value == struct.pack('<I', 1) else [
         f'/defaults sleep-disabled is not 1, so stage {stage} could start a sleep it does not wake from']
+
+
+def probe_failures(prepared, stage):
+    wanted = BARLESS if stage in HOLD_STAGES else PREPARED_PROBE
+    if prepared is None or prepared.get('probe') == wanted:
+        return []
+    return [f'the kernel was prepared with the probe options {prepared.get("probe")}, where stage {stage} takes {wanted}']
 
 
 def panel_failures(blob, stage):
@@ -657,9 +664,7 @@ def main():
                  if getattr(args, key) and not state['equal']]
     if prepared and not prepared_kernel:
         failures.append(f'the carried kernel is not the prepared kernel {prepared["lzma_sha256"]}')
-    if args.stage in PREPARED_STAGES and prepared.get('probe') != PREPARED_PROBE:
-        failures.append(f'the kernel was prepared with the probe options {prepared.get("probe")}, '
-                        f'where stage {args.stage} takes {PREPARED_PROBE}')
+    failures += probe_failures(prepared, args.stage)
     report = {'payload': str(args.payload), 'payload_sha256': sha256(args.payload), 'stage': args.stage,
               'entries': entries, 'inputs': inputs, 'shim_cdhash': shim, 'result': 'FAIL' if failures else 'PASS',
               'failures': failures}
