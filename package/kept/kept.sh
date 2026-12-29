@@ -55,6 +55,68 @@ store_notes() {
                   for (name in count) print count[name], name | "/usr/bin/sort -rn" }' | /usr/bin/paste -s -d , -)"
 }
 
+crash_notes() {
+    said=/private/var/db/tb321fu-crashes
+    /bin/rm -f "$said" "$said.list"
+    (umask 077 && /usr/bin/find /Library/Logs/DiagnosticReports /Users/*/Library/Logs/DiagnosticReports \
+        -type f -name '*-20[0-9][0-9]-*.ips' -exec /usr/bin/stat -f '%m %Sm %N' -t '%m-%d %H:%M' {} + 2>/dev/null |
+        /usr/bin/sort -rn | /usr/bin/awk '
+            { name = $0; sub(/.*\//, "", name); sub(/-20[0-9][0-9]-.*/, "", name) }
+            !seen[name]++ { sub(/^[0-9]+ /, ""); print }' >"$said.list")
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("Foundation")
+        const short = (value, size) => String(value).replace(/[^ -~]/g, "?").slice(0, size)
+        function read(path) {
+            const text = $.NSString.stringWithContentsOfFileEncodingError(path, 4, null)
+            return text.isNil() ? "" : ObjC.unwrap(text)
+        }
+        function crash(text) {
+            const report = JSON.parse(text.slice(text.indexOf("\n") + 1))
+            const exception = report.exception
+            if (!exception) {
+                return ""
+            }
+            const threads = report.threads || [], images = report.usedImages || []
+            const thread = threads[report.faultingThread] || threads.find((one) => one.triggered) || {}
+            const frames = (thread.frames || []).slice(0, 6).map((frame) => {
+                const image = String((images[frame.imageIndex] || {}).name || "?").split("/").pop()
+                return `${short(image, 16)} ${frame.symbol ? short(frame.symbol, 26) :
+                    `+0x${Number(frame.imageOffset).toString(16)}`}`
+            })
+            const kind = [exception.signal, exception.type, exception.subtype].filter(Boolean).join(", ")
+            return `${short(report.procName || "?", 16)}, ${short(kind, 74)}: ${frames.join("; ") || "no frames"}`
+        }
+        function run(lists) {
+            const lines = read(lists[0]).split("\n").filter((line) => /^\d\d-\d\d \d\d:\d\d \//.test(line))
+            let told = 0
+            for (const line of lines) {
+                const date = line.slice(0, 11), path = line.slice(12)
+                let said
+                try {
+                    said = crash(read(path))
+                } catch (error) {
+                    said = `${short(path.split("/").pop().replace(/-20\d\d-.*/, ""), 16)}, report not readable`
+                }
+                if (said) {
+                    console.log(`- ${date} ${said}`)
+                    if (++told === 4) {
+                        return
+                    }
+                }
+            }
+            if (!told) {
+                console.log(`- none, programs with reports ${lines.length}`)
+            }
+        }' "$said.list" >"$said" 2>&1) &
+    bounded "$!" 10
+    rc=$?
+    {
+        [ "$rc" = 0 ] || echo "reader rc $rc"
+        /usr/bin/sed -n 's/^- //p' "$said"
+    } | /usr/bin/sed -n 1,4p | while IFS= read -r line; do note "crash: $line"; done
+    /bin/rm -f "$said" "$said.list"
+}
+
 kick_notes() {
     service=gui/501/com.apple.guidedbrowsingd pids= started=0 tries=0
     wait_until 45
@@ -369,6 +431,7 @@ if [ -z "$noted" ]; then
         stall_notes
         wait_until 180
         store_notes
+        crash_notes
         tile_note
         container_note
         case $arguments in

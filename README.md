@@ -1363,7 +1363,7 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 64 of them, four for the voltages
-of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and seventeen of the kept
+of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and twenty-one of the kept
 store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the
 scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
 file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
@@ -1425,11 +1425,16 @@ program once more and leaves it running. The `kick:` notes give the first start,
 launchd's last two answers and the process ids. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and
 free on Data, the files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which
 loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of this boot for each program, by name
-alone. Report folders it cannot read count as errors. The `dock:` note tells about Safari's tile in the first user's
-saved Dock, within 22 s: the file type and the path it holds and whether that path is there, whether macOS's default
-path is, where LaunchServices has Safari for root, where a new bookmark of the default path leads, and the path the
-tile's bookmark holds and where it leads. When the script behind the note crashes, the note keeps what it had read, and
-the notes after it follow. `default` stands for the default path, `cryptex:` for
+alone. Report folders it cannot read count as errors. The `crash:` notes, up to four, hold the newest crash report of
+each program, reports of earlier boots included: the date, the program, the signal, the exception and the first six
+functions of the thread that crashed, each with its library, or the offset in the library when the report has no name
+for it. Library names are cut at 16 characters and function names at 26. Nothing else of a report is noted. A report
+without an exception is skipped, and one that cannot be read has only its date and the program. The reader is stopped
+after 12 s at the latest. When it fails, its result code is the first of the four notes. The `dock:` note tells about
+Safari's tile in the first user's saved Dock, within 22 s: the file type and the path it holds and whether that path is
+there, whether macOS's default path is, where LaunchServices has Safari for root, where a new bookmark of the default
+path leads, and the path the tile's bookmark holds and where it leads. When the script behind the note crashes, the note
+keeps what it had read, and the notes after it follow. `default` stands for the default path, `cryptex:` for
 `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads `elsewhere`. The
 job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of
 each user and of root with the list of the last start and notes how many are gone, have another inode or are new, with

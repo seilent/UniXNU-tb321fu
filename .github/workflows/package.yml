@@ -913,8 +913,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded wait_until kick_notes data_note store_notes stall_read stall_notes tile_note \
-            container_note persona_note deletion_note memory_notes file_note; do
+          for name in note bounded wait_until kick_notes data_note store_notes crash_notes stall_read stall_notes \
+            tile_note container_note persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -1006,6 +1006,52 @@ jobs:
           mkdir "$reports"
           sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"
           [ "$(row stall_notes)" = 'kern.tb321fu_note=kept, stall reports: 0 new of 0, errors 0' ]
+          mkdir "$work/user"
+          sed "s# /Users/\*/Library/Logs/DiagnosticReports# $work/user#" "$work/notes.sh" >"$work/crashes.sh"
+          crashes() {
+            rm -f "$work/notes"
+            NOTES=$work/notes sh -c '. "$1"; crash_notes' notes "$work/crashes.sh"
+            cat "$work/notes"
+          }
+          rows='kern.tb321fu_note=kept, crash:'
+          [ "$(crashes)" = "$rows none, programs with reports 0" ]
+          head='{"app_name":"x","bug_type":"309"}'
+          printf '%s\n' "$head" '{"kind": "memory"}' >"$reports/JetsamEvent-2026-12-30-040000.ips"
+          touch -t 202612300400 "$reports/JetsamEvent-2026-12-30-040000.ips"
+          [ "$(crashes)" = "$rows none, programs with reports 1" ]
+          printf '%s\n' "$head" '{"procName": "old", "exception": {"type": "EXC_CRASH"}}' >"$reports/indexer-2026-12-29-030000.ips"
+          touch -t 202612290300 "$reports/indexer-2026-12-29-030000.ips"
+          printf '%s\n' "$head" '{"procName": "indexer", "procPath": "/Users/one/indexer",' \
+            '"exception": {"type": "EXC_BREAKPOINT", "signal": "SIGTRAP", "codes": "0x1, 0x2"}, "faultingThread": 1,' \
+            '"threads": [{"id": 1, "frames": [{"imageOffset": 1, "imageIndex": 0}]}, {"id": 2, "triggered": true, "frames": [' \
+            '{"imageOffset": 4660, "symbol": "_dispatch_assert_queue_fail_long", "imageIndex": 1},' \
+            '{"imageOffset": 43981, "imageIndex": 0}, {"imageOffset": 3, "symbol": "three", "imageIndex": 1},' \
+            '{"imageOffset": 4, "symbol": "four", "imageIndex": 1}, {"imageOffset": 5, "symbol": "five", "imageIndex": 1},' \
+            '{"imageOffset": 6, "symbol": "six", "imageIndex": 9}, {"imageOffset": 7, "symbol": "seven", "imageIndex": 1}]}],' \
+            '"usedImages": [{"name": "indexer", "path": "/Users/one/indexer"}, {"name": "libdispatch.dylib"}]}' \
+            >"$reports/indexer-2026-12-30-033500.ips"
+          touch -t 202612300335 "$reports/indexer-2026-12-30-033500.ips"
+          printf '%s\n' "$head" '{"procName": "helper", "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV",' \
+            '"subtype": "KERN_INVALID_ADDRESS at 0x10"}, "threads": []}' >"$work/user/helper-2026-12-30-033000.ips"
+          touch -t 202612300330 "$work/user/helper-2026-12-30-033000.ips"
+          printf '%s\n' "$head" '{"procName": "cut", ' >"$work/user/cut one-2026-12-30-032000.ips"
+          touch -t 202612300320 "$work/user/cut one-2026-12-30-032000.ips"
+          printf '%s\n' "$rows 12-30 03:35 indexer, SIGTRAP, EXC_BREAKPOINT: libdispatch.dyli _dispatch_assert_queue_fai; $(
+            )indexer +0xabcd; libdispatch.dyli three; libdispatch.dyli four; libdispatch.dyli five; ? six" \
+            "$rows 12-30 03:30 helper, SIGSEGV, EXC_BAD_ACCESS, KERN_INVALID_ADDRESS at 0x10: no frames" \
+            "$rows 12-30 03:20 cut one, report not readable" >"$work/expected"
+          crashes | diff "$work/expected" -
+          for name in fourth fifth; do
+            printf '%s\n' "$head" "{\"procName\": \"$name\", \"exception\": {\"type\": \"EXC_CRASH\"}}" \
+              >"$reports/$name-2026-12-28-030000.ips"
+          done
+          touch -t 202612280300 "$reports/fourth-2026-12-28-030000.ips"
+          touch -t 202612280200 "$reports/fifth-2026-12-28-030000.ips"
+          echo "$rows 12-28 03:00 fourth, EXC_CRASH: no frames" >>"$work/expected"
+          crashes | diff "$work/expected" -
+          sed "s#/usr/bin/osascript#sh $work/crash#" "$work/crashes.sh" >"$work/crash.sh"
+          NOTES=$work/notes sh -c '. "$1"; crash_notes' notes "$work/crash.sh"
+          tail -n 2 "$work/notes" | diff <(printf '%s\n' "$rows reader rc 139" "$rows tile 1 of 1") -
           printf '%s\n' 'Date/Time: 2026-12-29 12:00:00' '' 'Process:          tccd [217] [unique pid 217]' \
             '  Thread 0x4c1    DispatchQueue "com.apple.main-thread"(1)    101 samples (1-101)   priority 31 (base 31)' \
             '  101  start + 2236 (dyld + 26176) [0x1]' '    101  main + 16 (tccd + 100) [0x2]' \
