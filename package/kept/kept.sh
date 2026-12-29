@@ -55,6 +55,29 @@ store_notes() {
                   for (name in count) print count[name], name | "/usr/bin/sort -rn" }' | /usr/bin/paste -s -d , -)"
 }
 
+kick_notes() {
+    service=gui/501/com.apple.guidedbrowsingd pids= started=0 tries=0
+    wait_until 45
+    while [ "$(($(/bin/date +%s) - boot))" -lt 165 ]; do
+        tries=$((tries + 1))
+        /bin/launchctl kickstart "$service" >/dev/null 2>&1
+        rc=$?
+        /bin/sleep 1
+        pid=$(/bin/launchctl print "$service" 2>/dev/null | /usr/bin/awk '$1 == "pid" && !found++ { print $3 }')
+        case " $pids " in
+        *" $pid "*) ;;
+        *)
+            pids="$pids $pid" started=$((started + 1))
+            [ "$started" != 1 ] || note "kick: first start $pid at $(($(/bin/date +%s) - boot)) s, try $tries"
+            ;;
+        esac
+        case $(/bin/ps -o comm= -p "${pid:-0}") in */guidedbrowsingd) kill -9 "$pid" ;; esac
+        /bin/sleep 1
+    done
+    /bin/launchctl kickstart "$service" >/dev/null 2>&1
+    note "kick: $started starts in $tries tries, last rc $rc, then rc $?, pids$pids"
+}
+
 stall_read() {
     said=/private/var/db/tb321fu-stall
     /bin/rm -f "$said"
@@ -306,6 +329,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     END { if (item ~ /tb321fu/) printf "%s", item }' | /usr/bin/head -n 160 |
     while IFS= read -r line; do say "items $line"; done &
 if [ -z "$noted" ]; then
+    case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     {
         stall_notes
         wait_until 180

@@ -408,6 +408,8 @@ jobs:
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-measure': '2'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-app-protect': '0'})
               wrong.append({**given, 'tb321fu-app-protect': '1'})
+              (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-kick': '1'})
+              wrong.append({**given, 'tb321fu-kick': '0'})
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}
@@ -911,8 +913,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded data_note store_notes stall_read stall_notes tile_note container_note \
-            persona_note deletion_note memory_notes file_note; do
+          for name in note bounded wait_until kick_notes data_note store_notes stall_read stall_notes tile_note \
+            container_note persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -974,6 +976,18 @@ jobs:
           rmdir "$work/Gone.app"
           plutil -insert persistent-apps.1.tile-data.book -data "$book" "$dock"
           row tile_note | grep -E 'bookmark of [0-9]+ bytes leads nowhere, NSCocoaErrorDomain [0-9]+; a new bookmark leads to '
+          mkdir "$work/bin"
+          printf '%s\n' '#include <unistd.h>' 'int main(void) { for (;;) pause(); }' >"$work/bin/kick.c"
+          cc -o "$work/bin/guidedbrowsingd" "$work/bin/kick.c"
+          printf '%s\n' "pid=\$(pgrep -f '^$work/bin/guidedbrowsingd\$')" \
+            '[ "$1" = kickstart ] || { echo "	pid = $pid"; exit; }' \
+            "[ -n \"\$pid\" ] || \"$work/bin/guidedbrowsingd\" >/dev/null 2>&1 &" >"$work/launchctl"
+          sed "s#/bin/launchctl#sh $work/launchctl#" "$work/notes.sh" >"$work/kick.sh"
+          NOTES=$work/notes boot=$(($(date +%s) - 160)) sh -c '. "$1"; kick_notes' notes "$work/kick.sh"
+          tail -n 2 "$work/notes"
+          tail -n 2 "$work/notes" | sed -n 1p | grep -E 'kept, kick: first start [0-9]+ at 16[0-9] s, try 1$'
+          tail -n 1 "$work/notes" | grep -E 'kept, kick: [2-9] starts in [2-9] tries, last rc 0, then rc 0, pids( [0-9]+)+$'
+          pkill -f "^$work/bin/guidedbrowsingd\$"
           reports=$work/reports
           mkdir "$reports"
           sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"
