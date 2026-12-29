@@ -468,6 +468,15 @@ the kernel prints them all as `call-trace:` lines, so they are in the last part 
 `usermanagerd` aborted at each login with `_gPersonaManager != nil`, five times, and the login waited 20 s for it: it
 skips its setup when the device tree calls the storage ephemeral, as this port's did (Payload).
 
+AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
+`Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`. Category 4 of 26C5035r asks for a file on the
+system volume or an authenticated APFS volume, launch type 0 or 1, and validation category 1. With `tb321fu-tour`,
+`tb321fu-launch-refusal.patch` notes for the first five refused programs of a boot, once each, what these conditions
+read: the path, the mount and its flags (0x4000 is the system volume), whether the process holds the same file, what
+APFS answers to `FSIOC_AUTH_FS` without and with an unsigned root hash allowed (0 is an authenticated volume), what
+`csr_check` answers for the two bits by which AMFI allows one (0 is a set bit), the launch type, -1 without spawn
+attributes, and the validation category. The refusal stays as it is. Which condition is not met is not known yet.
+
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
 variable `ldm` at boot. The stage 7c-first boot of 2026-12-10 (image 28da81cb) printed `lockdown_mode: lockdown mode in
@@ -1311,10 +1320,10 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 40 of them, four for the voltages
-of the CPU clocks and ten of the kept store's job (below), which the log window's slots repeat as `[note]` rows. The job
-reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536
-and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
-printable ASCII only.
+of the CPU clocks, five of refused launches and ten of the kept store's job (below), which the log window's slots repeat
+as `[note]` rows. The job reads four files of the user's, the scale result, the mode list, that copy and the test
+result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
+id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1429,16 +1438,16 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`, `tb321fu-source-storage-start.patch`,
   `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
-  `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`
-  and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and
-  `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
-  `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice,
-  and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
-  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
-  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
-  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
-  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
-  fetches too.
+  `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
+  `tb321fu-launch-refusal.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
+  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
+  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
+  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
+  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
+  each kernel build carries one too. The Ethernet controller is compiled with the headers of
+  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
+  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
+  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

@@ -1,0 +1,86 @@
+diff --git a/security/mac_process.c b/security/mac_process.c
+--- a/security/mac_process.c
++++ b/security/mac_process.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-29: with tb321fu-tour a refused launch notes what the refusal rests on. */
+ 
+ /*-
+  * Copyright (c) 1999, 2000, 2001, 2002 Robert N. M. Watson
+@@ -78,6 +79,7 @@
+ #include <kern/task.h>
+ #include <kern/zalloc.h>
+ #include <pexpert/pexpert.h>
++#include <os/atomic_private.h>
+ 
+ #include <os/hash.h>
+ 
+@@ -90,6 +92,12 @@
+ #include <kern/cs_blobs.h>
+ #include <sys/spawn.h>
+ #include <sys/spawn_internal.h>
++#include <sys/codesign.h>
++#include <sys/csr.h>
++#include <sys/fsctl.h>
++#include <sys/mount_internal.h>
++#include <sys/vnode_if.h>
++#include <libkern/libkern.h>
+ 
+ struct label *
+ mac_cred_label_alloc(void)
+@@ -914,6 +922,45 @@
+ 	return error;
+ }
+ 
++extern int native_tb321fu_note(const char *text);
++
++static void
++tb321fu_launch_refused(proc_t p, struct image_params *imgp, const char *path)
++{
++	static vnode_t told[5];
++	const size_t slots = sizeof(told) / sizeof(told[0]);
++	uint32_t tour = 0;
++	size_t slot = 0;
++	if (!PE_parse_boot_argn("tb321fu-tour", &tour, sizeof(tour)) || tour == 0) {
++		return;
++	}
++	while (slot < slots && !os_atomic_cmpxchg(&told[slot], NULLVP, imgp->ip_vp, relaxed)) {
++		if (os_atomic_load(&told[slot++], relaxed) == imgp->ip_vp) {
++			return;
++		}
++	}
++	if (slot == slots) {
++		return;
++	}
++	const size_t length = strlen(path);
++	const struct _posix_spawnattr *attributes = (struct _posix_spawnattr *)imgp->ip_px_sa;
++	mount_t mp = vnode_mount(imgp->ip_vp);
++	vfs_context_t ctx = vfs_context_create(NULL);
++	fsioc_auth_fs_t sealed = { .flags = 0 }, loose = { .flags = AUTH_FS_ALLOW_UNAUTH_ROOT_HASH };
++	unsigned int category = 0;
++	char text[440];
++	const int strict = VNOP_IOCTL(imgp->ip_vp, FSIOC_AUTH_FS, (caddr_t)&sealed, 0, ctx);
++	const int unsigned_hash = VNOP_IOCTL(imgp->ip_vp, FSIOC_AUTH_FS, (caddr_t)&loose, 0, ctx);
++	const int unread = csproc_get_validation_category(p, &category);
++	snprintf(text, sizeof(text), "launch refused: %.120s, on %.60s from %.24s, mount flags %#llx, same text vnode %d, "
++	    "APFS %d, with an unsigned root hash %d, csr 0x10 %d, 0x800 %d, launch type %d, category %u (%d)",
++	    path + (length > 120 ? length - 120 : 0), vfs_statfs(mp)->f_mntonname, vfs_statfs(mp)->f_mntfromname,
++	    vfs_flags(mp), p->p_textvp == imgp->ip_vp, strict, unsigned_hash, csr_check(CSR_ALLOW_APPLE_INTERNAL),
++	    csr_check(CSR_ALLOW_UNAUTHENTICATED_ROOT), attributes ? attributes->psa_launch_type : -1, category, unread);
++	vfs_context_rele(ctx);
++	(void)native_tb321fu_note(text);
++}
++
+ // Board bring-up: a system service the original AMFI gates on a platform binary is refused with "Launch Constraint
+ // Violation" when the binary is an App cryptex daemon or an owner-trusted one, although its signature and trust-cache
+ // entry are valid: the constraint category of an owner or cryptex binary is not the platform one. The original release
+@@ -992,6 +1039,7 @@
+ 		} else {
+ 			path = "(get vnode path failed)";
+ 		}
++		tb321fu_launch_refused(curp, imgp, path);
+ 
+ 		if (error == 0) {
+ 			panic("%s: MAC hook returned no error, but status is claimed to be fatal? "

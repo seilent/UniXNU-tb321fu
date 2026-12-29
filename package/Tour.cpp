@@ -356,7 +356,8 @@ void native_tb321fu_mark_row(const char *row)
 uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
 {
     const uint32_t count = __atomic_load_n(&markRowCount, __ATOMIC_ACQUIRE), kept = count < kRows ? count : kRows;
-    const uint32_t all = kept + __atomic_load_n(&noteCount, __ATOMIC_ACQUIRE), at = all ? index % all : 0;
+    const uint32_t noted = __atomic_load_n(&noteCount, __ATOMIC_ACQUIRE);
+    const uint32_t all = kept + (noted < kNotes ? noted : kNotes), at = all ? index % all : 0;
     if (at < kept) {
         snprintf(row, bytes, "[mark] %s", markRows[(count - kept + at) % kRows]);
     } else if (all) {
@@ -367,15 +368,14 @@ uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
 
 int native_tb321fu_note(const char *text)
 {
-    const uint32_t at = noteCount;
     if (!text[0]) {
         return EINVAL;
     }
+    const uint32_t at = __atomic_fetch_add(&noteCount, 1, __ATOMIC_ACQ_REL);
     if (at >= kNotes) {
         return ENOSPC;
     }
     strlcpy(noteRows[at], text, sizeof(noteRows[at]));
-    __atomic_store_n(&noteCount, at + 1, __ATOMIC_RELEASE);
     printf("tb321fu note: %s\n", text);
     return 0;
 }
