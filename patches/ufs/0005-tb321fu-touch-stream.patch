@@ -25,7 +25,7 @@ index 22ee1bb..d5d1cc1 100644
 +  words[2] = read32 (cb, 0x60);
 +  words[3] = read32 (cb, 0x64);
 +  words[4] = read32 (cb, 0x68);
-+  IOLockUnlock (gHost.lock);
++  hostUnlock ();
 +  return kIOReturnSuccess;
 +}
 +

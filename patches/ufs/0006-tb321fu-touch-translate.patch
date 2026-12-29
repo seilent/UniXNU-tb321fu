@@ -44,7 +44,7 @@ index d5d1cc1..eee5d9b 100644
 +    words[3 + 4 * index] = read32 (cb, 0x64);
 +    words[4 + 4 * index] = read32 (cb, 0x68);
 +  }
-   IOLockUnlock (gHost.lock);
+   hostUnlock ();
    return kIOReturnSuccess;
  }
 @@ -1095,38 +1102,101 @@ static bool hostBringUp (const char **why)

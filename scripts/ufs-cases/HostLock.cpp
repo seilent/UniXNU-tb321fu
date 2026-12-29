@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 using IOReturn = uint32_t;
 constexpr IOReturn kIOReturnSuccess = 0, kIOReturnError = 0xe00002bc, kIOReturnBadArgument = 0xe00002c2,
                    kIOReturnIOError = 0xe00002ca, kIOReturnBusy = 0xe00002d5, kIOReturnTimeout = 0xe00002d6,
@@ -18,11 +19,11 @@ struct Host { uint8_t *virt; uint64_t phys; bool ready, poisoned; uintptr_t hc; 
 static Host gHost;
 alignas (4096) static uint8_t memory[kDmaBytes];
 static uint8_t block[4096];
-static uint64_t now, delayed;
+static uint64_t now, delayed, ringing;
 static unsigned writes, takes, releases;
 static bool held, armed;
 
-static uint32_t read32 (uintptr_t, unsigned) { return 0; }
+static uint32_t read32 (uintptr_t, unsigned offset) { return offset == 0x58 && now < ringing; }
 
 static void hostWrite (unsigned offset, uint32_t)
 {
@@ -67,7 +68,7 @@ static void IOLockLock (void *)
   }
 }
 
-static bool IOLockTryLock (void *)
+[[maybe_unused]] static bool IOLockTryLock (void *)
 {
   if (held) return false;
   held = true;
@@ -98,7 +99,7 @@ static void reset ()
   gHostPanic = false;
   held = armed = false;
   writes = takes = releases = 0;
-  delayed = 0;
+  delayed = now = ringing = 0;
 }
 
 static bool untouched ()
@@ -114,14 +115,20 @@ static void openLog ()
   assert (hostLogOpen (kLogFirst, kLogBlocks) && !held && takes == 1 && releases == 1);
 }
 
-static void busy (IOReturn (*command) ())
+static void panicked (IOReturn (*command) (), uint64_t rings)
 {
   reset ();
   openLog ();
   writes = 0;
   held = true;
   gHostPanic = true;
-  assert (command () == kIOReturnBusy && writes == 0 && untouched () && delayed >= 200000);
+  ringing = rings;
+  if (rings > 10100000) {
+    assert (command () == kIOReturnBusy && writes == 0 && untouched () && delayed == 10100000);
+  } else {
+    assert (command () == kIOReturnSuccess && writes > 0 && delayed >= rings && delayed < rings + 1100);
+  }
+  assert (held && takes == 1 && releases == 1);
 }
 
 static IOReturn writeCommand () { return hostWrite4k (0, kLogFirst, 1, block); }
@@ -149,9 +156,11 @@ int main ()
 {
   (void) hostNop;
   (void) hostQueryRead;
-  busy (writeCommand);
-  busy (syncCommand);
-  busy (readCommand);
+  for (IOReturn (*command) () : {writeCommand, syncCommand, readCommand}) {
+    for (uint64_t rings : {uint64_t (0), uint64_t (500), uint64_t (500000), uint64_t (10099000), UINT64_MAX}) {
+      panicked (command, rings);
+    }
+  }
 
   reset ();
   openLog ();
@@ -166,18 +175,11 @@ int main ()
 
   reset ();
   openLog ();
-  gHostPanic = true;
-  taken (writeCommand);
-  taken (readCommand);
-  taken (syncCommand);
-  assert (delayed == 0);
-
-  reset ();
-  openLog ();
   poisoned (writeCommand);
   poisoned (readCommand);
   poisoned (syncCommand);
-  puts ("PASS: host lock: with the lock held after a panic each command refuses busy before any host write; every "
+  puts ("PASS: host lock: after a panic each command waits up to 10.1 s for the command in flight, runs with the lock "
+        "held and leaves it alone, and refuses busy before any host write when the host does not finish; every other "
         "command and window open takes the lock once and leaves it free, refused opens included; a host poisoned while "
         "a command waits for the lock refuses that command not ready with no host write and the data area untouched");
 }

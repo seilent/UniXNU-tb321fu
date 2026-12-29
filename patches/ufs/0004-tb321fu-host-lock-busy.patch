@@ -1,8 +1,8 @@
 diff --git a/RootCommands.h b/RootCommands.h
-index 2cebfac..78ee66c 100644
+index 2cebfac..c6673f8 100644
 --- a/RootCommands.h
 +++ b/RootCommands.h
-@@ -237,13 +237,31 @@ static IOReturn hostQueryRead (uint8_t opcode, uint8_t idn, uint32_t *value)
+@@ -237,13 +237,36 @@ static IOReturn hostQueryRead (uint8_t opcode, uint8_t idn, uint32_t *value)
    return kIOReturnSuccess;
  }
  
@@ -15,11 +15,16 @@ index 2cebfac..78ee66c 100644
 +    IOLockLock (gHost.lock);
 +    return true;
 +  }
-+  for (unsigned tries = 0; tries < 200000; tries++) {
-+    if (IOLockTryLock (gHost.lock)) return true;
-+    IODelay (1);
++  for (unsigned waited = 0; waited < 10100; waited++) {
++    if (!(read32 (gHost.hc, 0x58) | read32 (gHost.hc, 0x78))) return true;
++    IODelay (1000);
 +  }
 +  return false;
++}
++
++static void hostUnlock (void)
++{
++  if (!gHostPanic) IOLockUnlock (gHost.lock);
 +}
 +
  static IOReturn hostRead4k (uint8_t lun, uint64_t lba, uint32_t blocks, void *dst)
@@ -30,13 +35,22 @@ index 2cebfac..78ee66c 100644
 -  IOLockLock (gHost.lock);
 +  if (!hostLock ()) return kIOReturnBusy;
 +  if (!gHost.ready || gHost.poisoned) {
-+    IOLockUnlock (gHost.lock);
++    hostUnlock ();
 +    return kIOReturnNotReady;
 +  }
    gRootDiagnostic.lba = lba;
    uint8_t cdb[10] = { 0x28, 0, uint8_t (lba >> 24), uint8_t (lba >> 16), uint8_t (lba >> 8), uint8_t (lba),
                        0, uint8_t (blocks >> 8), uint8_t (blocks), 0 };
-@@ -265,11 +283,16 @@ static uint64_t gStoreFirst = 0, gStoreBlocks = 0, gLogFirst = 0, gLogBlocks = 0
+@@ -252,7 +275,7 @@ static IOReturn hostRead4k (uint8_t lun, uint64_t lba, uint32_t blocks, void *ds
+   if (status == kIOReturnSuccess) {
+     memcpy (dst, gHost.virt + kDataOffset, blocks * 4096U);
+   }
+-  IOLockUnlock (gHost.lock);
++  hostUnlock ();
+   return status;
+ }
+ 
+@@ -265,11 +288,16 @@ static uint64_t gStoreFirst = 0, gStoreBlocks = 0, gLogFirst = 0, gLogBlocks = 0
  
  static bool hostLogOpen (uint64_t first, uint64_t blocks)
  {
@@ -45,17 +59,17 @@ index 2cebfac..78ee66c 100644
 +  if (!hostLock ()) return false;
 +  if (gLogOpen || !blocks || first > 0xffffffffULL || blocks > 0xffffffffULL - first ||
 +      (gStoreOpen && first < gStoreFirst + gStoreBlocks && gStoreFirst < first + blocks)) {
-+    IOLockUnlock (gHost.lock);
++    hostUnlock ();
 +    return false;
 +  }
    gLogFirst = first;
    gLogBlocks = blocks;
    gLogOpen = true;
-+  IOLockUnlock (gHost.lock);
++  hostUnlock ();
    return true;
  }
  
-@@ -281,62 +304,51 @@ static bool hostInWindow (uint64_t lba, uint32_t blocks)
+@@ -281,62 +309,51 @@ static bool hostInWindow (uint64_t lba, uint32_t blocks)
  
  static bool hostStoreOpen (uint64_t first, uint64_t blocks)
  {
@@ -64,13 +78,13 @@ index 2cebfac..78ee66c 100644
 +  if (!hostLock ()) return false;
 +  if (gStoreOpen || !blocks || first > 0xffffffffULL || blocks > 0xffffffffULL - first ||
 +      (gLogOpen && first < gLogFirst + gLogBlocks && gLogFirst < first + blocks)) {
-+    IOLockUnlock (gHost.lock);
++    hostUnlock ();
 +    return false;
 +  }
    gStoreFirst = first;
    gStoreBlocks = blocks;
    gStoreOpen = true;
-+  IOLockUnlock (gHost.lock);
++  hostUnlock ();
    return true;
  }
  
@@ -105,7 +119,7 @@ index 2cebfac..78ee66c 100644
 -  const bool held = hostLock ();
 +  if (!hostLock ()) return kIOReturnBusy;
 +  if (!gHost.ready || gHost.poisoned || !hostInWindow (lba, blocks)) {
-+    IOLockUnlock (gHost.lock);
++    hostUnlock ();
 +    return kIOReturnNotReady;
 +  }
    gRootDiagnostic.lba = lba;
@@ -115,7 +129,7 @@ index 2cebfac..78ee66c 100644
    uint32_t scsi = 0;
    IOReturn status = hostScsiDir (0, cdb, 10, 1, blocks * 4096U, 2000000, &scsi);
 -  hostUnlock (held);
-+  IOLockUnlock (gHost.lock);
++  hostUnlock ();
    return status;
  }
  
@@ -126,14 +140,14 @@ index 2cebfac..78ee66c 100644
 -  const bool held = hostLock ();
 +  if (!hostLock ()) return kIOReturnBusy;
 +  if (!gHost.ready || gHost.poisoned || (!gStoreOpen && !gLogOpen)) {
-+    IOLockUnlock (gHost.lock);
++    hostUnlock ();
 +    return kIOReturnNotReady;
 +  }
    uint8_t cdb[10] = { 0x35 };
    uint32_t scsi = 0;
    IOReturn status = hostScsiDir (0, cdb, 10, 0, 0, 10000000, &scsi);
 -  hostUnlock (held);
-+  IOLockUnlock (gHost.lock);
++  hostUnlock ();
    return status;
  }
  

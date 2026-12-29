@@ -12,6 +12,13 @@ int main ()
   for (uint64_t blocks : {0ULL, 1ULL, 33ULL, 48ULL, 49ULL, 8191ULL, 8193ULL, 16384ULL})
     assert (boot_log_open_refusal (blocks, 0));
   static_assert (LogHeadFirst == 8175 && LogHeadFirst + 1 + LogHeadBlocks == LogWindowBlocks);
+  static_assert (LogPanicFirst == 8158 && LogPanicFirst + 1 + LogPanicBlocks == LogHeadFirst);
+  assert (!boot_log_panic_bytes (0, 4096, 8192) && !boot_log_panic_bytes (4096, 0, 8192));
+  assert (!boot_log_panic_bytes (4096, 4096, 8192) && !boot_log_panic_bytes (4096, 4095, 8192));
+  assert (boot_log_panic_bytes (4096, 4097, 8192) == 1 && boot_log_panic_bytes (4096, 12288, 8192) == 8192);
+  assert (!boot_log_panic_bytes (4096, 12289, 8192));
+  assert (boot_log_panic_bytes (4096, 4096 + 65536, 131072) == 65536);
+  assert (boot_log_panic_bytes (4096, 4096 + 131072, 131072) == 65536);
   static char text[131072] = {'x'};
   assert (!boot_log_head_bytes (text, 0, 1) && !boot_log_head_bytes (text, sizeof text, 0));
   assert (!boot_log_head_bytes (text, sizeof text, sizeof text) && !boot_log_head_bytes (text, sizeof text, -1));
@@ -30,5 +37,5 @@ int main ()
   assert (!boot_log_head_bytes (text, sizeof text, 66000));
   puts ("PASS: log open: the 8192 block window with the GPT check at 0 opens; a GPT check of 1 to 5 and "
         "any other window size are refused before the first write; the first 64 KiB of the kernel log are kept until "
-        "the buffer wraps");
+        "the buffer wraps, and a panic's text below them, its first 64 KiB at most");
 }

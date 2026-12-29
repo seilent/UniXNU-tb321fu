@@ -261,22 +261,22 @@ reason, and a heat stop then panics, which stops every core. When the watchdog c
 at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
 `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
 the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in the `tb321fu power:`
-line before that wait, so the log holds it. In a panic it does nothing, so the panic text stays until the bite where the
-panel shows the kernel's text. With `-noprogress` the panel keeps its last picture, and the text goes to the USB console
-alone, which `routine` has not. The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right
-after the Data mount. At once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and
-waits for the medium, then counts a sign of life when a process named WindowServer has the process id of a minute ago. A
-write that does not come back, a missing WindowServer and one that restarts within about a minute each time therefore
-end the pings. A WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can
-start no new process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown
-begins. macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c`
-sets it right after the Data mount. The PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in
-the last four bytes of a PMIC memory, the cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The
-sum is not taken when it is earlier than a day before the kernel's build, more than ten years after that, or over an
-hour behind the kept file, so a date set by hand further ahead in macOS stays. Without a sum the clock is set to 240 s
-after the time in the first line of the kept file, when that is later, and a missing or odd file changes nothing. A
-`tb321fu rtc:` line gives the counter, the offset and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The
-kernel only reads both, so a time set in macOS stays in the kept file alone.
+line before that wait, so the log holds it. In a panic it does nothing, so the panel keeps the kernel's text until the
+bite, or its last picture with `-noprogress`. The log window keeps the panic's text either way (below). The sign of life
+comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At once and then every
+minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then counts a sign of
+life when a process named WindowServer has the process id of a minute ago. A write that does not come back, a missing
+WindowServer and one that restarts within about a minute each time therefore end the pings. A WindowServer that hangs
+but lives does not, nor one that restarts more slowly, nor a system that can start no new process while WindowServer
+lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's
+build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it right after the Data mount. The
+PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last four bytes of a PMIC memory, the
+cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is not taken when it is earlier than a
+day before the kernel's build, more than ten years after that, or over an hour behind the kept file, so a date set by
+hand further ahead in macOS stays. Without a sum the clock is set to 240 s after the time in the first line of the kept
+file, when that is later, and a missing or odd file changes nothing. A `tb321fu rtc:` line gives the counter, the offset
+and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads both, so a time set in macOS stays
+in the kept file alone.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -367,7 +367,16 @@ before that or a write fails, while the log goes on. The block before them, 8175
 id (64 bits), the bytes kept and 1 once all 64 KiB are there (32 bits each, little endian). The id tells them from an
 earlier boot's.
 
-The blocks between the slots and block 8175 hold pictures of the panel memory. `package/Picture.c` reads the framebuffer
+A panic writes its text to the window too. The device tree names no memory for XNU's panic log, so
+`patches/xnu-12377/tb321fu-panic-log.patch` gives it 128 KiB of the kernel's own and calls `boot_log_panic` twice: with
+the panic's message alone, before XNU collects anything else, and once the registers, the backtrace and the kext list
+are there. Each call writes the first 64 KiB of the panic log to blocks 8159 to 8174 and then block 8158, with the text
+`TBPANIC1`, this boot's id (64 bits), the bytes and the seconds since the log began (32 bits each). The message buffer
+and the header follow, so the last lines before the panic are kept as well. The text stays until the next panic, over
+later boots too. The window gets no text from a panic before the log began, after it stopped, or with a UFS host that
+has failed.
+
+The blocks between the slots and block 8158 hold pictures of the panel memory. `package/Picture.c` reads the framebuffer
 through the display's own mapping, 8 bytes a load, averages 2 by 2 pixels to 800x1280 in 16 bits and packs them with the
 kernel's `deflate`. The log's thread writes the packed pixels first and then, in the block before them, a record with
 this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). With `fb-turn` the picture is turned back, so it is
@@ -375,11 +384,11 @@ this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). With `fb-tu
 that happens again. Each picture prints a `tb321fu picture:` line. A picture that cannot be written says why and does
 not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes the pictures of the last boot as PNG
 files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with a wrong CRC. It also writes the
-kernel log's first lines to `head.txt`. The pictures show what was copied to the framebuffer and not the light of the
-panel.
+kernel log's first lines to `head.txt` and a panic's text to `panic.txt`, without its ECID line, and says whether the
+panic is of this boot. The pictures show what was copied to the framebuffer and not the light of the panel.
 
 `log.bin` holds these pictures unencrypted, those of earlier boots included, until later ones overwrite them. They show
-the desktop and the account's name, so do not publish `log.bin`, `head.txt` or the PNG files.
+the desktop and the account's name, so do not publish `log.bin`, `head.txt`, `panic.txt` or the PNG files.
 
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's
@@ -871,12 +880,13 @@ added inside `hostStopQueue`, a change to the store write at `NativeUfs.cpp` lin
 - `0003-tb321fu-probe-readout.patch`: probe 7 plans the UFS stream's SMMU route for a DMA buffer of the size the root
   path takes, writes nothing, and prints the plan, every valid stream group and context banks 63 to 70. Probe 10
   prints the group and bank its route took, and probe 11 every window and data object of the root image.
-- `0004-tb321fu-host-lock-busy.patch`: every read, write and cache sync waits for the host lock. After a panic the lock
-  is tried for 200 ms, and a command that does not get it returns busy before it touches the host. Under the lock each
-  command checks again that the host is ready and not poisoned, and a write that its blocks are inside an open window.
-  Both window opens take the lock too. At the pin a write or a sync after a panic went on without the lock, and the
-  opens took none. `scripts/ufs-cases/HostLock.cpp` checks the rule, and the build stops when the same case passes
-  against the series without the patch.
+- `0004-tb321fu-host-lock-busy.patch`: every read, write and cache sync waits for the host lock. After a panic the other
+  cores are stopped and one of them may hold the lock, so a command leaves it alone: it waits for the command in flight,
+  10.1 s at most, and returns busy before it touches the host when that one does not end. Under the lock each command
+  checks again that the host is ready and not poisoned, and a write that its blocks are inside an open window. Both
+  window opens take the lock too. At the pin a write or a sync after a panic went on without the lock, and the opens
+  took none. `scripts/ufs-cases/HostLock.cpp` checks the rule, and the build stops when the same case passes against the
+  series without the patch.
 - `0005-tb321fu-touch-stream.patch`: with `tb321fu-touch=1` the driver also allocates the touch thread's 128 KiB DMA
   buffer and gives the GPI's stream 0xb6 a bypass context bank of its own, with ShengUfs's own planner and readbacks,
   right after the UFS stream's and with the UFS queue stopped. ShengUfs's own note says the stream match groups are not
@@ -1345,14 +1355,14 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
   `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
   `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
-  `tb321fu-usb-console.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
-  `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
-  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`,
-  `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch` and the
-  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
-  changes to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
-  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
-  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`, `tb321fu-source-storage-start.patch`,
+  `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
+  `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
+  `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`
+  and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and
+  `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every file it changes.
+  `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice,
+  and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
   The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
   IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the

@@ -11,6 +11,7 @@ BLOCK = 4096
 LOG = struct.Struct('<8sIIQQ8I')
 RECORD = struct.Struct('<8sQ10I2Q32s')
 HEAD, HEAD_BLOCKS, HEAD_BYTES = struct.Struct('<8sQ2I'), 17, 65536
+PANIC_BLOCKS = 2 * HEAD_BLOCKS
 FORMAT_565, STORED, DEFLATED = 1, 0, 1
 
 
@@ -50,6 +51,15 @@ def head(blob):
     if magic != b'TBHEAD01' or owner != boot or not 0 < size <= HEAD_BYTES:
         return None, False
     return blob[at + BLOCK:at + BLOCK + size], bool(whole)
+
+
+def panic(blob):
+    boot, _, blocks = window(blob)
+    at = (blocks - PANIC_BLOCKS) * BLOCK
+    magic, owner, size, uptime = HEAD.unpack_from(blob, at)
+    if magic != b'TBPANIC1' or not 0 < size <= HEAD_BYTES:
+        return None, 0, False
+    return re.sub(rb'(?m)^ECID: .*$', b'ECID: left out', blob[at + BLOCK:at + BLOCK + size]), uptime, owner == boot
 
 
 def pixels(blob, record):
@@ -102,6 +112,14 @@ def main():
         (args.out / 'head.txt').write_bytes(first)
         print(f"the first {len(first)} bytes of this boot's kernel log: {args.out / 'head.txt'}"
               f'{"" if whole else ", not the full 64 KiB"}')
+    text, uptime, own = panic(blob)
+    (args.out / 'panic.txt').unlink(missing_ok=True)
+    if text is None:
+        print('the window holds no panic')
+    else:
+        (args.out / 'panic.txt').write_bytes(text)
+        print(f'the panic of {"this" if own else "an earlier"} boot, {uptime} s after its log began: '
+              f'{args.out / "panic.txt"}')
     bad = 0
     for record in found:
         block, number, uptime, width, height, _, _, raw, packed, _, torn, name = record
@@ -116,7 +134,7 @@ def main():
         print(f'picture {number} {name}: {width} by {height} at {uptime} ms, {packed} of {raw} bytes, torn {torn}, '
               f'{path}')
     print(f'{len(found) - bad} pictures of this boot written, {bad} refused, {other} records of other boots left out')
-    sys.exit(1 if bad or not (found or first) else 0)
+    sys.exit(1 if bad or not (found or first or text) else 0)
 
 
 if __name__ == '__main__':

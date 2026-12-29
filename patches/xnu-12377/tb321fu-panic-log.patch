@@ -1,0 +1,71 @@
+diff --git a/osfmk/arm/model_dep.c b/osfmk/arm/model_dep.c
+index be2252c..6b2b692 100644
+--- a/osfmk/arm/model_dep.c
++++ b/osfmk/arm/model_dep.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-29: a panic writes its text to the boot log window before the stackshot. */
+ 
+ #include <debug.h>
+ #include <mach_kdp.h>
+@@ -123,6 +124,7 @@ extern unsigned int         not_in_kdp;
+ 
+ extern int                              copyinframe(vm_address_t fp, uint32_t * frame);
+ extern void                             kdp_callouts(kdp_event_t event);
++extern void                             boot_log_panic(void);
+ 
+ #define MAX_PROCNAME_LEN 32
+ /* #include <sys/proc.h> */
+@@ -735,6 +737,7 @@ do_print_all_panic_info(const char *message, uint64_t panic_options, const char
+ 		paniclog_append_noflush("\n");
+ 	}
+ 	panic_info->eph_panic_log_len = PE_get_offset_into_panic_region(debug_buf_ptr) - panic_info->eph_panic_log_offset;
++	boot_log_panic();
+ 	/* set the os version data in the panic header in the format 'Product Version (OS Version)' (only if they have been set) */
+ 	if ((osversion[0] != '\0') && (osproductversion[0] != '\0')) {
+ 		snprintf((char *)&panic_info->eph_os_version, sizeof(panic_info->eph_os_version), PANIC_HEADER_VERSION_FMT_STR,
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 41273f0..aeed485 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-08: a panic drains the USB console before the system resets or stops. */
++/* Changed by UniXNU-tb321fu on 2026-12-29: a panic has a log buffer and writes its text to the boot log window. */
+ /*
+  * @OSF_COPYRIGHT@
+  */
+@@ -158,6 +159,8 @@ extern void IODTFreeLoaderInfo( const char *key, void *infoAddr, int infoSize );
+ extern unsigned int debug_boot_arg;
+ #if defined(__arm64__)
+ extern void tb321fu_usb_console_panic_drain(void);
++extern void boot_log_panic(void);
++static char tb321fu_panic_region[128 * 1024] __attribute__((aligned(4096)));
+ #endif
+ 
+ unsigned int    halt_in_debugger = 0;
+@@ -520,8 +523,9 @@ debug_log_init(void)
+ {
+ #if defined(__arm64__)
+ 	if (!gPanicBase) {
+-		printf("debug_log_init: Error!! gPanicBase is still not initialized\n");
+-		return;
++		gPanicBase = (vm_offset_t)tb321fu_panic_region;
++		gPanicSize = sizeof(tb321fu_panic_region);
++		panic_info = (struct embedded_panic_header *)gPanicBase;
+ 	}
+ 	/* Shift debug buf start location and size by the length of the panic header */
+ 	debug_buf_base = (char *)gPanicBase + sizeof(struct embedded_panic_header);
+@@ -1535,6 +1539,9 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+ 		 * TODO: Need to clear panic log when return from debugger
+ 		 * hooked up for embedded
+ 		 */
++#if defined(__arm64__)
++		boot_log_panic();
++#endif
+ 		SavePanicInfo(debugger_message, debugger_panic_data, debugger_panic_options, debugger_panic_initiator);
+ #if defined(__arm64__)
+ 		tb321fu_usb_console_panic_drain();

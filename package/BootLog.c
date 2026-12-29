@@ -1,6 +1,7 @@
 // Copyright (c) 2026, UniXNU contributors. All rights reserved.
 // SPDX-License-Identifier: MIT
 #include <kern/startup.h>
+#include <kern/debug.h>
 #include <kern/thread.h>
 #include <kern/clock.h>
 #include <mach/mach_time.h>
@@ -15,6 +16,7 @@
 extern int native_ufs_log_open(uint64_t *, uint64_t *, const char **);
 extern int native_ufs_log_write(uint64_t, uint32_t, const void *);
 extern int native_ufs_log_sync(void);
+extern int native_ufs_log_panic(void);
 extern unsigned native_ufs_store_gpt_check(void);
 extern volatile uint32_t native_ufs_blocks_published;
 extern volatile uint64_t native_ufs_block_reads, native_ufs_block_failures;
@@ -46,13 +48,17 @@ struct boot_log_header {
 };
 _Static_assert(sizeof(struct boot_log_header) == 120, "the version 2 SHLOG001 header");
 _Static_assert(sizeof(struct boot_log_head) == 24, "the TBHEAD01 record");
+_Static_assert(sizeof(struct boot_log_panic_record) == 24, "the TBPANIC1 record");
 
 void boot_log_start(void);
+void boot_log_panic(void);
 const char *boot_log_picture(struct picture_record *record, const void *data, uint32_t *block);
 
 volatile uint32_t boot_log_state, boot_log_rounds, boot_log_errors;
 static int boot_log_started;
 static uint8_t *boot_log_buffer;
+static struct boot_log_header *boot_log_now;
+static uint64_t boot_log_start_ticks, boot_log_rate;
 
 static uint64_t log_ticks(void) {uint64_t v; __asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r"(v)); return v;}
 
@@ -169,7 +175,7 @@ static struct picture_request *boot_log_picture_asked;
 
 static const char *picture_write(const struct boot_log_header *h, struct picture_request *asked) {
   static uint32_t next = LogPictureFirst;
-  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, LogHeadFirst, bytes);
+  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, LogPanicFirst, bytes);
   if (!blocks) return "no room in the log window";
   for (uint32_t at = 0; at < bytes; at += LogMsgBlocks * LogBlock) {
     const uint32_t left = bytes - at, part = left < LogMsgBlocks * LogBlock ? left : LogMsgBlocks * LogBlock;
@@ -211,6 +217,34 @@ const char *boot_log_picture(struct picture_record *record, const void *data, ui
   return asked.refusal;
 }
 
+static int panic_put(uint64_t first, uint32_t blocks) {
+  return native_ufs_log_write(first, blocks, boot_log_buffer) && native_ufs_log_sync();
+}
+
+void boot_log_panic(void) {
+  static uint32_t busy;
+  if (boot_log_state != 2 || __atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE)) return;
+  const uint32_t bytes = boot_log_panic_bytes((uintptr_t)debug_buf_base, (uintptr_t)debug_buf_ptr, debug_buf_size);
+  if (bytes && native_ufs_log_panic()) {
+    memset(boot_log_buffer, 0, LogPanicBytes);
+    memcpy(boot_log_buffer, debug_buf_base, bytes);
+    const int kept = panic_put(LogPanicFirst + 1, LogPanicBlocks);
+    const struct boot_log_panic_record record = {{'T', 'B', 'P', 'A', 'N', 'I', 'C', '1'}, boot_log_now->boot_id, bytes,
+                                                 (uint32_t)((log_ticks() - boot_log_start_ticks) / boot_log_rate)};
+    memset(boot_log_buffer, 0, LogBlock);
+    memcpy(boot_log_buffer, &record, sizeof record);
+    if (kept && panic_put(LogPanicFirst, 1)) {
+      boot_log_now->msg_bytes = copy_msgbuf(boot_log_buffer);
+      if (panic_put(LogMsgFirst, LogMsgBlocks)) {
+        memset(boot_log_buffer, 0, LogBlock);
+        memcpy(boot_log_buffer, boot_log_now, sizeof *boot_log_now);
+        (void)panic_put(0, 1);
+      }
+    }
+  }
+  __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+}
+
 static void writer(void *arg, wait_result_t result) {
   (void)arg; (void)result;
   thread_set_thread_name(current_thread(), "boot_log");
@@ -247,6 +281,9 @@ static void writer(void *arg, wait_result_t result) {
   const uint64_t start = log_ticks();
   uint32_t errors = 0;
   int head_open = 1;
+  boot_log_now = &h;
+  boot_log_start_ticks = start;
+  boot_log_rate = f;
   boot_log_state = 2;
   printf("tb321fu log: window at LBA %llu, %llu blocks, boot %llx, gpt %x\n", (unsigned long long)first,
          (unsigned long long)blocks, (unsigned long long)h.boot_id, h.gpt_open);

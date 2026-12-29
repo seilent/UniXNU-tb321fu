@@ -4,13 +4,25 @@
 #include <stdint.h>
 
 enum {LogWindowBlocks = 8192, LogHeadBytes = 65536, LogHeadBlocks = LogHeadBytes / 4096,
-      LogHeadFirst = LogWindowBlocks - LogHeadBlocks - 1};
+      LogHeadFirst = LogWindowBlocks - LogHeadBlocks - 1, LogPanicBytes = 65536,
+      LogPanicBlocks = LogPanicBytes / 4096, LogPanicFirst = LogHeadFirst - LogPanicBlocks - 1};
 
 struct boot_log_head {
   char magic[8];
   uint64_t boot_id;
   uint32_t bytes, whole;
 };
+
+struct boot_log_panic_record {
+  char magic[8];
+  uint64_t boot_id;
+  uint32_t bytes, uptime_s;
+};
+
+static inline uint32_t boot_log_panic_bytes(uintptr_t base, uintptr_t at, uint32_t size) {
+  if (!base || at <= base || at - base > size) return 0;
+  return at - base < LogPanicBytes ? (uint32_t)(at - base) : LogPanicBytes;
+}
 
 static inline uint32_t boot_log_head_bytes(const char *text, int size, int at) {
   if (size <= 0 || at <= 0 || at >= size || !text[0] || text[size - 1]) return 0;
