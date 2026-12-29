@@ -1333,14 +1333,14 @@ looks at the display's size at 385 s and sets 800x1280 points, or 1280x800 with 
 one is saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
 `kern.tb321fu_tour_size` to 1. With 3 the job then reads the place of the System Settings window from macOS's window
 list, at 419 s and once more at 457.5 s, and writes it to `kern.tb321fu_tour_window`, so the script's touches in that
-window find it wherever it opened. The saved size stays and comes back at the next login. Before each step the job reads
-`kern.tb321fu_heat` and skips the step at 90 degrees or more or with no value. The job reads it once a second while a
-window is open too, and closes the window at 100 degrees. The result, one word or error for each step and for the last
-one also `tap 399 219`, `tap none in 1598x998` with whether this window or another lay on top at that place when it
-opened and at the end, and the count of each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log`
-with the boot's session id. The package run opens both windows for a second on its runner, finds its own window in the
-window list, reads a click of its own at 399, 219, and runs the job there as at login, where it has to write `off`
-within 2 s.
+window find it wherever it opened. Before each read it writes a window of one point, so a touch after a failed read is
+skipped. The saved size stays and comes back at the next login. Before each step the job reads `kern.tb321fu_heat` and
+skips the step at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and
+closes the window at 100 degrees. The result, one word or error for each step and for the last one also `tap 399 219`,
+`tap none in 1598x998` with whether this window or another lay on top at that place when it opened and at the end, and
+the count of each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id.
+The package run opens both windows for a second on its runner, finds its own window in the window list, reads a click of
+its own at 399, 219, and runs the job there as at login, where it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2`, `3` or `4`. It adds a line
 with the boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local

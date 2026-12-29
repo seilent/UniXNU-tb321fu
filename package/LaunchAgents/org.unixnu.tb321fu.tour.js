@@ -270,8 +270,13 @@ function placed(owners, layer) {
     return place ? [place.X, place.Y, place.Width, place.Height].map(Math.round) : null
 }
 
+function point(place) {
+    shell.doShellScript(`/usr/sbin/sysctl kern.tb321fu_tour_window='${place.join(' ')}'`)
+}
+
 function aimed(at) {
     sleepUntil(at)
+    point([0, 0, 1, 1])
     const read = () => placed(ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(SETTINGS))
         .map((app) => app.processIdentifier), 0)
     let place = read()
@@ -282,7 +287,7 @@ function aimed(at) {
     if (!place) {
         throw new Error('no window')
     }
-    shell.doShellScript(`/usr/sbin/sysctl kern.tb321fu_tour_window='${place.join(' ')}'`)
+    point(place)
     return place.join(' ')
 }
 
