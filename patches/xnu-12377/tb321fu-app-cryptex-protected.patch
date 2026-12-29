@@ -1,0 +1,69 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -27,6 +27,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-09: without BootProgress, load_init_program writes the launchd job policy after the Data mount. */
++/* Changed by UniXNU-tb321fu on 2026-12-29: names the App cryptex to mount_common for the length of its mount. */
+ /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
+ /*
+  * Mach Operating System
+@@ -9411,7 +9412,10 @@
+ 	    (error = copyout(NATIVE_OWNER_APP_CRYPTEX_POINT, request.path, sizeof(NATIVE_OWNER_APP_CRYPTEX_POINT))) ||
+ 	    (error = copyout(device_path, spec, strlen(device_path) + 1)) ||
+ 	    (error = copyout(payload, request.data, sizeof(payload)))) goto done;
++	extern dev_t tb321fu_app_cryptex;
++	tb321fu_app_cryptex = selected;
+ 	error = mount(p, &request, &result);
++	tb321fu_app_cryptex = NODEV;
+ 	if (error) goto done;
+ 	native_owner_app_cryptex_stage = 3;
+ 	error = vnode_lookup(NATIVE_OWNER_APP_CRYPTEX_POINT, 0, &mounted, ctx);
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-07: the owner root open fallback compiles out unless XNU_TB321FU_OWNER_ROOT is set. */
++/* Changed by UniXNU-tb321fu on 2026-12-29: Sandbox takes the App cryptex for a protected volume. */
+ /*
+  * Copyright (c) 1989, 1993
+  *	The Regents of the University of California.  All rights reserved.
+@@ -1137,6 +1138,26 @@
+ 	return error;
+ }
+ 
++extern dev_t tb321fu_app_cryptex;
++dev_t tb321fu_app_cryptex = NODEV;
++
++#if CONFIG_MACF
++static void
++tb321fu_mount_label_associate(vfs_context_t ctx, mount_t mp, const char *fstypename)
++{
++	const bool cryptex = tb321fu_app_cryptex != NODEV && mp->mnt_devvp != NULLVP &&
++	    mp->mnt_devvp->v_rdev == tb321fu_app_cryptex &&
++	    (mp->mnt_flag & (MNT_RDONLY | MNT_ROOTFS)) == MNT_RDONLY && strcmp(fstypename, "apfs") == 0;
++	if (cryptex) {
++		mp->mnt_flag |= MNT_ROOTFS;
++	}
++	mac_mount_label_associate(ctx, mp);
++	if (cryptex) {
++		mp->mnt_flag &= ~MNT_ROOTFS;
++	}
++}
++#endif
++
+ /*
+  * common mount implementation (final stage of mounting)
+  *
+@@ -1662,7 +1683,7 @@
+ #if CONFIG_MACF
+ 	if ((flags & MNT_UPDATE) == 0) {
+ 		mac_mount_label_init(mp);
+-		mac_mount_label_associate(ctx, mp);
++		tb321fu_mount_label_associate(ctx, mp, fstypename);
+ 	}
+ 	if (labelstr) {
+ 		if ((flags & MNT_UPDATE) != 0) {

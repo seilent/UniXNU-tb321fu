@@ -469,14 +469,22 @@ the kernel prints them all as `call-trace:` lines, so they are in the last part 
 skips its setup when the device tree calls the storage ephemeral, as this port's did (Payload).
 
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
-`Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`. Category 4 of 26C5035r asks for a file on the
-system volume or an authenticated APFS volume, launch type 0 or 1, and validation category 1. With `tb321fu-tour`,
-`tb321fu-launch-refusal.patch` notes for the first five refused programs of a boot, normally once each, what these
-conditions read: the path, the mount and its flags (0x4000 is the system volume), whether the process holds the same
-file, what APFS answers to `FSIOC_AUTH_FS` without and with an unsigned root hash allowed (0 is an authenticated
-volume), what `csr_check` answers for the two bits by which AMFI allows one (0 is a set bit), the launch type, -1
-without spawn attributes, and the validation category. The refusal stays as it is. Which condition is not met is not
-known yet.
+`Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
+program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
+and validation category 1. With `tb321fu-tour`, `tb321fu-launch-refusal.patch` notes for the first five refused programs
+of a boot, normally once each, what these conditions read: the path, the mount and its flags (0x4000 is the system
+volume), whether the process holds the same file, what APFS answers to `FSIOC_AUTH_FS` without and with an unsigned root
+hash allowed (0 is an authenticated volume), what `csr_check` answers for the two bits by which AMFI allows one (0 is a
+set bit), the launch type, -1 without spawn attributes, and the validation category. The refusal stays as it is.
+
+launchd gives launch type 1 to a job whose property list `rootless_check_trusted_fd` trusts. In a cryptex that is a file
+Sandbox protects: `SF_RESTRICTED`, on a mount Sandbox counts as protected. Sandbox decides that when a volume is
+mounted, among others by `MNT_ROOTFS` or by the disk of the root volume. A Mac grafts the App cryptex into Preboot,
+which is on that disk. Here the App cryptex is a disk of its own, so its jobs got launch type 0.
+`tb321fu-app-cryptex-protected.patch` sets `MNT_ROOTFS` for the App cryptex while Sandbox labels the mount, and clears
+it before APFS mounts the volume. The patch applies to the kernel's own mount of the volume at boot, after the block
+check, and only to a read only APFS mount. A later mount of the volume is not marked. This is read from the disassembly
+of 26C5035r and not yet seen on the tablet.
 
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
@@ -1456,15 +1464,16 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
-  `tb321fu-launch-refusal.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
-  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
-  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
-  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
-  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
-  each kernel build carries one too. The Ethernet controller is compiled with the headers of
-  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
-  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
-  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
+  `tb321fu-launch-refusal.patch`, `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and
+  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
+  with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
+  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
+  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
+  fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
