@@ -451,7 +451,7 @@ jobs:
           for ramdisk, way, takes in (
                   (b'', 'system', True), (b'', 'bootloader', False), (b'autoreset=0 tb321fu-hold=1', 'system', True),
                   (b'data-reset=1', 'system', False), (b'data-reset=2 autoreset=0', 'system', False),
-                  (b'uefi-watchdog-hang=2460', 'system', False), (b'tb321fu-heat-test=600', 'system', False),
+                  (b'uefi-watchdog-hang=2460', 'system', False), (b'tb321fu-heat-test=200', 'system', True),
                   (b'autoreset=0 data-reset', 'system', False), (b'"data-reset"', 'system', False),
                   (b'data-reset=-1', 'system', False), (b'data-reset=yes', 'system', False),
                   (b'no-data-reset data-resets data-reset-test my_data-reset', 'system', True)):

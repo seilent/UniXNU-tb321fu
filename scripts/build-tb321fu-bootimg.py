@@ -25,7 +25,7 @@ SYSTEM_WORDS = b'tb321fu-hold=1', b'title = "MicroOS"'
 AVB_FOOTER = b'AVBf'
 AVB_TAIL = 65536 + 4096
 TABLE_MAGIC = 0xd7b7ab1e
-ONE_BOOT = re.compile(rb'(?<![\w-])(?:data-reset|uefi-watchdog-hang|tb321fu-heat-test)(?![\w-])')
+ONE_BOOT = re.compile(rb'(?<![\w-])(?:data-reset|uefi-watchdog-hang)(?![\w-])')
 
 
 def run(command):

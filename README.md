@@ -1224,7 +1224,7 @@ the menu's title and time from `[payload.system]` of `board.toml`, for a line th
 | `7w-8bit` | the same as `7w` with 8 bit frames | those of `7w`, `text-fixup0` and `tb321fu-xr10=0` |
 | `7x` | the same as `7w`, with the cost of WindowServer's frames measured | those of `7w` and `tb321fu-measure=1` |
 | `7y-first` | the kept Data store, first boot, to a hang | those of `7w`, with `tb321fu-hold=1 cs-lazy=1 autoreset=0 uefi-watchdog-hang=2460 tb321fu-tour=2` |
-| `7y-heat` | the kept Data store, to the heat stop | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200 tb321fu-heat-test=600` |
+| `7y-heat` | the kept Data store, to the heat stop | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200` and `tb321fu-heat-test=600` or `200` |
 | `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
 | `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
 | `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream, `usb-console` and the text on the panel |
@@ -1367,9 +1367,9 @@ the release string, sizes in steps of 64 bytes, every field inside its data, des
 name.
 
 The builder takes only firmware built with `DEAD_MAN_LAND_SYSTEM = "TRUE"` for `recovery`, and refuses a payload with
-`data-reset`, `uefi-watchdog-hang` or `tb321fu-heat-test`, with a value or without: the image starts many times. The ABL
-starts no kernel from `recovery_b` while the header of `pvmfw_b` has a kernel size above 0. No image has started from
-`recovery_b` yet (2026-12-28).
+`data-reset` or `uefi-watchdog-hang`, with a value or without: the image starts many times. `tb321fu-heat-test` is
+taken: its start ends in a panic by itself, and the next one mounts Data again. The ABL starts no kernel from
+`recovery_b` while the header of `pvmfw_b` has a kernel size above 0. Images start from `recovery_b` since 2026-12-28.
 
 ## License
 
