@@ -279,7 +279,8 @@ stall_read() {
             name = substr(name, 1, 24); next }
         name == "" { next }
         /^ *Thread 0x/ { flush(); threads++
-            first = !(name in told) && name ~ /^(syspolicyd|sandboxd|tccd|logd|opendirectoryd|launchd|WindowServer)$/
+            first = !(name in told) && name ~ ("^(syspolicyd|sandboxd|tccd|logd|opendirectoryd|launchd|" \
+                "WindowServer|trustd|securityd|lsd)$")
             told[name] = 1; next }
         first == 1 && /^ +[0-9]+ +[^ ].* \+ [0-9]+ \(/ {
             frame = $0; sub(/^ +[0-9]+ +/, "", frame); sub(/ \+ .*/, "", frame); last[++deep] = substr(frame, 1, 20) }
@@ -296,7 +297,9 @@ stall_read() {
     bounded "$!" 20
     rc=$?
     note "stall of $2: $how, rc $rc, $(/usr/bin/sed -n -e 2d -e 1,9p "$said" 2>/dev/null | /usr/bin/paste -s -d ';' -)"
-    note "stall stacks of $2$(/usr/bin/sed -n 2p "$said" 2>/dev/null)"
+    stacks=$(/usr/bin/sed -n 2p "$said" 2>/dev/null)
+    note "stall stacks of $2$(printf '%.320s' "$stacks")"
+    [ "${#stacks}" -le 320 ] || note "stall stacks go on: $(printf '%s' "$stacks" | /usr/bin/cut -c321-)"
     /bin/rm -f "$said" "$said.text"
     return "$rc"
 }

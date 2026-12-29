@@ -91,7 +91,8 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
         b'%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over %d %u\0',
         b'tb321fu mark: %s\n', b'[mark] %s\0', b'tb321fu note: %s\n', b'[note] %s\0',
-        b'waits, %.16s %d: %u threads, %u idle\0', b'waits, %.16s %d: no stackshot, %d\0')
+        b'waits%s, %.16s %d: %u threads, %u idle\0', b'waits%s, %.16s %d: no stackshot, %d\0',
+        b'tb321fu waits: round%s of %u processes, %u more not looked at\n')
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n',

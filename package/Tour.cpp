@@ -30,7 +30,7 @@ extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
-extern "C" void native_tb321fu_tasks_held(void);
+extern "C" void native_tb321fu_tasks_held(const char *when);
 extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
@@ -44,7 +44,7 @@ static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const size_t kRowBytes = 480;
-static const uint32_t kRows = 64, kNotes = 96, kHeldMs = 100000;
+static const uint32_t kRows = 64, kNotes = 96, kHeldEarlyMs = 70000, kHeldMs = 100000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -353,8 +353,10 @@ static void tourMain(void *, wait_result_t)
 
 static void heldMain(void *, wait_result_t)
 {
+    sleepUntil(kHeldEarlyMs);
+    native_tb321fu_tasks_held(" at 70 s");
     sleepUntil(kHeldMs);
-    native_tb321fu_tasks_held();
+    native_tb321fu_tasks_held("");
     thread_terminate(current_thread());
 }
 

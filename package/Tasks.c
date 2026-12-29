@@ -1037,7 +1037,7 @@ tasks_owner_pid(uint64_t tid)
 }
 
 enum {
-	TASKS_HELD_PIDS = 12, TASKS_HELD_THREADS = 160, TASKS_HELD_LABELS = 96, TASKS_HELD_KERNEL = 6,
+	TASKS_HELD_PIDS = 16, TASKS_HELD_THREADS = 160, TASKS_HELD_LABELS = 96, TASKS_HELD_KERNEL = 6,
 	TASKS_HELD_USER = 14, TASKS_HELD_LABEL = 64, TASKS_HELD_ROW = 460, TASKS_HELD_MORE = 48
 };
 
@@ -1056,7 +1056,7 @@ struct tasks_held_label {
 
 static struct tasks_held {
 	void *buffer;
-	unsigned pids, threads, more, labels;
+	unsigned pids, unseen, threads, more, labels;
 	int pid[TASKS_HELD_PIDS];
 	char name[TASKS_HELD_PIDS][17];
 	uint64_t slide;
@@ -1065,7 +1065,7 @@ static struct tasks_held {
 } tasks_held;
 
 static const char *const tasks_held_names[] = {"syspolicyd", "sandboxd", "tccd", "logd", "opendirectoryd", "launchd",
-	                                       "WindowServer"};
+	                                       "WindowServer", "trustd", "securityd", "lsd"};
 static const char *const tasks_held_types[] = {"unnamed", "mutex", "receive", "portset", "send", "transit", "semaphore",
 	                                       "rwlock", "rwlock", "rwlock", "ulock", "pmutex", "prwlock", "prwlock",
 	                                       "cond", "parked", "sync", "process", "inherit", "eventlink", "compressor",
@@ -1077,7 +1077,12 @@ tasks_held_callout(struct proc *p, __unused void *arg)
 	const char *name = proc_best_name(p);
 	const int pid = proc_pid(p);
 	for (unsigned i = 0; i < sizeof(tasks_held_names) / sizeof(tasks_held_names[0]); i++) {
-		if (pid > 0 && tasks_held.pids < TASKS_HELD_PIDS && strcmp(name, tasks_held_names[i]) == 0) {
+		if (pid <= 0 || strcmp(name, tasks_held_names[i]) != 0) {
+			continue;
+		}
+		if (tasks_held.pids == TASKS_HELD_PIDS) {
+			tasks_held.unseen++;
+		} else {
 			tasks_held.pid[tasks_held.pids] = pid;
 			strlcpy(tasks_held.name[tasks_held.pids++], name, sizeof(tasks_held.name[0]));
 		}
@@ -1301,7 +1306,7 @@ tasks_held_stack(const char *name, int pid, const struct tasks_held_thread *thre
 }
 
 static void
-tasks_held_row(const char *name, int pid)
+tasks_held_row(const char *when, const char *name, int pid)
 {
 	char row[TASKS_HELD_ROW], part[120];
 	unsigned idle = 0, left = 0;
@@ -1313,7 +1318,7 @@ tasks_held_row(const char *name, int pid)
 			thread->pid = tasks_held_owner(thread);
 		}
 	}
-	size_t at = scnprintf(row, sizeof(row), "waits, %.16s %d: %u threads, %u idle", name, pid,
+	size_t at = scnprintf(row, sizeof(row), "waits%s, %.16s %d: %u threads, %u idle", when, name, pid,
 	    tasks_held.threads + tasks_held.more, idle);
 	for (unsigned i = 0; i < tasks_held.threads; i++) {
 		const struct tasks_held_thread *thread = &tasks_held.thread[i];
@@ -1361,27 +1366,32 @@ tasks_held_row(const char *name, int pid)
 }
 
 void
-native_tb321fu_tasks_held(void)
+native_tb321fu_tasks_held(const char *when)
 {
 	if (!tasks_held.buffer) {
 		tasks_held.buffer = kalloc_data(TASKS_HELD_BYTES, Z_WAITOK);
 	}
 	if (!tasks_held.buffer) {
-		(void)native_tb321fu_note("waits, no buffer");
+		char row[40];
+		snprintf(row, sizeof(row), "waits%s, no buffer", when);
+		(void)native_tb321fu_note(row);
 		return;
 	}
-	tasks_held.pids = 0;
+	tasks_held.pids = tasks_held.unseen = 0;
 	proc_iterate(TASKS_ALLPROCLIST | TASKS_NOWAITTRANS, tasks_held_callout, NULL, NULL, NULL);
+	printf("tb321fu waits: round%s of %u processes, %u more not looked at\n", when, tasks_held.pids,
+	    tasks_held.unseen);
 	for (unsigned i = 0; i < tasks_held.pids; i++) {
 		unsigned bytes = 0;
 		printf("tb321fu waits: %.16s %d\n", tasks_held.name[i], tasks_held.pid[i]);
 		const int rc = tasks_held_shot(tasks_held.pid[i], &bytes);
 		if (rc == KERN_SUCCESS) {
 			tasks_held_read(bytes);
-			tasks_held_row(tasks_held.name[i], tasks_held.pid[i]);
+			tasks_held_row(when, tasks_held.name[i], tasks_held.pid[i]);
 		} else {
 			char row[80];
-			snprintf(row, sizeof(row), "waits, %.16s %d: no stackshot, %d", tasks_held.name[i], tasks_held.pid[i], rc);
+			snprintf(row, sizeof(row), "waits%s, %.16s %d: no stackshot, %d", when, tasks_held.name[i],
+			    tasks_held.pid[i], rc);
 			(void)native_tb321fu_note(row);
 		}
 	}
