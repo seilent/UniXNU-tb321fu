@@ -5,16 +5,19 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
   * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
   */
  /* Changed by UniXNU-tb321fu on 2026-12-09: without BootProgress, load_init_program writes the launchd job policy after the Data mount. */
-+/* Changed by UniXNU-tb321fu on 2026-12-29: names the App cryptex to mount_common for the length of its mount. */
++/* Changed by UniXNU-tb321fu on 2026-12-30: marks the App cryptex for its mount, unless tb321fu-app-protect is 0. */
  /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
  /*
   * Mach Operating System
-@@ -9411,7 +9412,10 @@
+@@ -9411,7 +9412,13 @@
  	    (error = copyout(NATIVE_OWNER_APP_CRYPTEX_POINT, request.path, sizeof(NATIVE_OWNER_APP_CRYPTEX_POINT))) ||
  	    (error = copyout(device_path, spec, strlen(device_path) + 1)) ||
  	    (error = copyout(payload, request.data, sizeof(payload)))) goto done;
 +	extern dev_t tb321fu_app_cryptex;
-+	tb321fu_app_cryptex = selected;
++	uint32_t protect = 1;
++	(void)PE_parse_boot_argn("tb321fu-app-protect", &protect, sizeof(protect));
++	tb321fu_app_cryptex = protect ? selected : NODEV;
++	printf("tb321fu app cryptex: %s\n", protect ? "protected" : "not protected");
  	error = mount(p, &request, &result);
 +	tb321fu_app_cryptex = NODEV;
  	if (error) goto done;

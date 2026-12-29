@@ -63,6 +63,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'fb-turn': (('1', '3'), TURN_STAGES),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),
+            'tb321fu-app-protect': (('0',), HOLD_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'

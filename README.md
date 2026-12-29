@@ -483,8 +483,10 @@ mounted, among others by `MNT_ROOTFS` or by the disk of the root volume. A Mac g
 which is on that disk. Here the App cryptex is a disk of its own, so its jobs got launch type 0.
 `tb321fu-app-cryptex-protected.patch` sets `MNT_ROOTFS` for the App cryptex while Sandbox labels the mount, and clears
 it before APFS mounts the volume. The patch applies to the kernel's own mount of the volume at boot, after the block
-check, and only to a read only APFS mount. A later mount of the volume is not marked. This is read from the disassembly
-of 26C5035r and not yet seen on the tablet.
+check, and only to a read only APFS mount. A later mount of the volume is not marked. With `tb321fu-app-protect=0` the
+patch marks no mount. The line `tb321fu app cryptex:` tells which of the two the boot asked for. In the first boot with
+the patch, on 2026-12-30, no program was refused and `guidedbrowsingd` ran, but the last frame came 62 s after the start
+and nearly all programs had stopped by 67 s. Whether the patch causes that is not known.
 
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
@@ -1215,15 +1217,15 @@ stage of a rule, the rule holds for them too, `routine` without the console, the
 `fb-half-checks`. 7y-restart and `routine` may carry `fb-turn=1` or `fb-turn=3` (Kernel), and no other stage takes it.
 With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
-console), and no other stage takes that value. All five may carry `fb-half-keep=0` and carry `tb321fu-hold=1` and
-`cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
-`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test stages start from the Data
-store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
-`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
-for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store
-and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of
-`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
-from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+console), and no other stage takes that value. All five may carry `fb-half-keep=0` and `tb321fu-app-protect=0` (Kernel)
+and carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their
+firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other three test
+stages start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every
+image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake
+from; the payload check asks for it at these five. Their GPU addon also holds the two login jobs, and at 7y-first to
+7y-off the job of a kept store and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
+`tour/safari.txt` in place of `tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
+builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
