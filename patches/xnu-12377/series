@@ -24,3 +24,4 @@ tb321fu-app-cryptex-protected.patch
 tb321fu-hold.patch
 tb321fu-panic-log.patch
 tb321fu-tour-size.patch
+tb321fu-repeat-tlbi.patch

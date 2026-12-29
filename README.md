@@ -120,30 +120,31 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   both, and the kernel holds the `initproc-trace`, `crash-trace` and `%s: pid %d pc ...` strings, so the initproc and
   crash traces are compiled in, with the two `call-trace:` lines and the calls of `native_failed_calls_print` in
   `proc_prepareexit`, `native_failed_call` in `unix_syscall` and `native_failed_lookup` in `namei` beside them. The
-  kernel holds the `tb321fu corpse:` line. The `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only
-  int, and points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public
-  lockdown mode sysctl is compiled in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`,
-  `_native_legacy_display_allocate` and `_native_legacy_backend_guard` are defined, `bsd_init`, or the
-  IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
-  kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, the formats
-  of the display's cpu, core, armcpu, swap thread, half rows, first half swap, held copies, held waits, copy parts, kept
-  maps, copy fences, copy gpu waits, copy rows, copy band, panel map, refused swap, cores, gaps, waits, swap cores,
-  faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier
-  start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`,
-  `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`,
-  `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so the display, its report lines, the core
-  preference, the row compare, the held copies, their checks, the kept mappings and the copier's core are compiled in.
-  `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
-  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
-  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
-  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
-  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
-  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
-  first page tables fit a window of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB
-  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
-  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
-  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
+  kernel holds the `tb321fu corpse:` line. No flush of the whole TLB in it lacks the second TLBI. The
+  `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and points at the same
+  `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode sysctl is compiled
+  in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`, `_native_legacy_display_allocate` and
+  `_native_legacy_backend_guard` are defined, `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not
+  inlined, calls the first and `bsd_autoconf` the second, and the kernel holds the `tb321fu display: NativeLegacyDisplay
+  start %u` and `offline-legacy-unit-scale` strings, the formats of the display's cpu, core, armcpu, swap thread, half
+  rows, first half swap, held copies, held waits, copy parts, kept maps, copy fences, copy gpu waits, copy rows, copy
+  band, panel map, refused swap, cores, gaps, waits, swap cores, faults, core mhz, task, top, threads, wait, shots,
+  scheduler, gic typer, ipi spi and ipi route lines, of its copier start, copier cpu, copier hand back and first shot
+  lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`, `[mark]` and `[note]` rows, the panic text of the
+  copier, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and
+  `tb321fu-cores` strings, so the display, its report lines, the core preference, the row compare, the held copies,
+  their checks, the kept mappings and the copier's core are compiled in. `_native_tb321fu_heat` and
+  `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so
+  the temperature line, its sysctl and the clock lines are compiled in. `_native_tb321fu_picture` and
+  `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so the pictures of the panel
+  memory are compiled in. `_native_tb321fu_tour_start` is defined, `native_legacy_display_late_probe` calls it, and the
+  kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and the `tb321fu-tour` and `tour/tour.txt` strings, so
+  the test script is compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and stops both first
+  maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window of 8 GiB. The
+  kernel also holds the two `text-fixup:` lines and the format of the USB console's status line for stages with a
+  storage argument, which ends `smmu not read beside storage`. `_native_software_aes_load` and
+  `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the first before its
+  `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
   registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
   are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
@@ -480,6 +481,12 @@ hands the copy to `ReportCrash`. `tb321fu-corpse-cause.patch` prints a `tb321fu 
 XNU then refuses, with the process, the exception (11 for a memory limit, 12 for a guard, a rejected system call or a
 fault the program reports itself), its two codes and the text the program gave. The codes are laid out in XNU's
 `osfmk/kern/exc_resource.h` and `exc_guard.h`.
+
+`tb321fu-repeat-tlbi.patch` works around erratum 4118414 of the Cortex-X4, which is core 7. Linux lists all versions of
+that core and says that a broadcast TLB flush may not complete some memory accesses on it. My reading is that a late
+write can then still reach a page XNU has already copied, freed or given to another process. Linux ends each such flush
+with a second TLBI and DSB (`ARM64_WORKAROUND_REPEAT_TLBI_SYNC`), and the patch does the same in `sync_tlb_flush`, with
+which XNU ends its broadcast flushes on every core.
 
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
@@ -1526,16 +1533,16 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
-  `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-app-cryptex-protected.patch` and the
-  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
-  changes to Apple's XNU, each with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
-  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
-  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
-  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
-  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
-  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
-  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
-  fetches too.
+  `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`,
+  `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
+  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
+  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
+  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
+  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
+  each kernel build carries one too. The Ethernet controller is compiled with the headers of
+  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
+  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
+  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the

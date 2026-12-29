@@ -1,0 +1,20 @@
+diff --git a/osfmk/arm64/tlb.h b/osfmk/arm64/tlb.h
+--- a/osfmk/arm64/tlb.h
++++ b/osfmk/arm64/tlb.h
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-30: a broadcast TLB flush ends with a second TLBI and DSB. */
+ 
+ #pragma once
+ 
+@@ -54,6 +55,8 @@
+ #if HAS_FEAT_XS
+ 	asm volatile ("dsb ishnxs":::"memory");
+ #else
++	__builtin_arm_dsb(DSB_ISH);
++	asm volatile ("tlbi vale1is, xzr":::"memory");
+ 	__builtin_arm_dsb(DSB_ISH);
+ #endif /* HAS_FEAT_XS */
+ 	__builtin_arm_isb(ISB_SY);

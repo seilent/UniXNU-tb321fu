@@ -323,6 +323,7 @@ DC_MASK, DC = 0xffffffe0, {0xd50b7e20: 'civac', 0xd50b7a20: 'cvac', 0xd5087620: 
                            0xd50b7c20: 'cvap'}
 FLUSH, FLUSH_DEPTH, FLUSH_WORDS = '_flush_dcache64', 3, 256
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
+DSB_ISH, ISB, FLUSH_ALL, REPEAT_TLBI = 0xd5033b9f, 0xd5033fdf, 0xd508831f, 0xd50883bf
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
 LOCKDOWN, LOCKDOWN_BASE = ('_sysctl__security_mac_lockdown_mode_state_public',
@@ -450,6 +451,12 @@ def pool_failures(data, table):
     if pages != [POOL_PAGES] * POOL_USES:
         found.append(f'{POOL_CODE} clears and limits {POOL} by {pages} pages, not {POOL_USES} times {POOL_PAGES}')
     return found
+
+
+def tlb_flushes(data):
+    repeated = data.count(struct.pack('<4I', DSB_ISH, REPEAT_TLBI, DSB_ISH, ISB))
+    whole = data.count(struct.pack('<2I', FLUSH_ALL, DSB_ISH))
+    return repeated, whole - data.count(struct.pack('<3I', FLUSH_ALL, DSB_ISH, REPEAT_TLBI))
 
 
 def user_va_bits(data, table):
@@ -676,6 +683,10 @@ def failures(data, table, key, headers):
             found.append(f'{function} makes no call to {callee}')
     found += window_failures(data, table)
     found += pool_failures(data, table)
+    repeated, single = tlb_flushes(data)
+    if not repeated or single:
+        found.append(f'{repeated} TLB flushes end with the second TLBI of tb321fu-repeat-tlbi.patch, {single} full '
+                     'ones without it')
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -719,6 +730,10 @@ def main():
         changed = touch.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')
         if not pin_failures(changed, TOUCH_PIN, TOUCH_SOURCE.name):
             raise SystemExit(f'the check takes a {TOUCH_SOURCE.name} with another size of {pin[0]} than the pin')
+    once = data.replace(struct.pack('<I', REPEAT_TLBI), struct.pack('<I', DSB_ISH))
+    if not any('second TLBI' in line for line in failures(once, table, key, headers)):
+        raise SystemExit('the check takes a kernel whose TLB flushes have one TLBI')
+    del once
     at = classes['IOHIDDevice'][1]
     data[at] ^= 0x20
     red = class_failures(data, classes)
@@ -835,6 +850,7 @@ def main():
     probe, pre, post, loads, inits = WINDOW
     print(f'{probe}: calls ' + ', '.join(loads) + f' before {pre} and ' + ', '.join(inits) + f' between it and {post}; '
           f'a load moved past {pre} refused')
+    print(f'TLB flushes: {tlb_flushes(data)[0]} end with a second TLBI and DSB; a kernel without them refused')
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
