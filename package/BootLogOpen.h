@@ -7,7 +7,7 @@ enum {LogWindowBlocks = 8192, LogHeadBytes = 65536, LogHeadBlocks = LogHeadBytes
       LogHeadFirst = LogWindowBlocks - LogHeadBlocks - 1, LogPanicBytes = 65536,
       LogPanicBlocks = LogPanicBytes / 4096, LogPanicFirst = LogHeadFirst - LogPanicBlocks - 1,
       LogSpanBytes = 1048576, LogSpanBlocks = LogSpanBytes / 4096, LogSpanFirst = LogPanicFirst - LogSpanBlocks - 1,
-      LogSpanFromS = 50, LogSpanToS = 110};
+      LogSpanToS = 110};
 
 struct boot_log_head {
   char magic[8];
@@ -29,6 +29,12 @@ static inline uint32_t boot_log_panic_bytes(uintptr_t base, uintptr_t at, uint32
 static inline uint32_t boot_log_head_bytes(const char *text, int size, int at) {
   if (size <= 0 || at <= 0 || at >= size || !text[0] || text[size - 1]) return 0;
   return at < LogHeadBytes ? (uint32_t)at : LogHeadBytes;
+}
+
+static inline int boot_log_span_from(const char *text, int size, int at) {
+  if (size <= 0 || at < 0 || at >= size) return -1;
+  if (text[size - 1]) return (at + 1) % size;
+  return at < LogHeadBytes ? -1 : LogHeadBytes;
 }
 
 static inline uint32_t boot_log_span_new(int size, int from, int at) {

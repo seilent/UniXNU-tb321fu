@@ -18,6 +18,14 @@ int main ()
   assert (boot_log_span_new (131072, 131000, 28) == 100 && boot_log_span_new (131072, 0, 131071) == 131071);
   assert (!boot_log_span_new (0, 0, 0) && !boot_log_span_new (4096, 4096, 1) && !boot_log_span_new (4096, 1, 4096));
   assert (!boot_log_span_new (4096, -1, 1) && !boot_log_span_new (4096, 1, -1));
+  static char lines[131072];
+  assert (boot_log_span_from (lines, sizeof lines, 0) == -1 && boot_log_span_from (lines, sizeof lines, 65535) == -1);
+  assert (boot_log_span_from (lines, sizeof lines, 65536) == 65536);
+  assert (boot_log_span_from (lines, sizeof lines, 131071) == 65536 && boot_log_span_from (lines, 0, 0) == -1);
+  assert (boot_log_span_from (lines, sizeof lines, -1) == -1 && boot_log_span_from (lines, 4096, 4096) == -1);
+  lines[sizeof lines - 1] = 'x';
+  assert (boot_log_span_from (lines, sizeof lines, 9) == 10 && boot_log_span_from (lines, sizeof lines, 131071) == 0);
+  assert (boot_log_span_new (sizeof lines, boot_log_span_from (lines, sizeof lines, 9), 9) == 131071);
   assert (!boot_log_panic_bytes (0, 4096, 8192) && !boot_log_panic_bytes (4096, 0, 8192));
   assert (!boot_log_panic_bytes (4096, 4096, 8192) && !boot_log_panic_bytes (4096, 4095, 8192));
   assert (boot_log_panic_bytes (4096, 4097, 8192) == 1 && boot_log_panic_bytes (4096, 12288, 8192) == 8192);
@@ -42,5 +50,6 @@ int main ()
   assert (!boot_log_head_bytes (text, sizeof text, 66000));
   puts ("PASS: log open: the 8192 block window with the GPT check at 0 opens; a GPT check of 1 to 5 and "
         "any other window size are refused before the first write; the first 64 KiB of the kernel log are kept until "
-        "the buffer wraps, and a panic's text below them, its first 64 KiB at most");
+        "the buffer wraps, the lines after them or, once it has wrapped, all it holds, and a panic's text, its first "
+        "64 KiB at most");
 }

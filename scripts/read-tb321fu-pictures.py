@@ -134,10 +134,10 @@ def main():
     middle, uptime = span(blob)
     (args.out / 'middle.txt').unlink(missing_ok=True)
     if middle is None:
-        print('the window holds no lines of this boot from 50 s of uptime on')
+        print('the window holds no lines of this boot after the first 64 KiB')
     else:
         (args.out / 'middle.txt').write_bytes(middle)
-        print(f"{len(middle)} bytes of this boot's kernel log from 50 to {uptime} s of uptime: "
+        print(f"{len(middle)} bytes of this boot's kernel log after the first 64 KiB, to {uptime} s of uptime: "
               f"{args.out / 'middle.txt'}")
     bad = 0
     for record in found:

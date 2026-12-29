@@ -113,17 +113,15 @@ static int span_write(uint32_t kept, uint32_t bytes) {
 static const char *span_step(const struct boot_log_header *h, int *open) {
   static uint8_t tail[LogBlock];
   static uint32_t kept;
-  static int from;
+  static int from = -1;
   const struct boot_log_msgbuf *m = msgbufp;
   uint64_t ns = 0;
   absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
   const uint32_t now = (uint32_t)(ns / NSEC_PER_SEC);
   if (!m || !m->msg_bufc) return 0;
   const int size = m->msg_size, at = m->msg_bufx;
-  if (now < LogSpanFromS) {
-    from = at >= 0 && at < size ? at : 0;
-    return 0;
-  }
+  if (from < 0) from = boot_log_span_from(m->msg_bufc, size, at);
+  if (from < 0) return 0;
   *open = 0;
   for (uint32_t left = boot_log_span_new(size, from, at); left && kept < LogSpanBytes;) {
     const uint32_t before = kept % LogBlock, room = LogMsgBlocks * LogBlock - before, most = LogSpanBytes - kept;
@@ -345,8 +343,8 @@ static void writer(void *arg, wait_result_t result) {
     ok &= message;
     const char *lost = head_open ? head_step(&h, &head_open) : 0;
     if (lost) printf("tb321fu log: the first lines are not kept whole, %s\n", lost);
-    lost = span_open ? span_step(&h, &span_open) : 0;
-    if (lost) printf("tb321fu log: the lines from %u s on are not kept whole, %s\n", LogSpanFromS, lost);
+    lost = span_open && !head_open ? span_step(&h, &span_open) : 0;
+    if (lost) printf("tb321fu log: the lines after the first 64 KiB are not kept whole, %s\n", lost);
     if (ok) ++h.slots_written;
     else ++h.write_errors;
     h.uptime_s = now; h.rounds = boot_log_rounds + 1; h.state = boot_log_state;
