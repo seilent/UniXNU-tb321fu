@@ -71,10 +71,11 @@ crash_notes() {
             return text.isNil() ? "" : ObjC.unwrap(text)
         }
         function crash(text) {
-            const report = JSON.parse(text.slice(text.indexOf("\n") + 1))
+            const body = text.slice(text.indexOf("\n") + 1)
+            const report = JSON.parse(body.replace(/("value"\s*:\s*)(\d+)(?![\d.eE])/g, "$1\"$2\""))
             const exception = report.exception
             if (!exception) {
-                return ""
+                return []
             }
             const threads = report.threads || [], images = report.usedImages || []
             const thread = threads[report.faultingThread] || threads.find((one) => one.triggered) || {}
@@ -84,7 +85,16 @@ crash_notes() {
                     `+0x${Number(frame.imageOffset).toString(16)}`}`
             })
             const kind = [exception.signal, exception.type, exception.subtype].filter(Boolean).join(", ")
-            return `${short(report.procName || "?", 16)}, ${short(kind, 74)}: ${frames.join("; ") || "no frames"}`
+            const name = short(report.procName || "?", 16)
+            const lines = [`${name}, ${short(kind, 74)}: ${frames.join("; ") || "no frames"}`]
+            if (!/^libdispatch/.test(frames[0])) {
+                return lines
+            }
+            const told = [].concat((report.asi || {})["libdispatch.dylib"] || "nothing").join(" | ")
+            const said = `${name} said ${short(told, 140)}`
+            const x = ((thread.threadState || {}).x || []).map((one) => BigInt(one.value).toString(16))
+            return !x.length ? [...lines, `${said}, no registers`] :
+                [...lines, [`${said}; x0`, ...x.slice(0, 12)].join(" "), [`${name} x12`, ...x.slice(12, 29)].join(" ")]
         }
         function run(lists) {
             const lines = read(lists[0]).split("\n").filter((line) => /^\d\d-\d\d \d\d:\d\d \//.test(line))
@@ -95,10 +105,10 @@ crash_notes() {
                 try {
                     said = crash(read(path))
                 } catch (error) {
-                    said = `${short(path.split("/").pop().replace(/-20\d\d-.*/, ""), 16)}, report not readable`
+                    said = [`${short(path.split("/").pop().replace(/-20\d\d-.*/, ""), 16)}, report not readable`]
                 }
-                if (said) {
-                    console.log(`- ${date} ${said}`)
+                said.forEach((one) => console.log(`- ${date} ${one}`))
+                if (said.length) {
                     if (++told === 4) {
                         return
                     }
@@ -113,7 +123,7 @@ crash_notes() {
     {
         [ "$rc" = 0 ] || echo "reader rc $rc"
         /usr/bin/sed -n 's/^- //p' "$said"
-    } | /usr/bin/sed -n 1,4p | while IFS= read -r line; do note "crash: $line"; done
+    } | /usr/bin/sed -n 1,12p | while IFS= read -r line; do note "crash: $line"; done
     /bin/rm -f "$said" "$said.list"
 }
 
