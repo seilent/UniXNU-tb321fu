@@ -261,21 +261,22 @@ reason, and a heat stop then panics, which stops every core. When the watchdog c
 at once. `tb321fu-heat-test=<s>` takes 100 degrees off the limit from that second on. With `tb321fu-hold=1`
 `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for
 the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in the `tb321fu power:`
-line before that wait, so the log holds it. In a panic it does nothing, so the panic text stays until the bite. The sign
-of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount. At once and then
-every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium, then counts a sign
-of life when a process named WindowServer has the process id of a minute ago. A write that does not come back, a missing
-WindowServer and one that restarts within about a minute each time therefore end the pings. A WindowServer that hangs
-but lives does not, nor one that restarts more slowly, nor a system that can start no new process while WindowServer
-lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's clock starts at the kernel's
-build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it right after the Data mount. The
-PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last four bytes of a PMIC memory, the
-cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is not taken when it is earlier than a
-day before the kernel's build, more than ten years after that, or over an hour behind the kept file, so a date set by
-hand further ahead in macOS stays. Without a sum the clock is set to 240 s after the time in the first line of the kept
-file, when that is later, and a missing or odd file changes nothing. A `tb321fu rtc:` line gives the counter, the offset
-and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads both, so a time set in macOS stays
-in the kept file alone.
+line before that wait, so the log holds it. In a panic it does nothing, so the panic text stays until the bite where the
+panel shows the kernel's text. With `-noprogress` the panel keeps its last picture, and the text goes to the USB console
+alone, which `routine` has not. The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right
+after the Data mount. At once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and
+waits for the medium, then counts a sign of life when a process named WindowServer has the process id of a minute ago. A
+write that does not come back, a missing WindowServer and one that restarts within about a minute each time therefore
+end the pings. A WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can
+start no new process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown
+begins. macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c`
+sets it right after the Data mount. The PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in
+the last four bytes of a PMIC memory, the cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The
+sum is not taken when it is earlier than a day before the kernel's build, more than ten years after that, or over an
+hour behind the kept file, so a date set by hand further ahead in macOS stays. Without a sum the clock is set to 240 s
+after the time in the first line of the kept file, when that is later, and a missing or odd file changes nothing. A
+`tb321fu rtc:` line gives the counter, the offset and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The
+kernel only reads both, so a time set in macOS stays in the kept file alone.
 
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
@@ -942,7 +943,11 @@ its profile volume's UUID and image sha256 and cover the size its verification r
 From the UniXNU checkout, with the files of the kernel, data-seed and trustcache artifacts decrypted, each with `age -d
 -i <key> -o <file> <file>.age`. The kernel arguments of `board.toml` carry `usb-console=1`, so a payload built from them
 fits stages 4 to 7x (Stages); a `--kernel-arg` replaces the board argument of the same name and removes none, so
-`routine` takes a copy of `board.toml` whose `kernel_args` have no `usb-console=1`.
+`routine` takes a copy of `board.toml` whose `kernel_args` have no `usb-console=1`, and `-noprogress` in place of `-v`
+and `vc-text=1`. The kernel then draws nothing on the panel: the boot menu's picture stays there with the entry probe's
+bars until macOS draws, and the kernel log still goes to the log window. With neither, XNU draws its own progress bar,
+and nothing stops it when macOS takes the panel. Drawing takes about 11 ms a line once the text scrolls, and the
+kernel's main thread draws much of it (2026-12-29).
 
 The kernel of stages 3 to 7x carries the entry probe's bars: blue at kernel entry with the MMU off, magenta right
 before the MMU is on, below DarwinBoot's green band. `scripts/prepare-tb321fu-kernel.py` makes it from the plain
@@ -1073,43 +1078,43 @@ device tree, so the same firmware and kernel serve both.
 
 Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
-menu choice adds arguments at boot. The entry's arguments are `-v`, `vc-text=1`, the dead man arguments
-`uefi-watchdog=1` and `autoreset=` (1 to 2400 s, 0 at 7y-first and `routine`) on every stage, `uefi-watchdog-hang=` (1
-to the autoreset less 10 s) on stage 3 only, `usb-console=1` on stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to
-7x only, and the storage arguments of its stage, nothing else. The check refuses `smp=1` beside `native-ufs-probe`,
-`native-ufs-root`, `native-source-storage`, `sheng-log` or `sheng-data-persist` at every stage but 7o-first to 7x, where
-ShengUfs's reads, writes and cache syncs wait for the host lock (Kernel). From stage 6a they also carry
-`disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and `interrupt-masked-debug-mode=0`, which turn off the
-development kernel's scheduler checks whose default mode panics, and `apfs-boot-shim=1` (Kernel). From stage 7c-first
-they also carry `aks=1` and `offline-key-events=1`, the key store service (Kernel). Stages 7f-first to 7x also carry the
-display arguments, `offline-mobile-graphics-load=1 offline-legacy-register=1 offline-legacy-gop=1
-offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1
-offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`, or `autoreset=900` at
-stages 7m-first to 7x (Kernel). Stages 7c-first to 7x may also carry `initproc-trace=1` and `crash-trace=1`, the
-initproc and crash traces (Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or `3`, the first levels
-of the GPU's power ladder (Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the GMU's levels of the
-ladder (Kernel), and their GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j carry `tb321fu-gpu=7` or
-`8`, the ladder's HFI, GX and command processor levels (Kernel), and their GPU addon carries the GMU and SQE firmware
-(Payload). Stages 7k-first and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and their GPU addon carries
-the GMU, SQE and zap firmware (Payload). Stages 7l-first to 7x carry `tb321fu-gpu=10`, the ladder's Metal device level
-(Kernel), and `gpu-addon=1`, which every other stage refuses, and their GPU addon carries the three firmware files and
-the Metal bundle (Payload). Stages 7m-first to 7x may also carry `fb-half-rows=0`, which converts every half float row
-(Kernel), and no other stage takes it. Stages 7n-first and 7n may also carry `fb-half-rate=0`, which copies each half
-float frame on WindowServer's thread (Kernel), and no other stage takes it. Stages 7o-first and 7o carry
-`fb-half-rate=10`, at most 10 held copies a second, stages 7p-first to 7t `fb-half-rate=20`, and stages 7u-first to 7x
-`fb-half-rate=60` (Kernel). Stages 7o-first to 7x carry `armcpu-spi-ipi=1` and `armcpu-self-ipi=1`, which every other
-stage refuses: ArmCpu then signals each core through an SPI of its own, and each core signals itself once as it starts
-(Payload). Stages 7p-first to 7x carry `tb321fu-gpu-level=8`, the GPU's performance level 8 at 680 MHz (Kernel), which
-every other stage refuses, and their GPU addon must carry the awake job (USB console). Stages 7q-first to 7x carry
-`tb321fu-touch=1`, the touch thread and its HID device (Kernel), which every other stage refuses, and their GPU addon
-carries the touch controller's firmware beside the GPU's three files (Payload). Stages 6a to 7x may also carry
-`exec-log=1`, and no other stage: the kernel then prints every program it starts and every exit with its wait status and
-reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. Stages 7u-first to 7x also carry
-`fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to 7w-first and 380 at 7w to 7x, and may carry
-`fb-half-checks=1` (Kernel); no other stage takes them. Stages 7y-first to 7y-off and `routine` take `vsync=60` or
-`vsync=120`. With 120 the display tick and the published mode run at 120 Hz and WindowServer is offered refresh rates
-from 24 to 120 Hz, or 120 Hz alone with `vsync-fixed=1`, and `routine` takes 120 only with it. The copier still makes at
-most 60 copies a second. The other display stages take only `vsync=60`. Stages 7u and 7w-8bit alone carry
+menu choice adds arguments at boot. The entry's arguments are `-v` and `vc-text=1`, or `-noprogress` in their place at
+7y-first to 7y-off and `routine`, the dead man arguments `uefi-watchdog=1` and `autoreset=` (1 to 2400 s, 0 at 7y-first
+and `routine`) on every stage, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3 only, `usb-console=1` on
+stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to 7x only, and the storage arguments of its stage, nothing else.
+The check refuses `smp=1` beside `native-ufs-probe`, `native-ufs-root`, `native-source-storage`, `sheng-log` or
+`sheng-data-persist` at every stage but 7o-first to 7x, where ShengUfs's reads, writes and cache syncs wait for the host
+lock (Kernel). From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
+`interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics, and
+`apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1` and `offline-key-events=1`, the key store
+service (Kernel). Stages 7f-first to 7x also carry the display arguments, `offline-mobile-graphics-load=1
+offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1
+offline-legacy-transfer=1 offline-legacy-phase=4 offline-legacy-cpu-present=1 fb-half=2 vsync=60`, and `autoreset=480`,
+or `autoreset=900` at stages 7m-first to 7x (Kernel). Stages 7c-first to 7x may also carry `initproc-trace=1` and
+`crash-trace=1`, the initproc and crash traces (Kernel). Stages 7f-first to 7g may also carry `tb321fu-gpu=1`, `2` or
+`3`, the first levels of the GPU's power ladder (Kernel). Stages 7i-first and 7i carry `tb321fu-gpu=4`, `5` or `6`, the
+GMU's levels of the ladder (Kernel), and their GPU addon carries the GMU firmware (Payload). Stages 7j-first and 7j
+carry `tb321fu-gpu=7` or `8`, the ladder's HFI, GX and command processor levels (Kernel), and their GPU addon carries
+the GMU and SQE firmware (Payload). Stages 7k-first and 7k carry `tb321fu-gpu=9`, the ladder's zap level (Kernel), and
+their GPU addon carries the GMU, SQE and zap firmware (Payload). Stages 7l-first to 7x carry `tb321fu-gpu=10`, the
+ladder's Metal device level (Kernel), and `gpu-addon=1`, which every other stage refuses, and their GPU addon carries
+the three firmware files and the Metal bundle (Payload). Stages 7m-first to 7x may also carry `fb-half-rows=0`, which
+converts every half float row (Kernel), and no other stage takes it. Stages 7n-first and 7n may also carry
+`fb-half-rate=0`, which copies each half float frame on WindowServer's thread (Kernel), and no other stage takes it.
+Stages 7o-first and 7o carry `fb-half-rate=10`, at most 10 held copies a second, stages 7p-first to 7t
+`fb-half-rate=20`, and stages 7u-first to 7x `fb-half-rate=60` (Kernel). Stages 7o-first to 7x carry `armcpu-spi-ipi=1`
+and `armcpu-self-ipi=1`, which every other stage refuses: ArmCpu then signals each core through an SPI of its own, and
+each core signals itself once as it starts (Payload). Stages 7p-first to 7x carry `tb321fu-gpu-level=8`, the GPU's
+performance level 8 at 680 MHz (Kernel), which every other stage refuses, and their GPU addon must carry the awake job
+(USB console). Stages 7q-first to 7x carry `tb321fu-touch=1`, the touch thread and its HID device (Kernel), which every
+other stage refuses, and their GPU addon carries the touch controller's firmware beside the GPU's three files (Payload).
+Stages 6a to 7x may also carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and
+every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. Stages
+7u-first to 7x also carry `fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to 7w-first and 380 at 7w to 7x, and
+may carry `fb-half-checks=1` (Kernel); no other stage takes them. Stages 7y-first to 7y-off and `routine` take
+`vsync=60` or `vsync=120`. With 120 the display tick and the published mode run at 120 Hz and WindowServer is offered
+refresh rates from 24 to 120 Hz, or 120 Hz alone with `vsync-fixed=1`, and `routine` takes 120 only with it. The copier
+still makes at most 60 copies a second. The other display stages take only `vsync=60`. Stages 7u and 7w-8bit alone carry
 `text-fixup0=dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5`, which turns one branch of QuartzCore in macOS 27.3
 (26C5035r) into a `nop`, so WindowServer draws 8 bit frames in place of the half float ones it picks on a virtual
 machine. At 7u WindowServer asked for a 10 bit texture the Metal device has no format for and did not start
@@ -1189,7 +1194,7 @@ its `arguments`.
 | `7y-heat` | the kept Data store, to the heat stop | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200 tb321fu-heat-test=600` |
 | `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
 | `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
-| `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream and `usb-console` |
+| `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream, `usb-console` and the text on the panel |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
 (2026-12-07). It takes the watchdog over 492 ms after its first ping and pings it every 10 s. With `autoreset=120` the

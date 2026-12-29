@@ -189,7 +189,7 @@ def argument_failures(arguments, stage):
     optional = {name: wants for name, (wants, stages) in OPTIONAL.items() if stage in stages}
     required = {name: wants for name, pairs in REQUIRED.items() for wants, stages in pairs if stage in stages}
     allowed = {'-v', 'vc-text', *wanted, *optional, *required, 'autoreset'} | (
-        {'uefi-watchdog-hang'} if stage == '3' else set())
+        {'uefi-watchdog-hang'} if stage == '3' else {'-noprogress'} if stage in HOLD_STAGES else set())
     failures = [f'{name} given {len(found)} times' for name, found in values.items() if len(found) > 1]
     failures += [f'{name} is not an argument of stage {stage}' for name in values if name not in allowed]
     failures += [f'{name}={values.get(name, [None])[0]} where stage {stage} needs {want}'
@@ -204,6 +204,11 @@ def argument_failures(arguments, stage):
                  for name in ONE_CORE if name in values and 'smp' in values and stage not in SMP_STAGES]
     if 'vsync-fixed' in values and values.get('vsync') != ['120']:
         failures.append('vsync-fixed without vsync=120')
+    if stage in HOLD_STAGES and ('vc-text' in values) == ('-noprogress' in values):
+        failures.append(f'stage {stage} takes one of vc-text=1 and -noprogress, since the kernel draws a progress bar '
+                        'over macOS with neither')
+    if '-noprogress' in values and ('-v' in values or values['-noprogress'][0]):
+        failures.append('-noprogress takes no value and stands in place of -v')
     if stage == 'routine' and values.get('vsync') == ['120'] and 'vsync-fixed' not in values:
         failures.append('vsync=120 without vsync-fixed=1 at routine')
     if len(' '.join(arguments).encode()) > ARGUMENT_BYTES:

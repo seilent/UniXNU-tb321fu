@@ -379,7 +379,7 @@ jobs:
                                              *((stage, '380', '124', True) for stage in check.HOLD_STAGES)):
               needed = {name: wants[0] for name, pairs in check.REQUIRED.items() for wants, stages in pairs
                         if stage in stages and name not in eight}
-              given = {**check.expected(stage), **needed, 'tb321fu-cores': cores, **({} if plain else eight)}
+              given = {**check.expected(stage), **needed, 'tb321fu-cores': cores, **({} if plain else eight), 'vc-text': '1'}
               wrong = [{**given, 'tb321fu-cores': other}, {**given, 'tb321fu-xr10': '1'}]
               wrong += [{**given, name: value} if plain else {key: given[key] for key in given if key != name}
                         for name, value in eight.items()]
@@ -399,6 +399,10 @@ jobs:
               taken = 2 if stage in check.KEPT_STAGES else int(stage in check.HOLD_STAGES)
               right = [given, *fast[2 - taken:]]
               wrong += fast[:2 - taken]
+              bare = {name: value for name, value in given.items() if name != 'vc-text'}
+              (right if stage in check.HOLD_STAGES else wrong).append({**bare, '-noprogress': ''})
+              wrong += [{**given, '-noprogress': ''}, *([bare] if stage in check.HOLD_STAGES else [])]
+              wrong += [{**bare, '-noprogress': '', '-v': ''}, {**bare, '-noprogress': '0'}]
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-keep': '0'})
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
