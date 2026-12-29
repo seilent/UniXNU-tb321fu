@@ -648,8 +648,8 @@ jobs:
               ('sync', 'wrong', 'sums'), ('items', 'wrong', 'sums'))]
           forms += ['processes: [1-9][0-9]* started, [1-9][0-9]* at once, [0-9]+ not started or set up, '
                     '0 with a wrong word, 0 ended by a signal, last 0',
-                    'done: queue program 0 crashes, last signal 0, 0 hangs, 0 errors; second TLBI -1; '
-                    'threads off their core [0-9]+']
+                    'done: queue program 0 crashes, last signal 0, 0 hangs, 0 errors; 0 qos errors, '
+                    '0 wrong thread ids; second TLBI -1; threads off their core [0-9]+']
           lines = clean.stdout.splitlines()
           idle = [line for line in lines if 'rounds' in line and not re.search('rounds.* [1-9][0-9]*[; ]', line)]
           if clean.returncode or len(lines) != len(forms) or idle or any(

@@ -1458,20 +1458,23 @@ reads it again and again: a word that still changes is a late write. Each round 
 again. For the next 14 s the second thread takes a copy on write of the page instead, and a change in the copy is a late
 write. In both tests each core writes against each other core for one second, and a write the writer itself no longer
 finds is a lost one. In the last 32 s a second program, on all cores, raises counters under `os_unfair_lock` and in
-`dispatch_sync`, and gives serial queues blocks that check their number and their order. Up to 320 more processes run
-beside the tests the whole time, each for about 2 s. They check their own memory, so new address spaces start all the
-time. The `stress:` notes hold counts alone: the rounds of each core from core 0 on, the errors, and for up to twelve
-pairs of cores the writer, the other core and the number, then the processes and how the second program ended. A process
-ended by signal 9 can also be macOS short of memory. The last note tells whether the second TLBI was on and how many
-threads were not on their core, and with more than 0 of these the core numbers do not hold. A line `rc 142` means the
-program was stopped after 75 s. Without `tb321fu-heat-test=` it also reads the Dock's messages of the first 120 s after
-the boot from macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result codes of `log show`
-and of the reader, the number of messages and how many of them are errors. With a code other than 0 the numbers may be
-too low. Up to ten kinds of errors follow, those about Safari first: the second of the first one and their number, the
-library, the fixed text of the message, up to 90 characters, and the error's domain and code. Nothing else of what the
-message fills in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files
-of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and
-the Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
+`dispatch_sync`, and gives serial queues blocks that check their number and their order. One block in four has a QoS
+class of its own, so libdispatch changes the QoS of the thread that runs it, and the program crashes when XNU refuses
+that. The threads that queue the blocks change their own QoS too, and all of them compare their thread's port name with
+the one XNU gives. Up to 320 more processes run beside the tests the whole time, each for about 2 s. They check their
+own memory, so new address spaces start all the time. The `stress:` notes hold counts alone: the rounds of each core
+from core 0 on, the errors, and for up to twelve pairs of cores the writer, the other core and the number, then the
+processes and how the second program ended. A process ended by signal 9 can also be macOS short of memory. The last note
+tells how often XNU refused a QoS and a name differed, whether the second TLBI was on, and how many threads were not on
+their core, and with more than 0 of these the core numbers do not hold. A line `rc 142` means the program was stopped
+after 75 s. Without `tb321fu-heat-test=` it also reads the Dock's messages of the first 120 s after the boot from
+macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result codes of `log show` and of the
+reader, the number of messages and how many of them are errors. With a code other than 0 the numbers may be too low. Up
+to ten kinds of errors follow, those about Safari first: the second of the first one and their number, the library, the
+fixed text of the message, up to 90 characters, and the error's domain and code. Nothing else of what the message fills
+in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files of
+`/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and the
+Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
 cannot read count as errors. The `crash:` notes, up to four, hold the newest crash report of each program, reports of
 earlier boots included: the date, the program, the signal, the exception and the first six functions of the thread that
 crashed, each with its library, or the offset in the library when the report has no name for it. Library names are cut

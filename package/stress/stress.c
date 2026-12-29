@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <Block.h>
 #include <dispatch/dispatch.h>
 #include <errno.h>
 #include <limits.h>
@@ -9,6 +10,7 @@
 #include <os/lock.h>
 #include <poll.h>
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdarg.h>
@@ -30,6 +32,7 @@
 #define LOOKS 8
 #define QUEUES 4
 #define BATCH 64
+#define QOS_STEP 4
 #define CROWD 320
 #define MEMBER_PAGES 4
 #define MEMBER_ROUNDS 100
@@ -43,7 +46,7 @@ extern char **environ;
 enum { LOCKS, SYNC, ITEMS, KINDS };
 
 struct tally {
-	uint32_t kind, lost, unbound;
+	uint32_t kind, lost, unbound, qos, ids;
 	uint64_t rounds[CORES];
 	uint32_t wrong[CORES][CORES];
 };
@@ -124,6 +127,14 @@ settle(int core)
 	if (sysctlbyname("kern.tb321fu_bind", NULL, NULL, &core, sizeof(core)) != 0 || here() != core) {
 		atomic_fetch_add(&unbound, 1);
 	}
+}
+
+static bool
+named(void)
+{
+	const mach_port_t name = mach_thread_self();
+	mach_port_deallocate(mach_task_self(), name);
+	return pthread_mach_thread_np(pthread_self()) == name;
 }
 
 static void
@@ -323,6 +334,9 @@ take(struct line *line, struct item *item)
 		line->tally.wrong[item->core % CORES][core]++;
 	}
 	line->next[from]++;
+	if (item->turn % BATCH == 0 && !named()) {
+		line->tally.ids++;
+	}
 	item->mark = 0;
 	free(item);
 	hold(&line->held, &line->tally);
@@ -331,10 +345,13 @@ take(struct line *line, struct item *item)
 static void *
 item_worker(void *given)
 {
+	static const qos_class_t classes[] = {QOS_CLASS_UTILITY, QOS_CLASS_DEFAULT, QOS_CLASS_USER_INITIATED};
 	struct worker *worker = given;
 	settle(worker->core);
 	for (unsigned i = 0; mach_absolute_time() < slice_end; i++) {
 		const unsigned at = i % QUEUES;
+		worker->tally.qos += pthread_set_qos_class_self_np(classes[i % 3], 0) != 0;
+		worker->tally.ids += !named();
 		struct line *line = &lines[at];
 		for (int n = 0; n < BATCH; n++) {
 			struct item *item = malloc(sizeof(*item));
@@ -344,9 +361,20 @@ item_worker(void *given)
 			*item = (struct item){.turn = worker->sent[at]++, .from = (uint32_t)worker->core,
 				.core = (uint32_t)here()};
 			item->mark = (uintptr_t)item ^ item->turn;
-			dispatch_async(line->queue, ^{
+			dispatch_block_t work = ^{
 				take(line, item);
-			});
+			};
+			if (n % QOS_STEP) {
+				dispatch_async(line->queue, work);
+				continue;
+			}
+			work = dispatch_block_create_with_qos_class(DISPATCH_BLOCK_ENFORCE_QOS_CLASS,
+			    classes[n / QOS_STEP % 3], 0, work);
+			if (!work) {
+				fail("dispatch_block_create_with_qos_class", errno);
+			}
+			dispatch_async(line->queue, work);
+			Block_release(work);
 		}
 		dispatch_sync(line->queue, ^{
 			if (line->next[worker->core] != worker->sent[at]) {
@@ -361,6 +389,8 @@ static void
 add(struct tally *sum, const struct tally *part)
 {
 	sum->lost += part->lost;
+	sum->qos += part->qos;
+	sum->ids += part->ids;
 	for (int i = 0; i < CORES; i++) {
 		sum->rounds[i] += part->rounds[i];
 		for (int n = 0; n < CORES; n++) {
@@ -644,7 +674,8 @@ main(int count, char **given)
 	if (sysctlbyname("kern.tb321fu_repeat_tlbi", &repeat, &bytes, NULL, 0) != 0) {
 		repeat = -1;
 	}
-	printf("done: queue program %u crashes, last signal %d, %u hangs, %u errors; second TLBI %d; "
-	    "threads off their core %u\n", ends.crashed, ends.last, ends.hung, ends.failed, repeat, atomic_load(&unbound));
+	printf("done: queue program %u crashes, last signal %d, %u hangs, %u errors; %u qos errors, "
+	    "%u wrong thread ids; second TLBI %d; threads off their core %u\n", ends.crashed, ends.last, ends.hung,
+	    ends.failed, sums[ITEMS].qos, sums[ITEMS].ids, repeat, atomic_load(&unbound));
 	return 0;
 }
