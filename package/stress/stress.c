@@ -26,17 +26,17 @@
 #include <unistd.h>
 
 #define CORES 8
-#define PAGE 16384
+#define SPAN_MOST 65536
 #define WORDS 8
-#define LINES (PAGE / 64)
-#define LOOKS 8
+#define LINES_MOST (SPAN_MOST / 64)
+#define READS 2048
 #define QUEUES 4
 #define BATCH 64
 #define QOS_STEP 4
 #define NEST 3
 #define NEST_STEP 16
 #define CROWD 320
-#define MEMBER_PAGES 4
+#define MEMBER_BYTES 65536
 #define MEMBER_ROUNDS 100
 #define WRONG_WORD 3
 #define SLICES 60
@@ -100,6 +100,8 @@ static dispatch_queue_t nested[NEST];
 static struct held shared[QUEUES];
 static mach_timebase_info_data_t base;
 static uint64_t slice_end;
+static size_t span;
+static int marks;
 static bool leave_open;
 static int cores;
 static char self[PATH_MAX];
@@ -147,7 +149,7 @@ faulted(int number, siginfo_t *info, void *context)
 	(void)context;
 	for (int i = 0; i < CORES / 2; i++) {
 		struct spot *spot = &spots[i];
-		if (spot->page && (uintptr_t)info->si_addr - (uintptr_t)spot->page < PAGE) {
+		if (spot->page && (uintptr_t)info->si_addr - (uintptr_t)spot->page < span) {
 			while (!atomic_load(&spot->open)) {
 			}
 			return;
@@ -160,10 +162,10 @@ static void *
 writer(void *given)
 {
 	struct spot *spot = given;
-	uint64_t wrote[LINES] = {0}, value = 0;
+	uint64_t wrote[LINES_MOST] = {0}, value = 0;
 	settle(spot->writer);
 	while (!atomic_load_explicit(&spot->stop, memory_order_relaxed)) {
-		for (int i = 0; i < LINES; i++) {
+		for (int i = 0; i < marks; i++) {
 			volatile uint64_t *word = &spot->page[i * WORDS];
 			spot->lost += *word != wrote[i];
 			wrote[i] = ++value;
@@ -178,14 +180,14 @@ shut(struct spot *spot)
 {
 	if (!spot->copies) {
 		atomic_store(&spot->open, leave_open);
-		if (!leave_open && mprotect((void *)(uintptr_t)spot->page, PAGE, PROT_READ) != 0) {
+		if (!leave_open && mprotect((void *)(uintptr_t)spot->page, span, PROT_READ) != 0) {
 			fail("mprotect", errno);
 		}
 		return spot->page;
 	}
 	mach_vm_address_t copy = 0;
 	vm_prot_t now = 0, most = 0;
-	const kern_return_t error = mach_vm_remap(mach_task_self(), &copy, PAGE, 0, VM_FLAGS_ANYWHERE, mach_task_self(),
+	const kern_return_t error = mach_vm_remap(mach_task_self(), &copy, span, 0, VM_FLAGS_ANYWHERE, mach_task_self(),
 	    (mach_vm_address_t)spot->page, !leave_open, &now, &most, VM_INHERIT_NONE);
 	if (error != KERN_SUCCESS) {
 		fail("mach_vm_remap", error);
@@ -197,13 +199,13 @@ static void
 reopen(struct spot *spot, volatile uint64_t *page)
 {
 	if (spot->copies) {
-		const kern_return_t error = mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)page, PAGE);
+		const kern_return_t error = mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)page, span);
 		if (error != KERN_SUCCESS) {
 			fail("mach_vm_deallocate", error);
 		}
 		return;
 	}
-	if (mprotect((void *)(uintptr_t)page, PAGE, PROT_READ | PROT_WRITE) != 0) {
+	if (mprotect((void *)(uintptr_t)page, span, PROT_READ | PROT_WRITE) != 0) {
 		fail("mprotect", errno);
 	}
 	atomic_store(&spot->open, true);
@@ -213,7 +215,7 @@ static void *
 keeper(void *given)
 {
 	struct spot *spot = given;
-	uint64_t seen[LINES] = {0};
+	uint64_t seen[LINES_MOST] = {0};
 	settle(spot->keeper);
 	for (;;) {
 		uint32_t late = 0;
@@ -223,11 +225,11 @@ keeper(void *given)
 			break;
 		}
 		volatile uint64_t *page = shut(spot);
-		for (int i = 0; i < LINES; i++) {
+		for (int i = 0; i < marks; i++) {
 			seen[i] = page[i * WORDS];
 		}
-		for (int look = 0; look < LOOKS; look++) {
-			for (int i = 0; i < LINES; i++) {
+		for (int look = 0; look < READS / marks; look++) {
+			for (int i = 0; i < marks; i++) {
 				const uint64_t word = page[i * WORDS];
 				late += word != seen[i];
 				seen[i] = word;
@@ -261,11 +263,11 @@ pair_slice(int slice, bool copies, struct tally *tally)
 		if (one >= cores || two >= cores) {
 			continue;
 		}
-		void *page = mmap(NULL, PAGE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		void *page = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 		if (page == MAP_FAILED) {
 			fail("mmap", errno);
 		}
-		memset(page, 0, PAGE);
+		memset(page, 0, span);
 		struct spot *spot = &spots[used++];
 		*spot = (struct spot){.page = page, .open = true, .copies = copies, .writer = slice % 2 ? two : one,
 			.keeper = slice % 2 ? one : two};
@@ -282,7 +284,7 @@ pair_slice(int slice, bool copies, struct tally *tally)
 		tally->rounds[spot->writer] += spot->rounds;
 		tally->wrong[spot->writer][spot->keeper] += spot->late;
 		tally->lost += spot->lost;
-		munmap((void *)(uintptr_t)spot->page, PAGE);
+		munmap((void *)(uintptr_t)spot->page, span);
 		spot->page = NULL;
 	}
 }
@@ -341,7 +343,7 @@ nested_worker(void *given)
 		};
 		dispatch_sync(nested[i % NEST], work);
 		if (i % NEST_STEP == 0) {
-			worker->tally.qos += pthread_set_qos_class_self_np(classes[i / NEST_STEP % 3], 0) != 0;
+			worker->tally.qos += pthread_set_qos_class_self_np(classes[i / NEST_STEP / NEST % 3], 0) != 0;
 			dispatch_async(nested[i / NEST_STEP % NEST], work);
 		}
 	}
@@ -496,8 +498,8 @@ queues(uint64_t end, uint32_t first)
 static int
 member(uint64_t end)
 {
-	const size_t bytes = MEMBER_PAGES * PAGE, count = bytes / sizeof(uint64_t);
-	volatile uint64_t *words = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	const size_t count = MEMBER_BYTES / sizeof(uint64_t);
+	volatile uint64_t *words = mmap(NULL, MEMBER_BYTES, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	const uint64_t seed = (uint64_t)getpid() << 32;
 	if (words == MAP_FAILED) {
 		return 2;
@@ -660,8 +662,11 @@ main(int count, char **given)
 	size_t bytes = sizeof(repeat);
 	mach_timebase_info(&base);
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	if (_NSGetExecutablePath(self, &size) != 0 || getpagesize() != PAGE || count < 2) {
-		return 2;
+	if (_NSGetExecutablePath(self, &size) != 0) {
+		fail("_NSGetExecutablePath", (int)size);
+	}
+	if (count < 2) {
+		fail("arguments", count);
 	}
 	cores = (int)sysconf(_SC_NPROCESSORS_ONLN);
 	cores = cores > CORES ? CORES : cores;
@@ -675,9 +680,18 @@ main(int count, char **given)
 		return crowd(strtoull(given[2], NULL, 10));
 	}
 	const int seconds = atoi(given[1]);
-	if (seconds < 1 || seconds > 600 || cores < 2) {
-		return 2;
+	const int pages_each = count > 3 ? atoi(given[3]) : 1;
+	if (seconds < 1 || seconds > 600) {
+		fail("seconds", seconds);
 	}
+	if (cores < 2) {
+		fail("cores", cores);
+	}
+	if (pages_each < 1 || pages_each > SPAN_MOST / getpagesize() || (pages_each & (pages_each - 1))) {
+		fail("pages", pages_each);
+	}
+	span = (size_t)pages_each * (size_t)getpagesize();
+	marks = (int)(span / 64);
 	leave_open = count > 2 && strcmp(given[2], "open") == 0;
 	alarm((unsigned)seconds + GUARD_SECONDS);
 	struct sigaction action = {.sa_sigaction = faulted, .sa_flags = SA_SIGINFO};
@@ -708,8 +722,9 @@ main(int count, char **given)
 	if (sysctlbyname("kern.tb321fu_repeat_tlbi", &repeat, &bytes, NULL, 0) != 0) {
 		repeat = -1;
 	}
-	printf("done: queue program %u crashes, last signal %d, %u hangs, %u errors; %u qos errors, "
-	    "%u wrong thread ids; second TLBI %d; threads off their core %u\n", ends.crashed, ends.last, ends.hung,
-	    ends.failed, sums[ITEMS].qos + sums[NESTED].qos, sums[ITEMS].ids, repeat, atomic_load(&unbound));
+	printf("done: page %d, tested %zu; queue program %u crashes, last signal %d, %u hangs, %u errors; ",
+	    getpagesize(), span, ends.crashed, ends.last, ends.hung, ends.failed);
+	printf("%u qos errors, %u wrong thread ids; second TLBI %d; threads off their core %u\n",
+	    sums[ITEMS].qos + sums[NESTED].qos, sums[ITEMS].ids, repeat, atomic_load(&unbound));
 	return 0;
 }

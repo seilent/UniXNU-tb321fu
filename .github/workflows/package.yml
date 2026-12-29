@@ -632,32 +632,40 @@ jobs:
           programs.mkdir()
           stress = programs / 'stress'
           sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
-          for arch, system, program in (('arm64e', '27.0', stress), ('arm64', '15.0', work / 'stress-runner')):
+          for arch, system, program in (('arm64e', '27.0', stress), ('arm64', '15.0', work / 'stress-runner'),
+                                        ('x86_64', '15.0', work / 'stress-4k')):
               runtime.run('xcrun', '--sdk', 'macosx', 'clang', '-target', f'{arch}-apple-macos{system}', '-isysroot',
                           sdk, '-O2', '-Wall', '-Wextra', '-Werror', device / 'package/stress/stress.c', '-o', program)
           runtime.run('codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier',
                       'org.unixnu.tb321fu.stress', stress)
           stress_hash = runtime.verified_cdhash(stress)
-          def stressed(*arguments):
-              said = subprocess.run([work / 'stress-runner', *arguments], capture_output=True, text=True)
-              print(f'stress {" ".join(arguments)}: rc {said.returncode}\n{said.stdout}{said.stderr}')
+          def stressed(program, *arguments):
+              said = subprocess.run([work / program, *arguments], capture_output=True, text=True)
+              print(f'{program} {" ".join(arguments)}: rc {said.returncode}\n{said.stdout}{said.stderr}')
               return said
-          clean, count = stressed('12'), r'rounds( [0-9]+)+; '
+          count = r'rounds( [0-9]+)+; '
           forms = [f'{name}: {count}{wrong} 0, {lost} 0' for name, wrong, lost in (
               ('pages', 'late writes', 'lost'), ('copies', 'late writes', 'lost'), ('locks', 'wrong', 'sums'),
               ('sync', 'wrong', 'sums'), ('nested', 'wrong', 'sums'), ('items', 'wrong', 'sums'))]
           forms += ['processes: [1-9][0-9]* started, [1-9][0-9]* at once, [0-9]+ not started or set up, '
-                    '0 with a wrong word, 0 ended by a signal, last 0',
-                    'done: queue program 0 crashes, last signal 0, 0 hangs, 0 errors; 0 qos errors, '
-                    '0 wrong thread ids; second TLBI -1; threads off their core [0-9]+']
-          lines = clean.stdout.splitlines()
-          idle = [line for line in lines if 'rounds' in line and not re.search('rounds.* [1-9][0-9]*[; ]', line)]
-          if clean.returncode or len(lines) != len(forms) or idle or any(
-                  sum(bool(re.fullmatch(form, line)) for line in lines) != 1 for form in forms):
-              raise SystemExit(f'the stress program finds errors on this Mac, or its lines changed: {idle}')
-          left = stressed('3', 'open').stdout
-          if any(not re.search(f'^{name}: {count}late writes [1-9]', left, re.M) for name in ('pages', 'copies')):
-              raise SystemExit('the stress program misses writes to a page left writable')
+                    '0 with a wrong word, {} ended by a signal, last {}',
+                    'done: page {}, tested {}; queue program 0 crashes, last signal 0, 0 hangs, 0 errors; '
+                    '0 qos errors, 0 wrong thread ids; second TLBI -1; threads off their core [0-9]+']
+          for program, page, pages, killed in (('stress-runner', 16384, 1, '00'), ('stress-runner', 16384, 4, '00'),
+                                               ('stress-4k', 4096, 1, ('[0-9]+', '[09]'))):
+              clean = stressed(program, '12', 'shut', str(pages))
+              wanted = [*forms[:-2], forms[-2].format(*killed), forms[-1].format(page, page * pages)]
+              lines = clean.stdout.splitlines()
+              idle = [line for line in lines if 'rounds' in line and not re.search('rounds.* [1-9][0-9]*[; ]', line)]
+              if clean.returncode or len(lines) != len(wanted) or idle or any(
+                      sum(bool(re.fullmatch(form, line)) for line in lines) != 1 for form in wanted):
+                  raise SystemExit(f'{program} with {pages} pages finds errors on this Mac, or its lines changed: '
+                                   f'{idle}')
+              left = stressed(program, '3', 'open', str(pages)).stdout
+              if any(not re.search(f'^{name}: {count}late writes [1-9]', left, re.M) for name in ('pages', 'copies')):
+                  raise SystemExit(f'{program} with {pages} pages misses writes to a page left writable')
+          if stressed('stress-runner', '3', 'shut', '5').stdout != 'pages failed, 5\n':
+              raise SystemExit('the stress program takes a test page over 64 KiB, or gives no reason for its end')
           runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash,
                          metal['cdhash'], stress_hash)
           trust = (out / 'trustcache.bin').read_bytes()
