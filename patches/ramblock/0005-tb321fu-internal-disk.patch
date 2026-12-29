@@ -1,0 +1,26 @@
+diff --git a/NativeRamBlock.cpp b/NativeRamBlock.cpp
+index 937a95e..4535f88 100644
+--- a/NativeRamBlock.cpp
++++ b/NativeRamBlock.cpp
+@@ -2,6 +2,7 @@
+ #include <IOKit/IOLib.h>
+ #include <IOKit/storage/IOBlockStorageDevice.h>
+ #include <IOKit/storage/IOStorageDeviceCharacteristics.h>
++#include <IOKit/storage/IOStorageProtocolCharacteristics.h>
+ #include <IOKit/IODeviceTreeSupport.h>
+ #include <libkern/c++/OSData.h>
+ #include <libkern/c++/OSDictionary.h>
+@@ -420,6 +421,13 @@ bool NativeRamBlock::start(IOService *provider)
+   }
+   OSSafeReleaseNULL(medium);
+   OSSafeReleaseNULL(characteristics);
++  OSDictionary *protocol = OSDictionary::withCapacity(1);
++  OSString *location = OSString::withCString(kIOPropertyInternalKey);
++  if (protocol && location && protocol->setObject(kIOPropertyPhysicalInterconnectLocationKey, location)) {
++    setProperty(kIOPropertyProtocolCharacteristicsKey, protocol);
++  }
++  OSSafeReleaseNULL(location);
++  OSSafeReleaseNULL(protocol);
+   online = true;
+   native_ram_block_ready = 1;
+   registerService();

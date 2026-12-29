@@ -1,0 +1,26 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index af2f933..75a9a1d 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -4,6 +4,7 @@
+ #include <IOKit/IOService.h>
+ #include <IOKit/IOPlatformExpert.h>
+ #include <IOKit/storage/IOBlockStorageDevice.h>
++#include <IOKit/storage/IOStorageProtocolCharacteristics.h>
+ #include <libkern/crypto/sha2.h>
+ #include <vm/vm_kern.h>
+ #include <vm/vm_map.h>
+@@ -1846,6 +1847,13 @@ bool NativeUfsBlock::start (IOService *provider)
+   if (!bounce || !windowLock || !IOBlockStorageDevice::start (provider)) {
+     return false;
+   }
++  OSDictionary *protocol = OSDictionary::withCapacity (1);
++  OSString *location = OSString::withCString (kIOPropertyInternalKey);
++  if (protocol && location && protocol->setObject (kIOPropertyPhysicalInterconnectLocationKey, location)) {
++    setProperty (kIOPropertyProtocolCharacteristicsKey, protocol);
++  }
++  OSSafeReleaseNULL (location);
++  OSSafeReleaseNULL (protocol);
+   online = true;
+   registerService ();
+   return true;

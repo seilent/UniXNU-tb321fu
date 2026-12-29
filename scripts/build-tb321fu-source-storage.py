@@ -30,11 +30,13 @@ ALLOWED = {
                                                                                  (1139, 1146), (1408, 1408)),
                                                                        'after': (40,)},
                                                      'SmmuTakeover.h': {'after': (127,)}}},
+    '0007-tb321fu-internal-disk.patch': {'NativeUfs.cpp': {'after': (6, 1848)}},
 }
 LOCK = '0004-tb321fu-host-lock-busy.patch'
 FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.patch', 'RootQueue.h:18:'),
             ('allowlist-store-write.patch', 'NativeUfs.cpp:1328:'),
             ('allowlist-host-window.patch', 'RootCommands.h:278:'))
+INTERNAL = (b'Protocol Characteristics', b'Physical Interconnect Location', b'Internal')
 ACCESSORS = {'__ZL6read32mm': 'ldr', '__ZL7write32mmj': 'str'}
 KIT_CALLS = ('_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext', '_ArmSmmu4KValidateContextReadback')
 DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verified_root_key',
@@ -246,6 +248,11 @@ def call_failures(objdump, obj):
     defined = {row[-1] for row in rows if len(row) >= 3 and '*UND*' not in row}
     return ([f'{name}: not referenced by {obj.name}' for name in KIT_CALLS if name not in undefined] +
             [f'{name}: defined in {obj.name}, not taken from the kit' for name in KIT_CALLS if name in defined])
+
+
+def internal_failures(content, name):
+    return [f'{name} does not hold the text {text.decode()!r}' for text in INTERNAL
+            if not re.search(rb'(?<![ -~])' + text + rb'\0', content)]
 
 
 def symbol_failures(nm, archive):
@@ -549,8 +556,10 @@ def main():
         if source == unpatched:
             if '_native_ufs_store_write_cached is in the archive' not in symbol_failures(nm, output):
                 raise SystemExit('the symbol check takes NativeRamBlock.cpp without patches/ramblock')
+            if len(internal_failures(output.read_bytes(), output.name)) != len(INTERNAL):
+                raise SystemExit('the internal disk check takes NativeRamBlock.cpp without patches/ramblock')
             passed('ramblock: NativeRamBlock.cpp without patches/ramblock imports _native_ufs_store_write_cached and '
-                   'is refused; the patched one writes the store through')
+                   'is refused, and holds no text of an internal disk; the patched one writes the store through')
             continue
         if source.name == 'NativeUfs.cpp':
             failures = accessor_failures(objdump, output)
@@ -574,6 +583,14 @@ def main():
                 raise SystemExit('the kit call check takes the kit-calls-missing fixture')
             passed('kit calls: NativeUfs.o references ' + ', '.join(KIT_CALLS) + ' and defines none of them, '
                    'the kit-calls-missing fixture refused')
+        if source.name in ('NativeUfs.cpp', 'NativeRamBlock.cpp'):
+            content = output.read_bytes()
+            failures = internal_failures(content, output.name)
+            external = re.sub(rb'(?<![ -~])Internal\0', b'External\0', content)
+            if failures or len(internal_failures(external, output.name)) != 1:
+                raise SystemExit(f'internal disk: {failures or "a disk marked External passes"}')
+            passed(f'internal disk: {output.name} holds the three texts of an internal disk, the same object with '
+                   'External refused')
         if source.name in ('IOBlockStorageDevice.cpp', 'NativeUfs.cpp', 'NativeRamBlock.cpp'):
             late = output.with_suffix('.late.o')
             subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func',

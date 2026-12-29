@@ -966,8 +966,14 @@ added inside `hostStopQueue`, a change to the store write at `NativeUfs.cpp` lin
   and both banks' fault words. `scripts/ufs-cases/SmmuPlan.cpp` plans 0xb6 at group 104 and bank 68 and 0xa3 at group
   103 and bank 67, and `scripts/ufs-cases/SmmuTranslate.cpp` checks each bank's writes in their order, the refusals, the
   readback rule and the walk over the kit's tables.
+- `0007-tb321fu-internal-disk.patch`: each window's disk carries `Protocol Characteristics` with `Physical Interconnect
+  Location` set to `Internal`. `diskarbitrationd` counts a disk without it as external and unmounts its volumes while
+  nobody is logged in. The App cryptex, which the boot mounts at its own path, was unmounted that way and mounted again
+  at `/Volumes/AppCryptex` after the login, so the Dock showed a question mark for Safari (logs of 2026-12-29). The
+  build checks that `NativeUfs.o` and `NativeRamBlock.o` hold the three texts, and refuses the same objects with
+  `External`.
 
-The archive also holds UniXNU's NativeRamBlock with the four patches of `patches/ramblock`:
+The archive also holds UniXNU's NativeRamBlock with the five patches of `patches/ramblock`:
 
 - `0001-tb321fu-store-write-through.patch`: ShengUfs at its pin has no cached store write, so the patch takes out that
   import and the write back path, and the Data store always writes through. The build also compiles the file without
@@ -991,6 +997,8 @@ The archive also holds UniXNU's NativeRamBlock with the four patches of `patches
   bitmap and writes the new header. A reset that is cut no longer leaves a store that starts with some of its pages
   gone. `scripts/ufs-cases/PersistReset.cpp` cuts a reset at each of its writes, starts a store three times and starts
   it with another seed.
+- `0005-tb321fu-internal-disk.patch`: the Data disk carries the same property as the windows of
+  `patches/ufs/0007-tb321fu-internal-disk.patch`.
 
 The build then runs ShengUfs's host checks and its own (`scripts/ufs-cases`) with AddressSanitizer and
 UndefinedBehaviorSanitizer, plans the UFS stream's SMMU route and the touch streams' after it from the stage 5a-smmu
