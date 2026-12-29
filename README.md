@@ -406,7 +406,12 @@ and the header follow, so the last lines before the panic are kept as well. The 
 later boots too. The window gets no text from a panic before the log began, after it stopped, or with a UFS host that
 has failed.
 
-The blocks between the slots and block 8158 hold pictures of the panel memory. `package/Picture.c` reads the framebuffer
+The kernel log from 50 to 110 s of uptime is kept too, up to 1 MiB of it. The writer adds the new lines of the message
+buffer to blocks 7902 to 8157 at every round and then writes block 7901, with the text `TBSPAN01`, this boot's id, the
+bytes kept and the uptime in seconds (32 bits each). The part ends early with a `tb321fu log:` line when a write fails.
+When more than 128 KiB arrives between two rounds, the older lines are missing.
+
+The blocks between the slots and block 7901 hold pictures of the panel memory. `package/Picture.c` reads the framebuffer
 through the display's own mapping, 8 bytes a load, averages 2 by 2 pixels to 800x1280 in 16 bits and packs them with the
 kernel's `deflate`. The log's thread writes the packed pixels first and then, in the block before them, a record with
 this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). With `fb-turn` the picture is turned back, so it is
@@ -414,11 +419,12 @@ this boot's id, the size and the CRC-32 (`package/PictureRecord.h`). With `fb-tu
 that happens again. Each picture prints a `tb321fu picture:` line. A picture that cannot be written says why and does
 not stop the log. `scripts/read-tb321fu-pictures.py log.bin <directory>` writes the pictures of the last boot as PNG
 files from the `log.bin` that `microos-unixnu-log read` makes, and refuses one with a wrong CRC. It also writes the
-kernel log's first lines to `head.txt` and a panic's text to `panic.txt`, without its ECID line, and says whether the
-panic is of this boot. The pictures show what was copied to the framebuffer and not the light of the panel.
+kernel log's first lines to `head.txt`, those from 50 s on to `middle.txt` and a panic's text to `panic.txt`, without
+its ECID line, and says whether the panic is of this boot. The pictures show what was copied to the framebuffer and not
+the light of the panel.
 
 `log.bin` holds these pictures unencrypted, those of earlier boots included, until later ones overwrite them. They show
-the desktop and the account's name, so do not publish `log.bin`, `head.txt`, `panic.txt` or the PNG files.
+the desktop and the account's name, so do not publish `log.bin`, `head.txt`, `middle.txt`, `panic.txt` or the PNG files.
 
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
 `load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's

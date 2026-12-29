@@ -13,6 +13,11 @@ int main ()
     assert (boot_log_open_refusal (blocks, 0));
   static_assert (LogHeadFirst == 8175 && LogHeadFirst + 1 + LogHeadBlocks == LogWindowBlocks);
   static_assert (LogPanicFirst == 8158 && LogPanicFirst + 1 + LogPanicBlocks == LogHeadFirst);
+  static_assert (LogSpanFirst == 7901 && LogSpanFirst + 1 + LogSpanBlocks == LogPanicFirst);
+  assert (boot_log_span_new (131072, 10, 10) == 0 && boot_log_span_new (131072, 10, 4106) == 4096);
+  assert (boot_log_span_new (131072, 131000, 28) == 100 && boot_log_span_new (131072, 0, 131071) == 131071);
+  assert (!boot_log_span_new (0, 0, 0) && !boot_log_span_new (4096, 4096, 1) && !boot_log_span_new (4096, 1, 4096));
+  assert (!boot_log_span_new (4096, -1, 1) && !boot_log_span_new (4096, 1, -1));
   assert (!boot_log_panic_bytes (0, 4096, 8192) && !boot_log_panic_bytes (4096, 0, 8192));
   assert (!boot_log_panic_bytes (4096, 4096, 8192) && !boot_log_panic_bytes (4096, 4095, 8192));
   assert (boot_log_panic_bytes (4096, 4097, 8192) == 1 && boot_log_panic_bytes (4096, 12288, 8192) == 8192);

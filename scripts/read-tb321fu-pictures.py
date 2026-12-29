@@ -12,6 +12,8 @@ LOG = struct.Struct('<8sIIQQ8I')
 RECORD = struct.Struct('<8sQ10I2Q32s')
 HEAD, HEAD_BLOCKS, HEAD_BYTES = struct.Struct('<8sQ2I'), 17, 65536
 PANIC_BLOCKS = 2 * HEAD_BLOCKS
+SPAN_BYTES = 1048576
+SPAN_BLOCKS = PANIC_BLOCKS + 1 + SPAN_BYTES // BLOCK
 FORMAT_565, STORED, DEFLATED = 1, 0, 1
 
 
@@ -60,6 +62,15 @@ def panic(blob):
     if magic != b'TBPANIC1' or not 0 < size <= HEAD_BYTES:
         return None, 0, False
     return re.sub(rb'(?m)^ECID: .*$', b'ECID: left out', blob[at + BLOCK:at + BLOCK + size]), uptime, owner == boot
+
+
+def span(blob):
+    boot, _, blocks = window(blob)
+    at = (blocks - SPAN_BLOCKS) * BLOCK
+    magic, owner, size, uptime = HEAD.unpack_from(blob, at)
+    if magic != b'TBSPAN01' or owner != boot or not 0 < size <= SPAN_BYTES:
+        return None, 0
+    return blob[at + BLOCK:at + BLOCK + size], uptime
 
 
 def pixels(blob, record):
@@ -120,6 +131,14 @@ def main():
         (args.out / 'panic.txt').write_bytes(text)
         print(f'the panic of {"this" if own else "an earlier"} boot, {uptime} s after its log began: '
               f'{args.out / "panic.txt"}')
+    middle, uptime = span(blob)
+    (args.out / 'middle.txt').unlink(missing_ok=True)
+    if middle is None:
+        print('the window holds no lines of this boot from 50 s of uptime on')
+    else:
+        (args.out / 'middle.txt').write_bytes(middle)
+        print(f"{len(middle)} bytes of this boot's kernel log from 50 to {uptime} s of uptime: "
+              f"{args.out / 'middle.txt'}")
     bad = 0
     for record in found:
         block, number, uptime, width, height, _, _, raw, packed, _, torn, name = record
@@ -134,7 +153,7 @@ def main():
         print(f'picture {number} {name}: {width} by {height} at {uptime} ms, {packed} of {raw} bytes, torn {torn}, '
               f'{path}')
     print(f'{len(found) - bad} pictures of this boot written, {bad} refused, {other} records of other boots left out')
-    sys.exit(1 if bad or not (found or first or text) else 0)
+    sys.exit(1 if bad or not (found or first or text or middle) else 0)
 
 
 if __name__ == '__main__':

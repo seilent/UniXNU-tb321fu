@@ -34,8 +34,8 @@ int main ()
   assert (!picture_blocks (8191, 8192, 1) && !picture_blocks (8192, 8192, 1) && !picture_blocks (9000, 8192, 1));
   assert (!picture_blocks (1057, 8192, 0) && !picture_blocks (1057, 8192, UINT32_MAX));
   uint32_t next = 1057, count = 0;
-  while (const uint32_t blocks = picture_blocks (next, LogPanicFirst, 2048000)) next += blocks, ++count;
-  assert (count == 14 && next <= LogPanicFirst);
+  while (const uint32_t blocks = picture_blocks (next, LogSpanFirst, 2048000)) next += blocks, ++count;
+  assert (count == 13 && next <= LogSpanFirst);
   assert (picture_place (0, 0, 800, 1280, 0) == 0 && picture_place (5, 2, 800, 1280, 0) == 1605);
   assert (picture_place (799, 0, 800, 1280, 3) == 0 && picture_place (799, 1279, 800, 1280, 3) == 1279);
   assert (picture_place (0, 1279, 800, 1280, 1) == 0 && picture_place (0, 0, 800, 1280, 1) == 1279);
@@ -50,5 +50,5 @@ int main ()
   }
   puts ("PASS: picture record: a turned panel's picture is upright; 2 by 2 pixels average to one 565 pixel in every "
         "channel and corner; a record and its "
-        "data stay inside the log window, 14 pictures of 800 by 1280 fit unpacked");
+        "data stay inside the log window, 13 pictures of 800 by 1280 fit unpacked");
 }

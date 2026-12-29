@@ -105,6 +105,48 @@ static const char *head_step(const struct boot_log_header *h, int *open) {
   return 0;
 }
 
+static int span_write(uint32_t kept, uint32_t bytes) {
+  const uint32_t blocks = (kept % LogBlock + bytes + LogBlock - 1) / LogBlock;
+  return native_ufs_log_write(LogSpanFirst + 1 + kept / LogBlock, blocks, boot_log_buffer);
+}
+
+static const char *span_step(const struct boot_log_header *h, int *open) {
+  static uint8_t tail[LogBlock];
+  static uint32_t kept;
+  static int from;
+  const struct boot_log_msgbuf *m = msgbufp;
+  uint64_t ns = 0;
+  absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+  const uint32_t now = (uint32_t)(ns / NSEC_PER_SEC);
+  if (!m || !m->msg_bufc) return 0;
+  const int size = m->msg_size, at = m->msg_bufx;
+  if (now < LogSpanFromS) {
+    from = at >= 0 && at < size ? at : 0;
+    return 0;
+  }
+  *open = 0;
+  for (uint32_t left = boot_log_span_new(size, from, at); left && kept < LogSpanBytes;) {
+    const uint32_t before = kept % LogBlock, room = LogMsgBlocks * LogBlock - before, most = LogSpanBytes - kept;
+    uint32_t part = left < room ? left : room;
+    if (part > most) part = most;
+    memset(boot_log_buffer, 0, LogMsgBlocks * LogBlock);
+    memcpy(boot_log_buffer, tail, before);
+    for (uint32_t i = 0; i < part; ++i) boot_log_buffer[before + i] = (uint8_t)m->msg_bufc[(from + (int)i) % size];
+    if (!span_write(kept, part)) return "text not written";
+    memcpy(tail, boot_log_buffer + (before + part) / LogBlock * LogBlock, (before + part) % LogBlock);
+    kept += part;
+    left -= part;
+    from = (int)(((uint32_t)from + part) % (uint32_t)size);
+  }
+  if (!native_ufs_log_sync()) return "text not synchronized";
+  const struct boot_log_panic_record record = {{'T', 'B', 'S', 'P', 'A', 'N', '0', '1'}, h->boot_id, kept, now};
+  memset(boot_log_buffer, 0, LogBlock);
+  memcpy(boot_log_buffer, &record, sizeof record);
+  if (!native_ufs_log_write(LogSpanFirst, 1, boot_log_buffer)) return "record not written";
+  *open = now < LogSpanToS && kept < LogSpanBytes;
+  return 0;
+}
+
 static size_t compose(char *out, size_t cap, const struct boot_log_header *h, unsigned now) {
   char row[500];
   size_t at = 0;
@@ -177,7 +219,7 @@ static struct picture_request *boot_log_picture_asked;
 
 static const char *picture_write(const struct boot_log_header *h, struct picture_request *asked) {
   static uint32_t next = LogPictureFirst;
-  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, LogPanicFirst, bytes);
+  const uint32_t bytes = asked->record->packed_bytes, blocks = picture_blocks(next, LogSpanFirst, bytes);
   if (!blocks) return "no room in the log window";
   for (uint32_t at = 0; at < bytes; at += LogMsgBlocks * LogBlock) {
     const uint32_t left = bytes - at, part = left < LogMsgBlocks * LogBlock ? left : LogMsgBlocks * LogBlock;
@@ -282,7 +324,7 @@ static void writer(void *arg, wait_result_t result) {
   uint64_t f = 0; __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f)); if (!f) f = 19200000;
   const uint64_t start = log_ticks();
   uint32_t errors = 0;
-  int head_open = 1;
+  int head_open = 1, span_open = 1;
   boot_log_now = &h;
   boot_log_start_ticks = start;
   boot_log_rate = f;
@@ -303,6 +345,8 @@ static void writer(void *arg, wait_result_t result) {
     ok &= message;
     const char *lost = head_open ? head_step(&h, &head_open) : 0;
     if (lost) printf("tb321fu log: the first lines are not kept whole, %s\n", lost);
+    lost = span_open ? span_step(&h, &span_open) : 0;
+    if (lost) printf("tb321fu log: the lines from %u s on are not kept whole, %s\n", LogSpanFromS, lost);
     if (ok) ++h.slots_written;
     else ++h.write_errors;
     h.uptime_s = now; h.rounds = boot_log_rounds + 1; h.state = boot_log_state;
