@@ -903,6 +903,14 @@ jobs:
           BOOTARGS='-v uefi-watchdog=1 tb321fu-hold=1' sh "$work/kept.sh" >"$work/said" 2>&1
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
+          echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
+          sed -n '/^note() {$/,/^}$/p; /^store_notes() {$/,/^}$/p' device/package/kept/kept.sh |
+            sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
+          rm -f "$work/notes"
+          NOTES=$work/notes boot=$(date -v-1H +%s) sh -c '. "$1"; store_notes' notes "$work/notes.sh"
+          cat "$work/notes"
+          [ "$(grep -c '^kern\.tb321fu_note=kept, ' "$work/notes")" = 4 ] && [ "$(grep -c . "$work/notes")" = 4 ]
+          grep -Eqx 'kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free' "$work/notes"
       - name: Sample lines
         id: sample
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||

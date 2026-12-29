@@ -12,6 +12,23 @@ say() {
     printf 'tb321fu kept: %.200s\n' "$*" >/dev/console
 }
 
+note() {
+    /usr/sbin/sysctl kern.tb321fu_note="$(printf '%.400s' "kept, $*")" >/dev/null
+}
+
+store_notes() {
+    note "data $(/bin/df -k /private/var | /usr/bin/awk 'NR == 2 { print $3 " KiB used, " $4 " free" }')"
+    note "keybags: $(/bin/ls -lT /private/var/db/keybags 2>&1 | /usr/bin/awk 'NF > 8 { print $NF, $5, $6, $7, $8; next }
+        !/^total/' |
+        /usr/bin/paste -s -d , -)"
+    note "usermanagerd: $(/bin/ps -axo pid=,etime=,comm= | /usr/bin/awk '/usermanagerd$/ { print $1, $2 }' |
+        /usr/bin/paste -s -d , -)"
+    note "crash reports: $(/usr/bin/find /Library/Logs/DiagnosticReports /Users/*/Library/Logs/DiagnosticReports \
+        -name '*.ips' -newermt "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" 2>/dev/null |
+        /usr/bin/sed 's|.*/||; s/-20[0-9][0-9]-.*//' | /usr/bin/sort | /usr/bin/uniq -c | /usr/bin/sort -rn |
+        /usr/bin/awk '{ $1 = $1; print }' | /usr/bin/paste -s -d , -)"
+}
+
 uptime_boot() {
     /usr/bin/osascript -l JavaScript -e 'ObjC.import("Foundation")
         Math.round(Date.now() / 1000 - $.NSProcessInfo.processInfo.systemUptime)'
@@ -46,6 +63,10 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     { item = item $0 "\n" }
     END { if (item ~ /tb321fu/) printf "%s", item }' | /usr/bin/head -n 160 |
     while IFS= read -r line; do say "items $line"; done &
+{
+    wait_until 180
+    store_notes
+} &
 case $arguments in
 *" uefi-watchdog-hang="*)
     wait_until 1200
@@ -74,4 +95,6 @@ if [ -n "$ends" ]; then
     wait_until 780
     say "still up at $(($(/bin/date +%s) - boot)) s, shutdown $ends now"
     /sbin/shutdown "$ends" now
+else
+    wait
 fi

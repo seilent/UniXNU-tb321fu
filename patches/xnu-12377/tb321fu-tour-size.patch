@@ -63,7 +63,7 @@ index 84f0fc2..622b34f 100644
 +}
 +
 +SYSCTL_PROC(_kern, OID_AUTO, tb321fu_note,
-+    CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_LOCKED,
++    CTLTYPE_STRING | CTLFLAG_RW,
 +    0, 0, tb321fu_note, "A",
 +    "Takes a line for the slots of the boot log");
 +
