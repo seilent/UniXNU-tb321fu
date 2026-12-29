@@ -379,9 +379,9 @@ that ended a multiple of 1/60 s after the previous frame's sleep ended, within 0
 `queued` counts the frames with 0, 1, 2 and more earlier frames not yet on the panel when the sleep ended. `off` is the
 whole time the thread did not run, and `after` the time from the end of the sleep to the frame, with later waits.
 `ticks` is the number of display ticks since the boot. The `[mark]` rows repeat what the last marks of the test script
-counted, and `[note]` rows what the log stream job noted (below). The difference of two slots is what happened between
-them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and stops for good with a `tb321fu log:`
-line when the GPT changed or after 3 write errors in a row.
+counted, and `[note]` rows the voltages of the CPU clocks and what the log stream job noted (below). The difference of
+two slots is what happened between them, over the last 34 minutes. The writer reads the GPT back every 30 rounds and
+stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -620,11 +620,12 @@ a temperature.
 
 The same file reads the CPU clocks and writes none: the port leaves them where the firmware set them. The four clock
 domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each domain's
-table of clocks once. After each `tb321fu heat:` line a `tb321fu clocks: running` line gives, for the four domains, the
-clock the hardware runs, the clock asked for, the percent of time the busiest core was busy since the last report, and
-the ceiling: the clock asked for, or the highest one of the table for more than one core where the asked one is above
-it. The clock of a domain whose cores are all idle reads low. A busy domain under its ceiling is held down by the
-hardware: in three boots that began at about 92 degrees, was there in 32 of 34 reports at 94 or more, and kept the
+table of clocks once, and a `tb321fu note:` line the voltage of each row in mV, the table that Linux's
+`qcom-cpufreq-hw.c` reads at 0x200. After each `tb321fu heat:` line a `tb321fu clocks: running` line gives, for the four
+domains, the clock the hardware runs, the clock asked for, the percent of time the busiest core was busy since the last
+report, and the ceiling: the clock asked for, or the highest one of the table for more than one core where the asked one
+is above it. The clock of a domain whose cores are all idle reads low. A busy domain under its ceiling is held down by
+the hardware: in three boots that began at about 92 degrees, was there in 32 of 34 reports at 94 or more, and kept the
 hottest sensor under 98 (2026-12-28). The kernel sets no CPU clock.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
@@ -1299,10 +1300,10 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 24 of them, which the log
-window's slots repeat as `[note]` rows. The job reads four files of the user's, the scale result, the mode list, that
-copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
-this boot's session id. The report prints printable ASCII only.
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 32 of them, four for the voltages
+of the CPU clocks, which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the
+scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
+file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login

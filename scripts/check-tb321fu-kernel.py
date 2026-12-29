@@ -131,6 +131,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu heat: not mapped\n', b'tb321fu clocks: not mapped\n',
            b'tb321fu clocks: domain %u cores %02x, enabled %u control %08x, table %u rows %u boost, %u to %u MHz\n',
            b'tb321fu clocks: domain %u from row %u, %u %u %u %u %u %u %u %u MHz\n',
+           b'clocks domain %u, mV\0',
            b'tb321fu clocks: running %u %u %u %u voted %u %u %u %u MHz, busy %u %u %u %u, '
            b'ceiling %u %u %u %u\n',
            b'tb321fu display: core mhz %u %u %u %u %u %u %u %u\n',

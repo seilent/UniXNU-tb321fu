@@ -9,6 +9,7 @@ extern "C" void native_tb321fu_heat_map(void);
 extern "C" void native_tb321fu_heat_report(void);
 extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32_t *count);
 extern "C" int native_tb321fu_heat(void);
+extern "C" int native_tb321fu_note(const char *text);
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 
 static const uint64_t kTsens = 0x0c228000;
@@ -17,7 +18,7 @@ static const int kNone = -9999, kHot = 900;
 enum { kCpu, kGpu, kDdr };
 static const char *const kNames[kGroups] = {"cpu", "gpu", "ddr"};
 static const uint32_t kClockBytes = 0x1000, kEnable = 0x0, kRunning = 0x20, kControl = 0xb0, kTable = 0x100,
-                      kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000;
+                      kVolts = 0x200, kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000;
 
 struct Span {
     uint8_t group, block, first, last;
@@ -158,6 +159,13 @@ static void tableRead(uint32_t domain)
         printf("tb321fu clocks: domain %u from row %u, %u %u %u %u %u %u %u %u MHz\n", domain, from, row[0] / 1000,
                row[1] / 1000, row[2] / 1000, row[3] / 1000, row[4] / 1000, row[5] / 1000, row[6] / 1000, row[7] / 1000);
     }
+    char volts[32 + 5 * kRows];
+    size_t used = static_cast<size_t>(snprintf(volts, sizeof(volts), "clocks domain %u, mV", domain));
+    for (uint32_t row = 0; row < rows; row++) {
+        used += static_cast<size_t>(snprintf(volts + used, sizeof(volts) - used, " %u",
+                                             mmioRead(clocks[domain], kVolts + 4 * row) & 0xfff));
+    }
+    native_tb321fu_note(volts);
 }
 
 static bool clocksReady(void)
