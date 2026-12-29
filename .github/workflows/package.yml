@@ -664,8 +664,9 @@ jobs:
               left = stressed(program, '3', 'open', str(pages)).stdout
               if any(not re.search(f'^{name}: {count}late writes [1-9]', left, re.M) for name in ('pages', 'copies')):
                   raise SystemExit(f'{program} with {pages} pages misses writes to a page left writable')
-          if stressed('stress-runner', '3', 'shut', '5').stdout != 'pages failed, 5\n':
-              raise SystemExit('the stress program takes a test page over 64 KiB, or gives no reason for its end')
+          for pages in ('3', '8'):
+              if stressed('stress-runner', '3', 'shut', pages).stdout != f'pages failed, {pages}\n':
+                  raise SystemExit(f'the stress program takes {pages} pages at once, or gives no reason for its end')
           runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash,
                          metal['cdhash'], stress_hash)
           trust = (out / 'trustcache.bin').read_bytes()
@@ -968,8 +969,9 @@ jobs:
           BOOTARGS='-v uefi-watchdog=1 tb321fu-hold=1' sh "$work/kept.sh" >"$work/said" 2>&1
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
-          echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded wait_until kick_notes dock_ask dock_again dock_errors data_note store_notes \
+          echo 'if [ "$1" = -n ]; then echo 41; echo 2; else printf "%s\n" "$1" >>"$NOTES"; fi' >"$work/note"
+          slid='; shared cache pages slid, errors: 41,2'
+          for name in note bounded wait_until kick_notes dock_ask dock_again dock_errors slid_pages data_note store_notes \
             crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
@@ -977,12 +979,12 @@ jobs:
           NOTES=$work/notes boot=$(date -v-1H +%s) sh -c '. "$1"; store_notes' notes "$work/notes.sh"
           cat "$work/notes"
           [ "$(grep -c '^kern\.tb321fu_note=kept, ' "$work/notes")" = 4 ] && [ "$(grep -c . "$work/notes")" = 4 ]
-          grep -Eqx 'kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free' "$work/notes"
+          grep -Eqx "kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free$slid" "$work/notes"
           rm "$work/notes"
           NOTES=$work/notes sh -c '. "$1"; memory_notes' notes "$work/notes.sh"
           cat "$work/notes"
           [ "$(grep -c . "$work/notes")" = 3 ]
-          grep -Eqx 'kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free' "$work/notes"
+          grep -Eqx "kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free$slid" "$work/notes"
           grep -Eqx "kern\.tb321fu_note=kept, swap: Pages stored in compressor [0-9]+, Pages occupied by compressor [0-9]+, $(
             )Swapins [0-9]+, Swapouts [0-9]+(; [^;]+)*" "$work/notes"
           grep -Eqx 'kern\.tb321fu_note=kept, processor time: [0-9]+ s [^,]+(,[0-9]+ s [^,]+){9}' "$work/notes"
@@ -1065,7 +1067,7 @@ jobs:
           reports=$work/reports
           mkdir "$reports"
           sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"
-          [ "$(row stall_notes)" = 'kern.tb321fu_note=kept, stall reports: 0 new of 0, errors 0' ]
+          [ "$(row stall_notes)" = "kern.tb321fu_note=kept, stall reports: 0 new of 0, errors 0$slid" ]
           mkdir "$work/user"
           sed "s# /Users/\*/Library/Logs/DiagnosticReports# $work/user#" "$work/notes.sh" >"$work/crashes.sh"
           crashes() {
@@ -1130,10 +1132,10 @@ jobs:
             >"$reports/shutdown_stall_2026-12-29-120000_name.shutdownStall"
           rows='kern.tb321fu_note=kept, stall' label=shutdown_stall_2026-12-29-120000
           [ "$(row stall_notes)" = "$rows stacks of $label; tccd mach_msg2_trap < main" ]
-          tail -n 3 "$work/notes" | sed -n 1p | grep -Fx "$rows reports: 1 new of 1, errors 0; $label 0 KiB"
+          tail -n 3 "$work/notes" | sed -n 1p | grep -Fx "$rows reports: 1 new of 1, errors 0; $label 0 KiB$slid"
           tail -n 2 "$work/notes" | sed -n 1p | grep -Fx "$rows of $label: as saved, rc 0, text, 10 lines, 1 programs, $(
             )2 threads;2 tccd: blocked by turnstile waiting for sandboxd"
-          [ "$(row stall_notes)" = "$rows reports: 0 new of 1, errors 0" ]
+          [ "$(row stall_notes)" = "$rows reports: 0 new of 1, errors 0$slid" ]
           echo closed >"$reports/closed_2026-12-29-123000_name.spin"
           chmod 000 "$reports/closed_2026-12-29-123000_name.spin"
           row stall_notes >/dev/null

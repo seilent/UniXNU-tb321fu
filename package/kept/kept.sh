@@ -30,8 +30,13 @@ bounded() {
     wait "$1" 2>/dev/null
 }
 
+slid_pages() {
+    printf 'shared cache pages slid, errors: %s' "$(/usr/sbin/sysctl -n vm.shared_region_pager_slid \
+        vm.shared_region_pager_slid_error 2>&1 | /usr/bin/paste -s -d , -)"
+}
+
 data_note() {
-    note "data $(/bin/df -k /private/var | /usr/bin/awk 'NR == 2 { print $3 " KiB used, " $4 " free" }')"
+    note "data $(/bin/df -k /private/var | /usr/bin/awk 'NR == 2 { print $3 " KiB used, " $4 " free" }'); $(slid_pages)"
 }
 
 store_notes() {
@@ -337,7 +342,7 @@ stall_notes() {
               print (name in seen ? "old" : "new"), int(size / 1024), label, path }' >"$list.new")
     note "stall reports: $(/usr/bin/awk -v errors="$(/usr/bin/grep -c . "$list.err")" '
         $1 == "new" && ++fresh < 5 { row = row "; " $3 " " $2 " KiB" }
-        END { printf "%d new of %d, errors %d%s", fresh, NR, errors, row }' "$list.new")"
+        END { printf "%d new of %d, errors %d%s", fresh, NR, errors, row }' "$list.new"); $(slid_pages)"
     /usr/bin/awk '$1 == "new" && ++fresh < 2' "$list.new" | while read -r _ _ label path; do
         stall_read "$path" "$label" || printf '%s\n' "${path##*/}" >>"$list.again"
     done
