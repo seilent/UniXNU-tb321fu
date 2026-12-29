@@ -121,9 +121,10 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   crash traces are compiled in, with the two `call-trace:` lines and the calls of `native_failed_calls_print` in
   `proc_prepareexit`, `native_failed_call` in `unix_syscall` and `native_failed_lookup` in `namei` beside them. The
   kernel holds the `tb321fu corpse:` line. No flush of the whole TLB in it lacks the second TLBI, and
-  `_tb321fu_repeat_tlbi` holds 1. The `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read only int, and
-  points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public lockdown mode
-  sysctl is compiled in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`,
+  `_tb321fu_repeat_tlbi` holds 1. `filt_wlupdate` clears bit 9 with the other update bits of a workloop event, so
+  `kqueue-wl-discover-only.patch` is compiled in. The `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read
+  only int, and points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public
+  lockdown mode sysctl is compiled in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`,
   `_native_legacy_display_allocate` and `_native_legacy_backend_guard` are defined, `bsd_init`, or the
   IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
   kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, the formats

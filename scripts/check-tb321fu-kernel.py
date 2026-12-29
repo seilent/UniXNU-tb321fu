@@ -325,6 +325,7 @@ DC_MASK, DC = 0xffffffe0, {0xd50b7e20: 'civac', 0xd50b7a20: 'cvac', 0xd5087620: 
 FLUSH, FLUSH_DEPTH, FLUSH_WORDS = '_flush_dcache64', 3, 256
 USER_VA, USER_VA_BITS, BOOT_VA_BITS = '_pmap_user_va_bits', 47, 38
 DSB_ISH, FLUSH_ALL, REPEAT_TLBI, REPEAT_FLAG = 0xd5033b9f, 0xd508831f, 0xd50883bf, '_tb321fu_repeat_tlbi'
+WORKLOOP, AND_MASK, WORKLOOP_BITS, WORKLOOP_BITS_XNU = '_filt_wlupdate', 0xfffffc00, 0x12166400, 0x12176800
 SYSCTL_VA, T0SZ_GLOBAL, T0SZ_USER, T0SZ_BOOT = '_virtual_address_size', '_gT0Sz', 17, 26
 MOVZ_W, MOVZ_MASK, RETURNS = 0x52800000, 0xffe00000, (0xd65f03c0, 0xd65f0fff)
 LOCKDOWN, LOCKDOWN_BASE = ('_sysctl__security_mac_lockdown_mode_state_public',
@@ -465,6 +466,17 @@ def tlb_flushes(data):
 def repeat_flag(data, table):
     rows = table.get(REPEAT_FLAG, [])
     return struct.unpack_from('<I', data, offset(data, rows[0][0], 4))[0] if len(rows) == 1 else None
+
+
+def workloop_bits(data, table):
+    rows = table.get(WORKLOOP, [])
+    if len(rows) != 1:
+        return [], []
+    start, end = rows[0][0], next_symbol(table, rows[0][0])
+    at = offset(data, start, end - start)
+    words = [(place, struct.unpack_from('<I', data, place)[0]) for place in range(at, at + end - start, 4)]
+    return tuple([place for place, word in words if word & AND_MASK == bits]
+                 for bits in (WORKLOOP_BITS, WORKLOOP_BITS_XNU))
 
 
 def user_va_bits(data, table):
@@ -697,6 +709,10 @@ def failures(data, table, key, headers):
                      f'with it and {single} without it')
     if repeat_flag(data, table) != 1:
         found.append(f'{REPEAT_FLAG} holds {repeat_flag(data, table)}, not 1, so the flushes leave the second TLBI out')
+    cleared, unpatched = workloop_bits(data, table)
+    if not cleared or unpatched:
+        found.append(f'{WORKLOOP} clears the update bits with bit 9 in {len(cleared)} places and without it in '
+                     f'{len(unpatched)}, not only with it as kqueue-wl-discover-only.patch does')
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -750,6 +766,13 @@ def main():
     data[at] = 1
     if not any(REPEAT_FLAG in line for line in red):
         raise SystemExit(f'the check takes a kernel whose {REPEAT_FLAG} is 0')
+    at = workloop_bits(data, table)[0][0]
+    word = struct.unpack_from('<I', data, at)[0]
+    struct.pack_into('<I', data, at, word & ~AND_MASK | WORKLOOP_BITS_XNU)
+    red = failures(data, table, key, headers)
+    struct.pack_into('<I', data, at, word)
+    if not any(line.startswith(WORKLOOP) for line in red):
+        raise SystemExit(f'the check takes a kernel whose {WORKLOOP} does not know bit 9')
     at = classes['IOHIDDevice'][1]
     data[at] ^= 0x20
     red = class_failures(data, classes)
@@ -869,6 +892,7 @@ def main():
     repeated, whole, _ = tlb_flushes(data)
     print(f'TLB flushes: {repeated} end with a second TLBI and DSB, {whole} full ones among them, while {REPEAT_FLAG} '
           'is not 0, and the kernel holds 1 there; a kernel without them, or with 0 there, refused')
+    print(f'{WORKLOOP}: clears the update bits 4 to 9; bits 4 to 8 alone refused')
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')
