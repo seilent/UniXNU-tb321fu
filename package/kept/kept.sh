@@ -79,13 +79,35 @@ kick_notes() {
 }
 
 stall_read() {
-    said=/private/var/db/tb321fu-stall
-    /bin/rm -f "$said"
+    said=/private/var/db/tb321fu-stall report=$1 how='as saved'
+    /bin/rm -f "$said" "$said.text"
+    if ! LC_ALL=C /usr/bin/grep -q '^Process: ' "$report"; then
+        (umask 077 && exec /usr/sbin/spindump -i "$report" -file "$said.text" >/dev/null 2>&1) &
+        bounded "$!" 60
+        how="through spindump rc $?, $(/bin/cat "$said.text" 2>/dev/null | LC_ALL=C /usr/bin/grep -c .) lines"
+        ! LC_ALL=C /usr/bin/grep -qs '^Process: ' "$said.text" || report=$said.text
+    fi
     (umask 077 && LC_ALL=C exec /usr/bin/awk -v said="$said" '
+        function form(line) {
+            sub(/^[ \t]+/, "", line)
+            if (sub(/^<key>/, "", line)) {
+                sub(/<.*/, "", line)
+                return line ~ /\// ? "key" : "key " substr(line, 1, 24)
+            }
+            if (line ~ /^</) { sub(/[ >].*/, "", line); return substr(line, 1, 12) }
+            if (line == "") return "empty"
+            if (line !~ /^"?[A-Za-z][A-Za-z0-9 _-]*"? *:/) return length(line) > 40 ? "long" : "text"
+            sub(/ *:.*/, "", line)
+            return substr(line, 1, 24)
+        }
+        function shape() {
+            if (same && ++runs < 41) shapes = shapes "; " was (same > 1 ? " x" same : "")
+            same = 0 }
         function flush() {
             if (first == 1 && deep) stacks = stacks "; " name " " last[deep] (deep > 1 ? " < " last[deep - 1] : "")
             first = deep = 0 }
         NR == 1 { kind = substr($0, 1, 1) == "{" ? "json" : "text" }
+        !programs { now = form($0); if (now != was) shape(); was = now; same++; forms[now]++ }
         /^Process: / { flush(); programs++; name = $0; sub(/^Process: */, "", name); sub(/ *[[(].*/, "", name)
             name = substr(name, 1, 24); next }
         name == "" { next }
@@ -98,19 +120,22 @@ stall_read() {
             text = substr($0, RSTART + 1, RLENGTH - 1)
             gsub(/ *\[[^]]*\]/, "", text); gsub(/ *(thread )?0x[0-9a-f]+/, "", text)
             waits[name ": " substr(text, 1, 70)]++ }
-        END { flush(); printf "%s, %d lines, %d programs, %d threads\n", kind, NR, programs, threads >said
-              print stacks >said; close(said); sorted = "/usr/bin/sort -rn >>" said
-              for (wait in waits) print waits[wait], wait | sorted }' "$1") &
+        END { flush(); shape()
+              printf "%s, %d lines, %d programs, %d threads\n", kind, NR, programs, threads >said
+              print programs ? stacks : "; shape" shapes >said; close(said); sorted = "/usr/bin/sort -rn >>" said
+              if (programs) for (wait in waits) print waits[wait], wait | sorted
+              else for (now in forms) print forms[now], now | sorted
+              exit !programs }' "$report") &
     bounded "$!" 20
     rc=$?
-    note "stall of $2: rc $rc, $(/usr/bin/sed -n -e 2d -e 1,9p "$said" 2>/dev/null | /usr/bin/paste -s -d ';' -)"
+    note "stall of $2: $how, rc $rc, $(/usr/bin/sed -n -e 2d -e 1,9p "$said" 2>/dev/null | /usr/bin/paste -s -d ';' -)"
     note "stall stacks of $2$(/usr/bin/sed -n 2p "$said" 2>/dev/null)"
-    /bin/rm -f "$said"
+    /bin/rm -f "$said" "$said.text"
     return "$rc"
 }
 
 stall_notes() {
-    list=/private/var/db/tb321fu-stalls
+    list=/private/var/db/tb321fu-stall-names
     /bin/rm -f "$list.new" "$list.err" "$list.again"
     (umask 077 && /usr/bin/find /Library/Logs/DiagnosticReports -type f \
         \( -name 'shutdown_stall*' -o -name '*.shutdownStall' -o -name '*.spin' \) \
@@ -123,7 +148,7 @@ stall_notes() {
     note "stall reports: $(/usr/bin/awk -v errors="$(/usr/bin/grep -c . "$list.err")" '
         $1 == "new" && ++fresh < 5 { row = row "; " $3 " " $2 " KiB" }
         END { printf "%d new of %d, errors %d%s", fresh, NR, errors, row }' "$list.new")"
-    /usr/bin/awk '$1 == "new" && ++fresh < 3' "$list.new" | while read -r _ _ label path; do
+    /usr/bin/awk '$1 == "new" && ++fresh < 2' "$list.new" | while read -r _ _ label path; do
         stall_read "$path" "$label" || printf '%s\n' "${path##*/}" >>"$list.again"
     done
     if [ -s "$list.new" ] && [ ! -s "$list.err" ]; then
@@ -340,6 +365,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
 if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     {
+        wait_until 110
         stall_notes
         wait_until 180
         store_notes

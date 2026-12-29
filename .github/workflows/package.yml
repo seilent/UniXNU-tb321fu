@@ -1017,16 +1017,26 @@ jobs:
           rows='kern.tb321fu_note=kept, stall' label=shutdown_stall_2026-12-29-120000
           [ "$(row stall_notes)" = "$rows stacks of $label; tccd mach_msg2_trap < main" ]
           tail -n 3 "$work/notes" | sed -n 1p | grep -Fx "$rows reports: 1 new of 1, errors 0; $label 0 KiB"
-          tail -n 2 "$work/notes" | sed -n 1p | grep -Fx "$rows of $label: rc 0, text, 10 lines, 1 programs, $(
+          tail -n 2 "$work/notes" | sed -n 1p | grep -Fx "$rows of $label: as saved, rc 0, text, 10 lines, 1 programs, $(
             )2 threads;2 tccd: blocked by turnstile waiting for sandboxd"
           [ "$(row stall_notes)" = "$rows reports: 0 new of 1, errors 0" ]
           echo closed >"$reports/closed_2026-12-29-123000_name.spin"
           chmod 000 "$reports/closed_2026-12-29-123000_name.spin"
           row stall_notes >/dev/null
-          tail -n 2 "$work/notes" | sed -n 1p | grep -F "$rows of closed_2026-12-29-123000: rc 2, "
+          tail -n 2 "$work/notes" | sed -n 1p | grep -E "$rows of closed_2026-12-29-123000: through spindump rc [0-9]+, 0 lines, rc 2, "
           chmod 644 "$reports/closed_2026-12-29-123000_name.spin"
           row stall_notes >/dev/null
           tail -n 3 "$work/notes" | sed -n 1p | grep -F "$rows reports: 1 new of 2, errors 0; closed_2026-12-29-123000 "
+          printf '%s\n' '<?xml version="1.0"?>' '<plist version="1.0">' '<key>stackshot</key>' '</plist>' \
+            >"$reports/xml_2026-12-29-124500_name.spin"
+          row stall_notes | tee /dev/stderr | grep -Fx "$rows stacks of xml_2026-12-29-124500; shape; <?xml; <plist; $(
+            )key stackshot; </plist"
+          touch "$work/before"
+          sudo perl -e 'alarm 90; exec @ARGV' /usr/sbin/spindump -shutdownstall 2 -timelimit 5 >/dev/null 2>&1 || echo "spindump -shutdownstall rc $?"
+          sudo find /Library/Logs/DiagnosticReports -name 'shutdown_stall*' -newer "$work/before" -exec cp {} "$reports/" \;
+          sudo chown -R "$(id -u)" "$reports"
+          row stall_notes >/dev/null
+          tail -n 3 "$work/notes"
           real=$reports/all_2026-12-29-130000_name.spin
           if sudo /usr/sbin/spindump -notarget 1 10 -file "$real" >/dev/null && sudo chmod 644 "$real"; then
             row stall_notes >/dev/null
@@ -1060,7 +1070,7 @@ jobs:
           sed -i '' "s#/System/Volumes/Data#$disk#g" "$work/notes.sh"
           rows='kern.tb321fu_note=kept, new files over 64 MiB:'
           [ "$(row file_note)" = "$rows 2 with find rc 0,70 MiB in /private/var/db/one,66 MiB in /Users" ]
-          [ "$(cd "$work" && echo tb321fu-*)" = 'tb321fu-containers tb321fu-stalls' ]
+          [ "$(cd "$work" && echo tb321fu-*)" = 'tb321fu-containers tb321fu-stall-names' ]
       - name: Sample lines
         id: sample
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||
