@@ -19,6 +19,7 @@ tb321fu-avoided-cores.patch
 tb321fu-swap-wake.patch
 tb321fu-failed-calls.patch
 tb321fu-launch-refusal.patch
+tb321fu-corpse-cause.patch
 tb321fu-app-cryptex-protected.patch
 tb321fu-hold.patch
 tb321fu-panic-log.patch

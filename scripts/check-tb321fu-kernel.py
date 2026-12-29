@@ -95,7 +95,8 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
 FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n',
-         b'call-trace: pid %d call %u error %d, %#llx %#llx %#llx\n', b'call-trace: pid %d lookup error %d %s\n')
+         b'call-trace: pid %d call %u error %d, %#llx %#llx %#llx\n', b'call-trace: pid %d lookup error %d %s\n',
+         b'tb321fu corpse: %s[%d] exception %d code %#llx %#llx, %.160s\n')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
            b'last swap %u ms, copy %u ms longest %u ms\n',

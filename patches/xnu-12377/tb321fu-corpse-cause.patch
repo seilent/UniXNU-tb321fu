@@ -1,0 +1,22 @@
+diff --git a/osfmk/corpses/corpse.c b/osfmk/corpses/corpse.c
+--- a/osfmk/corpses/corpse.c
++++ b/osfmk/corpses/corpse.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-30: a report about a living process prints its exception and its codes. */
+ 
+ 
+ /*
+@@ -585,6 +586,10 @@
+ 		return KERN_INVALID_ARGUMENT;
+ 	}
+ 
++	const char *text = exit_reason_get_string_desc(reason);
++	printf("tb321fu corpse: %s[%d] exception %d code %#llx %#llx, %.160s\n", procname, task_pid(task), etype,
++	    (uint64_t)code[0], (uint64_t)code[1], text ? text : "no text");
++
+ 	if (lightweight && task_should_generate_lightweight_corpse(task, exc_ports)) {
+ 		/* port rights captured in exc_ports */
+ 		kcdata_descriptor_t desc = NULL;
