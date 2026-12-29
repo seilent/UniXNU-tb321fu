@@ -151,9 +151,9 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
   `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
   `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 41 `tb321fu
-  touch:` line formats and the names of the touch thread's 33 refusals, so the touch thread, its beat thread and its HID
-  device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` string, the 39 `tb321fu
+  touch:` line formats and the names of the touch thread's 32 refusals, so the touch thread and its HID device are
+  compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`,
   `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and
   `_native_ufs_touch_faults` are defined and the kernel holds the `NativeUfs: touch stream` and `NativeUfs: touch bank`
   formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the touch banks, so ShengUfs's two touch
@@ -774,14 +774,11 @@ width in cmd-db, raised field by field to the last word one of the port's own vo
 no such word is written at the top, 0x3fff, since the port reads no vote back from RPMh. The thread prints Linux's
 values and each BCM's ledger word, written word and source.
 
-Before the first transfer the thread binds itself to core 5 and starts a beat thread on core 6. Once bound there, the
-beat thread prints a `tb321fu touch: beat` line every 20 ms, 100 at most, with the touch thread's phase and the time
-since the phase began, and stops once the identify read ends or the touch thread refuses. A beat thread that does not
-get core 6 ends with no line, and a core that is not running stops the touch thread.
-The identify read's first transfer prints its doorbell, rings it and reads the event ring's first element from memory
-every 10 us until the GPI writes it, before any GPI register read. The thread then prints the element and the first
-`TYPE_IRQ` and RP words it reads. No step waits for the USB console, so touch needs no `usb-console=1` and no host at
-the cable.
+Before the first transfer the thread binds itself to core 5. A transfer is given up only after 200 ms and twice its own
+time spent looking for its end: a step of over 1 ms between two looks counts as 1 ms, and the last look comes after that
+time, so a thread that is held for a second finds a transfer that ended meanwhile. The controller is asked once, with no
+second try. Two looks 100 ms or more apart print a line. No step waits for the USB console, so touch needs no
+`usb-console=1` and no host at the cable.
 
 The first transfers read the controller's identity, state and version, with no write. A controller that already runs
 takes no upload. Otherwise the thread reads `firmware/novatek_ts_boe_fw.bin` from the GPU addon, refuses it unless its
@@ -818,22 +815,26 @@ lies and drops a finger that comes down beside it (`[Letterbox]` lines of Window
 that driver's provider, as UniXNU-sheng's HID probe does, until that service has been registered for 10 s, 180 s at
 most, and then names the classes below the device.
 
-Each step prints a `tb321fu touch:` line, and a refusal prints `tb321fu touch: not started (<step>)`. A GPI command or
-transfer that fails prints a `tb321fu touch: gpi fault` line first, with the SMMU's global fault status and both touch
-banks' fault words, which ShengUfs reads under its host lock, and the return of that read. Once armed the thread prints
-its frame, report, fault and reload counts every 10 s, the first 64 contacts down and up, and a tap line for each finger
-that lifts: where the finger went down, how long it stayed, the longest distance from that place, the most fingers down
-at once and how many tap lines were left out. Places and distances are in the device's range. At most 5 tap lines a
-second and 400 a boot are printed. `package/touch/TouchProtocol.h` holds the parts with no hardware access, for host
-cases: the frame parse, the DFS rate, Linux's clock table and the SPI divider, GPII 2's words and the context readback,
-the TREs and their ring positions, the IOVAs, the event walk, Linux's values for the two paths and the words written for
-them, the beat thread's phase word, the touch banks' interrupts, the firmware's segment table, the reset count and the
-times between two loads, the reports, the tap records and the descriptor. `Tasks.c` binds both threads to their cores,
-as it binds the display copier. `scripts/build-tb321fu-legacy-display.py` compiles `Touch.cpp` with Apple's
-IOHIDFamily-2238.120.5 headers at commit e31e90a2 before the macOS SDK's Kernel.framework headers, since the SDK's
-`IOHIDDevice.h` includes three headers the SDK lacks, and with the register names of QcomGeniSpi's `GeniSpi.h`. The
-build compiles none of QcomGeniSpi's code and binds `Tb321fuTouch` to macOS 27.3's IOHIDDevice with
-`scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
+Each step writes a `tb321fu touch:` line to the kernel log alone, not to the panel or the USB console: XNU's `printf`
+makes the thread that prints also draw what other threads have waiting, 2 KiB or more, and one line of text takes about
+11 ms on this panel. Only the `armed` line and a refusal, `tb321fu touch: not started (<step>)`, are printed. The `up`
+line after `armed` gives the uptime, the time touch took, the longest time between two looks at a transfer and how long
+the `armed` line held the thread. A GPI command or transfer that fails prints a `tb321fu touch: gpi fault` line first,
+with the SMMU's global fault status and both touch banks' fault words, which ShengUfs reads under its host lock, the
+return of that read, and GPII 2's status words, `TYPE_IRQ`, its write place in the event ring and the thread's read
+place. Once armed the thread prints its frame, report, fault and reload counts every 10 s, the first 64 contacts down
+and up, and a tap line for each finger that lifts: where the finger went down, how long it stayed, the longest distance
+from that place, the most fingers down at once and how many tap lines were left out. Places and distances are in the
+device's range. At most 5 tap lines a second and 400 a boot are printed. `package/touch/TouchProtocol.h` holds the parts
+with no hardware access, for host cases: the frame parse, the DFS rate, Linux's clock table and the SPI divider, GPII
+2's words and the context readback, the TREs and their ring positions, the IOVAs, the event walk, the wait for a
+transfer, Linux's values for the two paths and the words written for them, the touch banks' interrupts, the firmware's
+segment table, the reset count and the times between two loads, the reports, the tap records and the descriptor.
+`Tasks.c` binds the thread to its core, as it binds the display copier. `scripts/build-tb321fu-legacy-display.py`
+compiles `Touch.cpp` with Apple's IOHIDFamily-2238.120.5 headers at commit e31e90a2 before the macOS SDK's
+Kernel.framework headers, since the SDK's `IOHIDDevice.h` includes three headers the SDK lacks, and with the register
+names of QcomGeniSpi's `GeniSpi.h`. The build compiles none of QcomGeniSpi's code and binds `Tb321fuTouch` to macOS
+27.3's IOHIDDevice with `scripts/hid-device-26C5035r.json`, as it binds the Ethernet controller.
 
 launchd's `mount-phase-1` and `mount-phase-2` boot tasks run `apfs_boot_util`, which mounts the root container's role
 volumes and creates the VM volume when it is missing. Here the root container is the read only OS image and holds no

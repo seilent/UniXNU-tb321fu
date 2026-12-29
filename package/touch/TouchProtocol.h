@@ -822,19 +822,23 @@ static inline void pathOrder(const uint32_t *vcd, unsigned *order, bool *commit)
     }
 }
 
-static inline uint64_t phaseWord(unsigned phase, uint32_t ms)
+template <typename Clock, typename Look, typename Rest>
+static inline bool lookFor(uint64_t limit, uint64_t step, uint64_t &apart, Clock clock, Look look, Rest rest)
 {
-    return (uint64_t)(phase & 0xff) << 56 | ms;
-}
-
-static inline unsigned phaseOf(uint64_t word)
-{
-    return (unsigned)(word >> 56);
-}
-
-static inline uint32_t phaseMs(uint64_t word)
-{
-    return (uint32_t)word;
+    uint64_t last = clock(), looked = 0;
+    for (;;) {
+        const uint64_t now = clock(), span = now - last;
+        last = now;
+        looked += span < step ? span : step;
+        apart = span > apart ? span : apart;
+        if (look()) {
+            return true;
+        }
+        if (looked >= limit) {
+            return false;
+        }
+        rest();
+    }
 }
 
 static inline bool bankSpi(unsigned bank, uint32_t &spi)

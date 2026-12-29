@@ -9,6 +9,7 @@
 #include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
+#include <os/log_private.h>
 #include <pexpert/pexpert.h>
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-anon-enum-enum-conversion"
@@ -59,9 +60,8 @@ static const uint32_t kIsEnabler9 = 0x124, kIsEnabler12 = 0x130, kIsEnabler18 = 
 static const uint32_t kGpiIrq = 1u << 25, kSe4Irq = 1u << 5, kPdcIrq = 1u << 22;
 static const uint32_t kGsiEvents = 0xf, kSpiHz = 9600000, kPollMs = 4, kReportMs = 10000, kTrialMs = 3000;
 static const unsigned kGpiiId = 2, kContactLines = 64, kPublishLines = 8, kBelow = 4, kFaultWords = 9;
-static const int kTouchCpu = 5, kBeatCpu = 6, kBeatPending = -2;
-static const uint32_t kBeatMs = 20, kBeats = 100, kBindMs = 1000;
-static const uint64_t kPhaseNone = UINT64_MAX;
+static const int kTouchCpu = 5;
+static const uint64_t kLookNs = 200000000, kLookStepNs = 1000000, kApartNs = 100000000;
 static const uint64_t kGpiiChannels = touch::gpiChannel(kGpiiId, 0), kGpiiEvents = touch::gpiEvent(kGpiiId);
 static const uint64_t kGpiiDoorbells = touch::gpiDoorbell(kGpiiId, 0);
 static const uint64_t kGpiiGlob = touch::gpiWord(kGpiiId, touch::kGpiGlob);
@@ -75,7 +75,6 @@ struct Gpi {
     unsigned tx, rx;
     touch::EventRing ring;
     uint32_t divider, source, hz;
-    bool first;
 };
 
 struct Counts {
@@ -159,29 +158,33 @@ static Gpi gpi;
 static Counts counts;
 static char uuid[40];
 static uint8_t *touchFirmware;
-static uint64_t phase = kPhaseNone;
-static int beatCpu = kBeatPending;
+static uint64_t apartMost;
 
-static uint32_t uptimeMs(void);
-
-static void phaseSet(unsigned value)
+__attribute__((noinline, not_tail_called)) __osloglike(1, 2) static void note(const char *format, ...)
 {
-    __atomic_store_n(&phase, touch::phaseWord(value, uptimeMs()), __ATOMIC_RELEASE);
+    va_list values;
+    va_start(values, format);
+    os_log_with_args(OS_LOG_DEFAULT, OS_LOG_TYPE_DEFAULT, format, values, __builtin_return_address(0));
+    va_end(values);
 }
 
 __attribute__((noreturn)) static void refuse(const char *step)
 {
     printf("tb321fu touch: not started (%.48s)\n", step);
-    phaseSet(5);
     thread_terminate(current_thread());
     __builtin_unreachable();
 }
 
-static uint32_t sinceUs(uint64_t start)
+static uint32_t spanUs(uint64_t span)
 {
     uint64_t ns = 0;
-    absolutetime_to_nanoseconds(mach_absolute_time() - start, &ns);
+    absolutetime_to_nanoseconds(span, &ns);
     return static_cast<uint32_t>(ns / 1000);
+}
+
+static uint32_t sinceUs(uint64_t start)
+{
+    return spanUs(mach_absolute_time() - start);
 }
 
 static uint32_t uptimeMs(void)
@@ -264,12 +267,13 @@ static void faultLine(const char *at)
 {
     uint32_t words[kFaultWords];
     const IOReturn rc = faultWords(words);
-    printf("tb321fu touch: gpi fault at %.16s, rc %08x, gfsr %08x, b6 fsr %08x far %016llx fsynr0 %08x, a3 fsr %08x "
-           "far %016llx fsynr0 %08x, glob %08x gpii %08x error %08x\n", at, rc, words[0], words[1],
-           static_cast<unsigned long long>(words[3]) << 32 | words[2], words[4], words[5],
-           static_cast<unsigned long long>(words[7]) << 32 | words[6], words[8],
-           mmioRead(gpi.glob, globWord(touch::kGlobStatus)), mmioRead(gpi.glob, globWord(touch::kGpiiStatus)),
-           mmioRead(gpi.glob, globWord(touch::kErrorLog)));
+    note("tb321fu touch: gpi fault at %.16s, rc %08x, gfsr %08x, b6 fsr %08x far %016llx fsynr0 %08x, a3 fsr %08x "
+         "far %016llx fsynr0 %08x, glob %08x gpii %08x error %08x, type %08x rp %08x read %u\n", at, rc, words[0],
+         words[1], static_cast<unsigned long long>(words[3]) << 32 | words[2], words[4], words[5],
+         static_cast<unsigned long long>(words[7]) << 32 | words[6], words[8],
+         mmioRead(gpi.glob, globWord(touch::kGlobStatus)), mmioRead(gpi.glob, globWord(touch::kGpiiStatus)),
+         mmioRead(gpi.glob, globWord(touch::kErrorLog)), mmioRead(gpi.glob, globWord(touch::kTypeIrq)),
+         mmioRead(gpi.events, touch::kRpLow), gpi.ring.read);
 }
 
 static bool command(uint32_t offset, uint32_t value, int channel, uint32_t wanted, uint32_t &state)
@@ -359,28 +363,6 @@ static bool walk(uint32_t tre, uint32_t length, touch::Event &found)
     return done;
 }
 
-static void firstEvent(uint64_t deadline, uint64_t stored)
-{
-    const uint32_t *at =
-        reinterpret_cast<const uint32_t *>(gpi.va + touch::kEventRing + touch::kElement * gpi.ring.read);
-    uint32_t words[4] = {};
-    for (;;) {
-        invalidate(at, touch::kElement);
-        memcpy(words, at, sizeof(words));
-        if (words[3] || mach_absolute_time() >= deadline) {
-            break;
-        }
-        IODelay(10);
-    }
-    phaseSet(3);
-    printf("tb321fu touch: event 0 %08x %08x %08x %08x, at %u ms, %u us after the store\n", words[0], words[1],
-           words[2], words[3], uptimeMs(), sinceUs(stored));
-    const uint32_t type = mmioRead(gpi.glob, globWord(touch::kTypeIrq));
-    const uint32_t rp = mmioRead(gpi.events, touch::kRpLow);
-    printf("tb321fu touch: type %08x rp %08x\n", type, rp);
-    phaseSet(4);
-}
-
 static int send(uint32_t length, bool duplex)
 {
     if (!length || !touch::inside(touch::kTxData, touch::kTxDataBytes, touch::kTxData, length) ||
@@ -405,30 +387,22 @@ static int send(uint32_t length, bool duplex)
     if (duplex) {
         mmioWrite(gpi.doorbells, doorbellWord(1), ringIova(touch::kRxRing, gpi.rx));
     }
-    const uint32_t doorbell = ringIova(touch::kTxRing, gpi.tx);
-    const bool first = gpi.first;
-    gpi.first = false;
-    if (first) {
-        printf("tb321fu touch: doorbell a1a000 %08x, tre %08x, at %u ms\n", doorbell,
-               static_cast<uint32_t>(touch::partIova(gpi.iova, tre)), uptimeMs());
-        phaseSet(2);
-    }
-    mmioWrite(gpi.doorbells, doorbellWord(0), doorbell);
-    const uint64_t stored = mach_absolute_time();
-    uint64_t deadline = 0;
-    nanoseconds_to_absolutetime((2ull * length * 8 * 1000000000ull) / gpi.hz + 200000000ull, &deadline);
-    deadline += stored;
-    if (first) {
-        firstEvent(deadline, stored);
-    }
+    uint64_t limit = 0, step = 0, late = 0, apart = 0;
+    nanoseconds_to_absolutetime((2ull * length * 8 * 1000000000ull) / gpi.hz + kLookNs, &limit);
+    nanoseconds_to_absolutetime(kLookStepNs, &step);
+    nanoseconds_to_absolutetime(kApartNs, &late);
+    mmioWrite(gpi.doorbells, doorbellWord(0), ringIova(touch::kTxRing, gpi.tx));
     touch::Event event = {};
-    bool done = false;
-    while (!done && mach_absolute_time() < deadline) {
-        if (mmioRead(gpi.glob, globWord(touch::kTypeIrq)) & touch::kTypeIeob) {
-            done = walk(tre, length, event);
-        } else {
-            IODelay(1);
-        }
+    const bool done = touch::lookFor(
+        limit, step, apart, [] { return mach_absolute_time(); },
+        [&] {
+            return (mmioRead(gpi.glob, globWord(touch::kTypeIrq)) & touch::kTypeIeob) && walk(tre, length, event);
+        },
+        [] { IODelay(1); });
+    apartMost = apart > apartMost ? apart : apartMost;
+    if (apart >= late) {
+        note("tb321fu touch: %u ms between two looks at a transfer, %.8s, at %u ms\n", spanUs(apart) / 1000,
+             done ? "done" : "not done", uptimeMs());
     }
     if (!done) {
         return kFailBound;
@@ -656,8 +630,8 @@ static const char *firmwareTake(void)
     const char *verdict = addonFind(addon, addonBytes, entries)
                               ? firmwareRead(addon, addonBytes, entries, kTouchFirmware, copy)
                               : kTouchFirmware.absent;
-    printf("tb321fu touch: firmware %.32s, %u bytes mode %o, sha256 %.16s, %.32s\n", kTouchFirmwareName,
-           kTouchFirmwareBytes, kTouchFirmwareMode, kTouchFirmwareSha256, verdict ? verdict : "ok");
+    note("tb321fu touch: firmware %.32s, %u bytes mode %o, sha256 %.16s, %.32s\n", kTouchFirmwareName,
+         kTouchFirmwareBytes, kTouchFirmwareMode, kTouchFirmwareSha256, verdict ? verdict : "ok");
     if (!verdict) {
         touchFirmware = copy;
     }
@@ -719,8 +693,8 @@ static bool reload(uint8_t byte)
     mmioWrite(tlmm[kIrq], kIntrStatus, 0);
     counts.reloads++;
     counts.failed += !good;
-    printf("tb321fu touch: controller reset %02x, reload %u %.8s, step %u rc %d, %u ms, at %u ms\n", byte,
-           counts.reloads, good ? "ok" : "failed", up.step, rc, sinceUs(start) / 1000, uptimeMs());
+    note("tb321fu touch: controller reset %02x, reload %u %.8s, step %u rc %d, %u ms, at %u ms\n", byte,
+         counts.reloads, good ? "ok" : "failed", up.step, rc, sinceUs(start) / 1000, uptimeMs());
     return good;
 }
 
@@ -758,8 +732,8 @@ static void trialStep(Trial &trial, touch::Recovery &recovery, uint32_t now)
     if (loaded && !recovery.failed && counts.faults == trial.faults) {
         counts.command = commandTaken();
         counts.way = trial.way;
-        printf("tb321fu touch: reset test done, way %u, loads %u, faults %u, command rc %d\n", trial.way,
-               counts.reloads - trial.reloads, counts.faults, counts.command);
+        note("tb321fu touch: reset test done, way %u, loads %u, faults %u, command rc %d\n", trial.way,
+             counts.reloads - trial.reloads, counts.faults, counts.command);
         trial.next = 0;
         return;
     }
@@ -771,8 +745,8 @@ static void trialStep(Trial &trial, touch::Recovery &recovery, uint32_t now)
     trial.reloads = counts.reloads;
     const int taken = commandTaken(), rc = ++trial.way == 3 ? 0 : resetNow(trial.way);
     recovery.failed |= trial.way == 3;
-    printf("tb321fu touch: reset test, way %u rc %d at %u ms, command rc %d before\n", trial.way, rc, uptimeMs(),
-           taken);
+    note("tb321fu touch: reset test, way %u rc %d at %u ms, command rc %d before\n", trial.way, rc, uptimeMs(),
+         taken);
 }
 
 static IORegistryEntry *eventDriver(IORegistryEntry *parent, unsigned depth)
@@ -860,8 +834,8 @@ static void publishMain(void *context, wait_result_t)
                     publishOn(provider);
                 }
                 if (++publishes <= kPublishLines) {
-                    printf("tb321fu touch: published %u at %u ms on %.32s\n", publishes, ms,
-                           driver->getMetaClass()->getClassName());
+                    note("tb321fu touch: published %u at %u ms on %.32s\n", publishes, ms,
+                         driver->getMetaClass()->getClassName());
                 }
                 if (driver != published) {
                     driver->retain();
@@ -881,7 +855,7 @@ static void publishMain(void *context, wait_result_t)
     const char *names[kBelow] = {"none", "none", "none", "none"};
     unsigned count = 0;
     below(device, 1, names, count);
-    printf("tb321fu touch: below the device, %.32s %.32s %.32s %.32s\n", names[0], names[1], names[2], names[3]);
+    note("tb321fu touch: below the device, %.32s %.32s %.32s %.32s\n", names[0], names[1], names[2], names[3]);
     OSSafeReleaseNULL(published);
     device->release();
     thread_terminate(current_thread());
@@ -925,9 +899,9 @@ static Tb321fuTouch *hidStart(uint32_t product, IOBufferMemoryDescriptor *&repor
         }
     }
     const char *verdict = !resource ? "refused (hid resource)" : registered ? "ok" : "refused (hid device)";
-    printf("tb321fu touch: hid %.32s, uuid %.8s length %u, resource %u attach %u start %u registered %u\n", verdict,
-           uuid, static_cast<unsigned>(strlen(uuid)), static_cast<unsigned>(resource != nullptr),
-           static_cast<unsigned>(attached), static_cast<unsigned>(started), static_cast<unsigned>(registered));
+    note("tb321fu touch: hid %.32s, uuid %.8s length %u, resource %u attach %u start %u registered %u\n", verdict,
+         uuid, static_cast<unsigned>(strlen(uuid)), static_cast<unsigned>(resource != nullptr),
+         static_cast<unsigned>(attached), static_cast<unsigned>(started), static_cast<unsigned>(registered));
     if (registered) {
         OSSafeReleaseNULL(resource);
         report->setLength(touch::kReportBytes);
@@ -947,16 +921,16 @@ static void contactLine(unsigned &lines, unsigned id, const char *what, uint16_t
 {
     if (lines < kContactLines) {
         lines++;
-        printf("tb321fu touch: contact %u %.4s at %u %u, frame %u, %u ms\n", id, what, x, y, counts.frames,
-               uptimeMs());
+        note("tb321fu touch: contact %u %.4s at %u %u, frame %u, %u ms\n", id, what, x, y, counts.frames,
+             uptimeMs());
     }
 }
 
 static void tapLine(const touch::Tap &tap)
 {
     if (tap.print) {
-        printf("tb321fu touch: tap at %u %u, held %u ms, moved %u, fingers %u, skipped %u\n", tap.x, tap.y, tap.held,
-               tap.moved, tap.fingers, tap.skipped);
+        note("tb321fu touch: tap at %u %u, held %u ms, moved %u, fingers %u, skipped %u\n", tap.x, tap.y, tap.held,
+             tap.moved, tap.fingers, tap.skipped);
     }
 }
 
@@ -1105,11 +1079,11 @@ static void touchLoop(uint32_t started, uint32_t product)
         }
         if (now - lastLine >= kReportMs) {
             lastLine = now;
-            printf("tb321fu touch: frames %u latches %u rises %u good %u, gap %u ms, last %u ms\n", counts.frames,
-                   counts.latches, counts.rises, counts.good, counts.gap, counts.last);
-            printf("tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors "
-                   "%u, reloads %u failed %u\n", counts.reports, counts.contacts, counts.releases, counts.faults,
-                   counts.sums, counts.status, counts.idle, counts.errors, counts.reloads, counts.failed);
+            note("tb321fu touch: frames %u latches %u rises %u good %u, gap %u ms, last %u ms\n", counts.frames,
+                 counts.latches, counts.rises, counts.good, counts.gap, counts.last);
+            note("tb321fu touch: reports %u contacts %u releases %u, faults %u sum %u status %u idle %u, spi errors "
+                 "%u, reloads %u failed %u\n", counts.reports, counts.contacts, counts.releases, counts.faults,
+                 counts.sums, counts.status, counts.idle, counts.errors, counts.reloads, counts.failed);
             counts.gap = 0;
         }
     }
@@ -1118,9 +1092,9 @@ static void touchLoop(uint32_t started, uint32_t product)
 static void gpiLine(const uint32_t *before, uint32_t type, uint32_t channel, uint32_t event, const uint32_t *allocated,
                     bool readback, const uint32_t *started, uint64_t start, const char *verdict)
 {
-    printf("tb321fu touch: gpi, before %u %u %u type %08x src %08x %08x, allocated %u %u %u, readback %u, started %u "
-           "%u, %u us, %.32s\n", before[0], before[1], before[2], type, channel, event, allocated[0], allocated[1],
-           allocated[2], static_cast<unsigned>(readback), started[0], started[1], sinceUs(start), verdict);
+    note("tb321fu touch: gpi, before %u %u %u type %08x src %08x %08x, allocated %u %u %u, readback %u, started %u "
+         "%u, %u us, %.32s\n", before[0], before[1], before[2], type, channel, event, allocated[0], allocated[1],
+         allocated[2], static_cast<unsigned>(readback), started[0], started[1], sinceUs(start), verdict);
 }
 
 static bool contextBack(const Window &window, uint32_t base, uint32_t length, uint64_t ring)
@@ -1238,37 +1212,12 @@ static bool mapAll(void)
     return mapped;
 }
 
-static void beatMain(void *, wait_result_t)
-{
-    const int cpu = native_tb321fu_tasks_bind(kBeatCpu);
-    __atomic_store_n(&beatCpu, cpu, __ATOMIC_RELEASE);
-    if (cpu == kBeatCpu) {
-        uint64_t word = kPhaseNone;
-        while ((word = __atomic_load_n(&phase, __ATOMIC_ACQUIRE)) == kPhaseNone) {
-            IOSleep(1);
-        }
-        for (uint32_t count = 1; count <= kBeats; count++) {
-            if (count > 1) {
-                IOSleep(kBeatMs);
-                word = __atomic_load_n(&phase, __ATOMIC_ACQUIRE);
-            }
-            const uint32_t now = uptimeMs();
-            printf("tb321fu touch: beat %u at %u ms, phase %u for %u ms\n", count, now, touch::phaseOf(word),
-                   now - touch::phaseMs(word));
-            if (touch::phaseOf(word) == 5) {
-                break;
-            }
-        }
-    }
-    thread_terminate(current_thread());
-}
-
 static void touchMain(void *, wait_result_t)
 {
     const uint32_t started = uptimeMs();
     const bool loaded = touchLoad == kOSReturnSuccess || touchLoad == kOSKextReturnStartStopError;
-    printf("tb321fu touch: start, IOHIDFamily load %#x %.8s, metaclass %d, panel %u by %u mm\n", touchLoad,
-           loaded ? "ok" : "refused", native_legacy_meta_status, panelWidth, panelHeight);
+    note("tb321fu touch: start, IOHIDFamily load %#x %.8s, metaclass %d, panel %u by %u mm\n", touchLoad,
+         loaded ? "ok" : "refused", native_legacy_meta_status, panelWidth, panelHeight);
     if (!loaded) {
         refuse("hid family");
     }
@@ -1278,7 +1227,7 @@ static void touchMain(void *, wait_result_t)
         waited += 100;
     }
     const uint32_t done = __atomic_load_n(&native_gpu_ladder[1], __ATOMIC_ACQUIRE), ladderLevel = native_gpu_ladder[0];
-    printf("tb321fu touch: gpu ladder level %u done %u, waited %u ms\n", ladderLevel, done, waited);
+    note("tb321fu touch: gpu ladder level %u done %u, waited %u ms\n", ladderLevel, done, waited);
     if (!done || ladderLevel < 3) {
         refuse("gpu ladder");
     }
@@ -1292,16 +1241,16 @@ static void touchMain(void *, wait_result_t)
     const char *error = &native_ufs_touch_error ? native_ufs_touch_error : nullptr;
     const bool streamed = (stream & 0x80000000u) && (dataStream & 0x80000000u) && gpi.iova == touch::kIovaBase &&
                           gpi.va && gpi.pa && !(gpi.pa & (kPage - 1)) && bytes == touch::kBufferBytes;
-    printf("tb321fu touch: gpi stream %08x %08x, buffer %llx bytes %u, iova %08x, %.32s\n", stream, dataStream,
-           static_cast<unsigned long long>(gpi.pa), bytes, static_cast<uint32_t>(gpi.iova),
-           streamed ? "ok" : error ? error : "absent");
+    note("tb321fu touch: gpi stream %08x %08x, buffer %llx bytes %u, iova %08x, %.32s\n", stream, dataStream,
+         static_cast<unsigned long long>(gpi.pa), bytes, static_cast<uint32_t>(gpi.iova),
+         streamed ? "ok" : error ? error : "absent");
     if (!streamed) {
         refuse("gpi stream");
     }
     uint32_t faults[kFaultWords];
     const IOReturn faultRc = faultWords(faults);
-    printf("tb321fu touch: faults, rc %08x, gfsr %08x, b6 fsr %08x, a3 fsr %08x\n", faultRc, faults[0], faults[1],
-           faults[5]);
+    note("tb321fu touch: faults, rc %08x, gfsr %08x, b6 fsr %08x, a3 fsr %08x\n", faultRc, faults[0], faults[1],
+         faults[5]);
     if (!mapAll()) {
         refuse("window map");
     }
@@ -1309,13 +1258,13 @@ static void touchMain(void *, wait_result_t)
     const uint32_t vote = mmioRead(gccVote, kVote), s4 = mmioRead(gccSe4, kS4Halt);
     const touch::Dfs dfs = touch::dfsRead([](uint32_t offset) { return mmioRead(gccSe4, offset - kGccSe4Base); });
     const uint32_t mahb = mmioRead(gccAhb, kMahbHalt), sahb = mmioRead(gccAhb, kSahbHalt);
-    printf("tb321fu touch: clocks, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, dfs %08x\n", vote, s4, mahb, sahb,
-           dfs.command);
+    note("tb321fu touch: clocks, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, dfs %08x\n", vote, s4, mahb, sahb,
+         dfs.command);
     if (!dfs.enabled) {
         refuse("dfs off");
     }
-    printf("tb321fu touch: dfs words %08x %08x %08x %08x %08x %08x %08x %08x, mn %02x\n", dfs.perf[0], dfs.perf[1],
-           dfs.perf[2], dfs.perf[3], dfs.perf[4], dfs.perf[5], dfs.perf[6], dfs.perf[7], dfs.mn);
+    note("tb321fu touch: dfs words %08x %08x %08x %08x %08x %08x %08x %08x, mn %02x\n", dfs.perf[0], dfs.perf[1],
+         dfs.perf[2], dfs.perf[3], dfs.perf[4], dfs.perf[5], dfs.perf[6], dfs.perf[7], dfs.mn);
     uint64_t levels[touch::kLevels], table[touch::kTableMax] = {};
     uint32_t khz[touch::kLevels];
     for (unsigned level = 0; level < touch::kLevels; level++) {
@@ -1323,16 +1272,16 @@ static void touchMain(void *, wait_result_t)
         khz[level] = static_cast<uint32_t>(levels[level] / 1000);
     }
     const unsigned tableCount = touch::clockTable(levels, table);
-    printf("tb321fu touch: dfs khz %u %u %u %u %u %u %u %u, table %u\n", khz[0], khz[1], khz[2], khz[3], khz[4], khz[5],
-           khz[6], khz[7], tableCount);
+    note("tb321fu touch: dfs khz %u %u %u %u %u %u %u %u, table %u\n", khz[0], khz[1], khz[2], khz[3], khz[4], khz[5],
+         khz[6], khz[7], tableCount);
     uint32_t ctl[kPinCount];
     for (unsigned pin = 0; pin < kPinCount; pin++) {
         ctl[pin] = mmioRead(tlmm[pin], kCtl);
     }
     const uint32_t resetIo = mmioRead(tlmm[kReset], kIo), irqIo = mmioRead(tlmm[kIrq], kIo);
     const uint32_t irqCfg = mmioRead(tlmm[kIrq], kIntrCfg), irqStatus = mmioRead(tlmm[kIrq], kIntrStatus);
-    printf("tb321fu touch: pins, 48 %08x 49 %08x 50 %08x 51 %08x, 161 %08x %08x, 162 %08x %08x %08x %08x\n", ctl[0],
-           ctl[1], ctl[2], ctl[3], ctl[kReset], resetIo, ctl[kIrq], irqIo, irqCfg, irqStatus);
+    note("tb321fu touch: pins, 48 %08x 49 %08x 50 %08x 51 %08x, 161 %08x %08x, 162 %08x %08x %08x %08x\n", ctl[0],
+         ctl[1], ctl[2], ctl[3], ctl[kReset], resetIo, ctl[kIrq], irqIo, irqCfg, irqStatus);
     if ((ctl[kReset] & kOutputEnable) && !(resetIo & kIoOut)) {
         refuse("reset held");
     }
@@ -1354,8 +1303,8 @@ static void touchMain(void *, wait_result_t)
             tabled = false;
         }
     }
-    printf("tb321fu touch: irqs, se4 %u gpi %u pdc %u global %u, banks %u %u\n", se4Irq, gpiIrq, pdcIrq, globalIrq,
-           bankIrq[0], bankIrq[1]);
+    note("tb321fu touch: irqs, se4 %u gpi %u pdc %u global %u, banks %u %u\n", se4Irq, gpiIrq, pdcIrq, globalIrq,
+         bankIrq[0], bankIrq[1]);
     if (unmapped) {
         refuse("window map");
     }
@@ -1371,8 +1320,8 @@ static void touchMain(void *, wait_result_t)
 
     Floor floor = {};
     const char *voted = bcmFloor("QUP1", floor);
-    printf("tb321fu touch: qup1 vote, bcm %05x unit %u, word %08x, status %08x, %.32s\n", floor.address, floor.unit,
-           floor.word, floor.status, voted ? voted : "ok");
+    note("tb321fu touch: qup1 vote, bcm %05x unit %u, word %08x, status %08x, %.32s\n", floor.address, floor.unit,
+         floor.word, floor.status, voted ? voted : "ok");
     if (!floor.found) {
         refuse("qup1 absent");
     }
@@ -1382,16 +1331,16 @@ static void touchMain(void *, wait_result_t)
 
     touch::Paths paths = {};
     const char *pathed = bcmPaths(paths);
-    printf("tb321fu touch: paths linux, sn2 %u %u %u %u, sn0 %u %u %u %u, sh0 %u %u %u %u, mc0 %u %u %u %u\n",
-           paths.unit[2], paths.width[2], paths.x[2], paths.y[2], paths.unit[3], paths.width[3], paths.x[3], paths.y[3],
-           paths.unit[4], paths.width[4], paths.x[4], paths.y[4], paths.unit[5], paths.width[5], paths.x[5],
-           paths.y[5]);
-    printf("tb321fu touch: paths, sh1 %08x %08x %c, cn0 %08x %08x %c, sn2 %08x %08x %c, sn0 %08x %08x %c, sh0 %08x "
-           "%08x %c, mc0 %08x %08x %c, acv %08x %08x %c, %.32s\n", paths.ledger[0], paths.word[0], paths.source[0],
-           paths.ledger[1], paths.word[1], paths.source[1], paths.ledger[2], paths.word[2], paths.source[2],
-           paths.ledger[3], paths.word[3], paths.source[3], paths.ledger[4], paths.word[4], paths.source[4],
-           paths.ledger[5], paths.word[5], paths.source[5], paths.ledger[6], paths.word[6], paths.source[6],
-           pathed ? pathed : "ok");
+    note("tb321fu touch: paths linux, sn2 %u %u %u %u, sn0 %u %u %u %u, sh0 %u %u %u %u, mc0 %u %u %u %u\n",
+         paths.unit[2], paths.width[2], paths.x[2], paths.y[2], paths.unit[3], paths.width[3], paths.x[3], paths.y[3],
+         paths.unit[4], paths.width[4], paths.x[4], paths.y[4], paths.unit[5], paths.width[5], paths.x[5],
+         paths.y[5]);
+    note("tb321fu touch: paths, sh1 %08x %08x %c, cn0 %08x %08x %c, sn2 %08x %08x %c, sn0 %08x %08x %c, sh0 %08x "
+         "%08x %c, mc0 %08x %08x %c, acv %08x %08x %c, %.32s\n", paths.ledger[0], paths.word[0], paths.source[0],
+         paths.ledger[1], paths.word[1], paths.source[1], paths.ledger[2], paths.word[2], paths.source[2],
+         paths.ledger[3], paths.word[3], paths.source[3], paths.ledger[4], paths.word[4], paths.source[4],
+         paths.ledger[5], paths.word[5], paths.source[5], paths.ledger[6], paths.word[6], paths.source[6],
+         pathed ? pathed : "ok");
     if (pathed) {
         refuse("paths");
     }
@@ -1418,8 +1367,8 @@ static void touchMain(void *, wait_result_t)
     sahbNow = mmioRead(gccAhb, kSahbHalt);
     const bool clocked = clockReady(s4Now, kHaltVoted) && clockReady(mahbNow, kHaltVotedHwcg) &&
                          clockReady(sahbNow, kHaltVotedHwcg);
-    printf("tb321fu touch: votes, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, %u us, %.32s\n", mmioRead(gccVote, kVote),
-           s4Now, mahbNow, sahbNow, sinceUs(voteStart), clocked ? "ok" : "refused (se4 clocks off)");
+    note("tb321fu touch: votes, vote %08x, s4 %08x m-ahb %08x s-ahb %08x, %u us, %.32s\n", mmioRead(gccVote, kVote),
+         s4Now, mahbNow, sahbNow, sinceUs(voteStart), clocked ? "ok" : "refused (se4 clocks off)");
     if (!clocked) {
         refuse("se4 clocks off");
     }
@@ -1437,8 +1386,8 @@ static void touchMain(void *, wait_result_t)
     }
     ctl[kIrq] = mmioRead(tlmm[kIrq], kCtl);
     pinsSet = pinsSet && !(ctl[kIrq] & (kPull | kFunction | kDrive | kOutputEnable));
-    printf("tb321fu touch: pins set, 48 %08x 49 %08x 50 %08x 51 %08x, 162 %08x\n", ctl[0], ctl[1], ctl[2], ctl[3],
-           ctl[kIrq]);
+    note("tb321fu touch: pins set, 48 %08x 49 %08x 50 %08x 51 %08x, 162 %08x\n", ctl[0], ctl[1], ctl[2], ctl[3],
+         ctl[kIrq]);
     if (!pinsSet) {
         refuse("pins set");
     }
@@ -1449,9 +1398,9 @@ static void touchMain(void *, wait_result_t)
     const uint32_t depth = (param & (((major == 3 && minor >= 10) || major > 3) ? 0xff0000u : 0x3f0000u)) >> 16;
     const uint32_t width = (param >> 24) & 0x3f, oversampling = major == 1 && minor == 0 ? 2 : 1;
     const bool gpiMode = disabled & GENI_FIFO_IF_DISABLE;
-    printf("tb321fu touch: se4, fw %08x if %08x param %08x, qup %08x, protocol %u mode %.8s gpii %u, depth %u width "
-           "%u, oversampling %u\n", firmware, disabled, param, qup, protocol, gpiMode ? "gpi" : "fifo", kGpiiId, depth,
-           width, oversampling);
+    note("tb321fu touch: se4, fw %08x if %08x param %08x, qup %08x, protocol %u mode %.8s gpii %u, depth %u width "
+         "%u, oversampling %u\n", firmware, disabled, param, qup, protocol, gpiMode ? "gpi" : "fifo", kGpiiId, depth,
+         width, oversampling);
     if (protocol != GENI_PROTO_SPI) {
         refuse("se4 protocol");
     }
@@ -1496,8 +1445,8 @@ static void touchMain(void *, wait_result_t)
     const uint32_t dmaBack = mmioRead(se4, SE_GENI_DMA_MODE_EN), eventsBack = mmioRead(se4, SE_GSI_EVENT_EN);
     const uint32_t irqBack = mmioRead(se4, SE_IRQ_EN), transBack = mmioRead(se4, SE_SPI_TRANS_CFG);
     const bool selected = dmaBack == GENI_DMA_MODE_EN && eventsBack == events && !irqBack && transBack == trans;
-    printf("tb321fu touch: gpi mode, dma %08x events %08x irq %08x trans %08x, %.32s\n", dmaBack, eventsBack, irqBack,
-           transBack, selected ? "ok" : "refused (gpi mode)");
+    note("tb321fu touch: gpi mode, dma %08x events %08x irq %08x trans %08x, %.32s\n", dmaBack, eventsBack, irqBack,
+         transBack, selected ? "ok" : "refused (gpi mode)");
     if (!selected) {
         refuse("gpi mode");
     }
@@ -1508,40 +1457,24 @@ static void touchMain(void *, wait_result_t)
     const bool matched = touch::clockMatch(table, tableCount, spi, index, sclk);
     const uint64_t divider = matched ? touch::spiDivider(sclk, spi) : 0;
     gpi.hz = divider ? static_cast<uint32_t>(sclk / (oversampling * divider)) : 0;
-    printf("tb321fu touch: spi, level %u at %u khz, divider %u, %u hz\n", index, static_cast<uint32_t>(sclk / 1000),
-           static_cast<uint32_t>(divider), gpi.hz);
+    note("tb321fu touch: spi, level %u at %u khz, divider %u, %u hz\n", index, static_cast<uint32_t>(sclk / 1000),
+         static_cast<uint32_t>(divider), gpi.hz);
     if (!matched || !divider || divider > 0xfff || !gpi.hz) {
         refuse("spi clock");
     }
     gpi.divider = static_cast<uint32_t>(divider);
     gpi.source = index;
 
-    const int touchCpu = native_tb321fu_tasks_bind(kTouchCpu);
-    thread_t beat = nullptr;
-    if (kernel_thread_start(beatMain, nullptr, &beat) == KERN_SUCCESS) {
-        thread_deallocate(beat);
-        for (uint32_t waited = 0; __atomic_load_n(&beatCpu, __ATOMIC_ACQUIRE) == kBeatPending && waited < kBindMs;
-             waited++) {
-            IOSleep(1);
-        }
-    }
-    const int beatOn = __atomic_load_n(&beatCpu, __ATOMIC_ACQUIRE);
-    printf("tb321fu touch: beat start, beat cpu %d bound %d, touch cpu %d bound %d\n", beatOn,
-           static_cast<int>(beatOn == kBeatCpu), touchCpu, static_cast<int>(touchCpu == kTouchCpu));
-    phaseSet(0);
-    if (beatOn != kBeatCpu || touchCpu != kTouchCpu) {
-        refuse("beat cpu");
-    }
+    const int core = native_tb321fu_tasks_bind(kTouchCpu);
+    note("tb321fu touch: on core %d, %d wanted\n", core, kTouchCpu);
 
     uint8_t id[6] = {}, state = 0, version[touch::kVersionBytes] = {};
-    gpi.first = true;
     const int idRc = chipRead(touch::kChipId, id, sizeof(id));
     const int stateRc = idRc ? 0 : chipRead(touch::kEventState, &state, 1);
     const int versionRc = idRc || stateRc ? 0 : chipRead(touch::kEventVersion, version, sizeof(version));
-    printf("tb321fu touch: identify %02x %02x %02x %02x %02x %02x, state %02x, version %02x %02x pid %04x, rc %d %d "
-           "%d\n", id[0], id[1], id[2], id[3], id[4], id[5], state, version[0], version[1], touch::le16(version + 34),
-           idRc, stateRc, versionRc);
-    phaseSet(5);
+    note("tb321fu touch: identify %02x %02x %02x %02x %02x %02x, state %02x, version %02x %02x pid %04x, rc %d %d "
+         "%d\n", id[0], id[1], id[2], id[3], id[4], id[5], state, version[0], version[1], touch::le16(version + 34),
+         idRc, stateRc, versionRc);
     if (idRc || stateRc || versionRc) {
         faultLine("identify");
         refuse("identify");
@@ -1549,7 +1482,7 @@ static void touchMain(void *, wait_result_t)
     const bool run = touch::running(state) && touch::versionGood(version);
     char reason[32];
     snprintf(reason, sizeof(reason), "state %02x sum %02x", state, static_cast<uint8_t>(version[0] + version[1]));
-    printf("tb321fu touch: branch %.16s, %.32s\n", run ? "run" : "upload", reason);
+    note("tb321fu touch: branch %.16s, %.32s\n", run ? "run" : "upload", reason);
     if (!run) {
         const char *verdict = firmwareTake();
         if (verdict == kTouchFirmware.absent) {
@@ -1562,11 +1495,11 @@ static void touchMain(void *, wait_result_t)
         Upload up = {};
         const uint64_t uploadStart = mach_absolute_time();
         const bool uploaded = firmwareUp(image, up);
-        printf("tb321fu touch: upload, halt %d, detect try %u id %02x %02x %02x %02x, segments %u dual %u dma %u, "
-               "step %u rc %d, segment %u, mirror %02x after %u, state %02x after %u, %u ms\n", up.halt, up.detect,
-               up.id[0], up.id[3], up.id[4], up.id[5], image.count, static_cast<unsigned>(image.dual),
-               static_cast<unsigned>(image.dma), up.step, up.rc, up.segment, up.mirror, up.mirrorPolls, up.state,
-               up.statePolls, sinceUs(uploadStart) / 1000);
+        note("tb321fu touch: upload, halt %d, detect try %u id %02x %02x %02x %02x, segments %u dual %u dma %u, "
+             "step %u rc %d, segment %u, mirror %02x after %u, state %02x after %u, %u ms\n", up.halt, up.detect,
+             up.id[0], up.id[3], up.id[4], up.id[5], image.count, static_cast<unsigned>(image.dual),
+             static_cast<unsigned>(image.dma), up.step, up.rc, up.segment, up.mirror, up.mirrorPolls, up.state,
+             up.statePolls, sinceUs(uploadStart) / 1000);
         if (!uploaded) {
             if (transferFailure(up.rc)) {
                 faultLine("upload");
@@ -1577,8 +1510,8 @@ static void touchMain(void *, wait_result_t)
     unsigned tries = 0;
     const int versionReadRc = versionWait(version, tries);
     const uint32_t product = touch::le16(version + 34);
-    printf("tb321fu touch: running, version %02x %02x pid %04x, try %u, rc %d\n", version[0], version[1], product,
-           tries, versionReadRc);
+    note("tb321fu touch: running, version %02x %02x pid %04x, try %u, rc %d\n", version[0], version[1], product,
+         tries, versionReadRc);
     if (versionReadRc) {
         if (transferFailure(versionReadRc)) {
             faultLine("running");
@@ -1592,8 +1525,11 @@ static void touchMain(void *, wait_result_t)
     const uint32_t cfgBack = mmioRead(tlmm[kIrq], kIntrCfg);
     mmioWrite(tlmm[kIrq], kIntrStatus, 0);
     barrier();
-    printf("tb321fu touch: armed, irq cfg %08x status %08x, poll %u ms\n", cfgBack, mmioRead(tlmm[kIrq], kIntrStatus),
-           kPollMs);
+    const uint32_t up = uptimeMs(), armed = mmioRead(tlmm[kIrq], kIntrStatus);
+    const uint64_t printed = mach_absolute_time();
+    printf("tb321fu touch: armed, irq cfg %08x status %08x, poll %u ms\n", cfgBack, armed, kPollMs);
+    note("tb321fu touch: up at %u ms, %u ms after the start, looks %u us apart at most, the console took %u us for one "
+         "line\n", up, up - started, spanUs(apartMost), sinceUs(printed));
     if (cfgBack != cfg) {
         refuse("armed");
     }

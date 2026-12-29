@@ -13,8 +13,33 @@ static void frames (touch::Recovery &state, uint8_t value, unsigned count)
   for (unsigned at = 0; at < count; at++) touch::recoveryFrame (state, frame);
 }
 
+static bool transfer (uint64_t done, unsigned held, uint64_t hold, uint64_t &apart, uint64_t &spent)
+{
+  uint64_t now = 5000;
+  unsigned at = 0;
+  auto clock = [&] {
+    now += ++at == held ? hold : 1;
+    return now;
+  };
+  apart = 0;
+  const bool found =
+    touch::lookFor (200, 10, apart, clock, [&] { return done && now >= 5000 + done; }, [&] { now += 2; });
+  spent = now - 5000;
+  return found;
+}
+
 int main ()
 {
+  uint64_t apart = 0, spent = 0;
+  for (unsigned held = 1; held < 60; held++)
+    for (uint64_t hold : {1, 199, 201, 1000, 100000}) {
+      assert (transfer (9, held, hold, apart, spent) && transfer (150, held, hold, apart, spent));
+      assert (!transfer (0, held, hold, apart, spent) && spent >= 200 && spent <= 210 + hold);
+      assert (apart >= (held > 1 ? hold : 1));
+    }
+  assert (!transfer (300, 0, 0, apart, spent) && transfer (200, 0, 0, apart, spent) && apart == 3);
+  assert (transfer (203, 0, 0, apart, spent) && transfer (300, 2, 250, apart, spent) && apart == 250);
+
   touch::Recovery state = {};
   assert (!touch::recoveryDue (state, 1000));
   frames (state, 0xfd, 1);
@@ -96,5 +121,6 @@ int main ()
   puts ("PASS: touch recovery: one or two reset frames ask for nothing, the third in a row asks for a "
         "firmware load and lifts the fingers that were down, any other frame clears the count; "
         "a load that failed is due again after 2 s unless a finger comes, the sixth in a row after 60 s, and 10 s without a reset frame "
-        "start the count again");
+        "start the count again; a transfer that ended is found after a hold of any length at any look, and one that "
+        "never ends is given up after the time spent looking");
 }
