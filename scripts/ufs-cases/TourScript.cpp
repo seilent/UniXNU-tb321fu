@@ -88,6 +88,14 @@ int main (int argc, char **argv)
   assert (!parse ("1000 tap 30 40 100\n"));
   const tour::Step tap = script.steps[0];
   assert (!tour::touchPlace (tap, 999, x, y) && !tour::touchPlace (tap, 1100, x, y));
+  assert (tour::isCornerTap (tap) && !parse ("1 tap 400 240 100\n") && tour::isCornerTap (script.steps[0]));
+  for (const char *away : {"1 tap 1001 240 100\n", "1 tap 400 601 100\n", "1 tap in 400 240 100\n",
+                           "1 drag 400 240 400 240 100 100\n"})
+    assert (!parse (away) && !tour::isCornerTap (script.steps[0]) &&
+            !tour::isLastCornerTap (script, script.steps[0]));
+  assert (!parse ("1 tap 400 240 100\n200 tap 2000 2120 100\n400 tap 400 240 100\n600 tap 2000 6000 100\n"));
+  assert (!tour::isLastCornerTap (script, script.steps[0]) && !tour::isLastCornerTap (script, script.steps[1]));
+  assert (tour::isLastCornerTap (script, script.steps[2]) && !tour::isLastCornerTap (script, script.steps[3]));
   assert (tour::touchPlace (tap, 1000, x, y) && x == 30 && y == 40 && tour::touchPlace (tap, 1099, x, y) && x == 30);
   assert (!parse ("1000 drag 3130 18090 3130 10090 1000 10000\n"));
   const tour::Step drag = script.steps[0];

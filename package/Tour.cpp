@@ -232,7 +232,8 @@ static void touchStep(const tour::Step &step)
 {
     char name[tour::kNameBytes];
     snprintf(name, sizeof(name), "%s-%u", step.kind == tour::kTap ? "tap" : "drag", step.at);
-    if (sizeFirst && !__atomic_load_n(&scriptSized, __ATOMIC_ACQUIRE)) {
+    const bool blind = sizeFirst && !__atomic_load_n(&scriptSized, __ATOMIC_ACQUIRE);
+    if (blind && !tour::isLastCornerTap(script, step)) {
         printf("tb321fu tour: skipped %.24s, display size not set\n", name);
         return;
     }
@@ -257,6 +258,9 @@ static void touchStep(const tour::Step &step)
         }
         turns++;
         touch = &next;
+    }
+    if (blind) {
+        printf("tb321fu tour: %.24s in the top left corner, display size not set\n", name);
     }
     __atomic_store_n(&touching, touch, __ATOMIC_RELEASE);
     printf("tb321fu tour: %.24s at %u ms\n", name, uptimeMs());

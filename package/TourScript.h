@@ -6,7 +6,7 @@ namespace tour {
 
 static const unsigned kSteps = 32, kNameBytes = 24;
 static const uint16_t kMaxX = 15999, kMaxY = 25599;
-static const int32_t kPoint = 20;
+static const int32_t kPoint = 20, kCornerX = 1000, kCornerY = 600;
 static const uint32_t kMaxMs = 900000, kPictureGap = 5000, kEveryMs = 8;
 
 enum Kind : uint8_t { kPicture, kMark, kTap, kDrag };
@@ -159,6 +159,21 @@ static inline bool lineTake(Cursor cursor, bool wide, Step &step)
 static inline bool isTouch(const Step &step)
 {
     return step.kind == kTap || step.kind == kDrag;
+}
+
+static inline bool isCornerTap(const Step &step)
+{
+    return step.kind == kTap && !step.inside && step.x <= kCornerX && step.y <= kCornerY;
+}
+
+static inline bool isLastCornerTap(const Script &script, const Step &step)
+{
+    for (unsigned index = 0; index < script.count; index++) {
+        if (isCornerTap(script.steps[index]) && script.steps[index].at > step.at) {
+            return false;
+        }
+    }
+    return isCornerTap(step);
 }
 
 static inline const char *orderFault(const Script &script)
