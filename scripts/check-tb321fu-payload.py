@@ -125,7 +125,8 @@ DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
 MAXVNODES, CONFIG_VNODES = 32768, 1024
 CORES = 8
-SUBTYPE, SHAPES = 'artwork-device-subtype', ('has-round-cornered-mac-display', 'partially-occluded-display')
+SUBTYPE, TRAITS = 'artwork-device-subtype', ('has-round-cornered-mac-display', 'partially-occluded-display',
+                                             'oled-display', 'supports-burnin-mitigation')
 SHIM, SHIM_MODE = 'bootshim/apfs_boot_util', 0o755
 BUNDLES, BUNDLE = 'GPUBundles/', 'GPUBundles/NativeAdrenoMetal.bundle/'
 BUNDLE_PLIST, BUNDLE_EXECUTABLE = f'{BUNDLE}Contents/Info.plist', f'{BUNDLE}Contents/MacOS/NativeAdrenoMetal'
@@ -290,8 +291,8 @@ def panel_failures(blob, stage):
         return []
     values = adt_child(adt_node(blob)[0], 'product')[0]
     wrong = [f'{SUBTYPE} is not 0'] if values.get(SUBTYPE) != struct.pack('<I', 0) else []
-    return [f'/product {text}, so macOS draws for a panel with a camera cutout and round corners'
-            for text in (*wrong, *(f'has {name}' for name in SHAPES if name in values))]
+    return [f'/product {text}, which does not fit the tablet\'s panel'
+            for text in (*wrong, *(f'has {name}' for name in TRAITS if name in values))]
 
 
 def menu_failures(config, stage):

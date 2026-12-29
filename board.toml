@@ -108,7 +108,8 @@ kernel-ctrr-to-be-enabled = 0
 artwork-device-subtype = 0
 
 [os_overrides."macos-27.3-26C5035r"]
-remove = ["adt.product.u32.has-round-cornered-mac-display", "adt.product.u32.partially-occluded-display"]
+remove = ["adt.product.u32.has-round-cornered-mac-display", "adt.product.u32.partially-occluded-display",
+          "adt.product.u32.oled-display", "adt.product.u32.supports-burnin-mitigation"]
 
 [adt.defaults.u32]
 vmm-present = 1

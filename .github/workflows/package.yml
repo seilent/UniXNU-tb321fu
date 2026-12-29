@@ -417,9 +417,9 @@ jobs:
           def sleeps(*value):
               return node(b'device-tree', children=[node(b'defaults', [(b'sleep-disabled', struct.pack('<I', v))
                                                                        for v in value])])
-          def panel(*subtype, shapes=()):
+          def panel(*subtype, traits=()):
               pairs = [(check.SUBTYPE.encode(), struct.pack('<I', value)) for value in subtype]
-              pairs += [(name.encode(), struct.pack('<I', value)) for name, value in shapes]
+              pairs += [(name.encode(), struct.pack('<I', value)) for name, value in traits]
               return node(b'device-tree', children=[node(b'product', pairs)])
           def menu(*titles, waits=5):
               return {'boot': {'timeout': waits}, 'entry': [{'title': 'macOS', 'action': 'xnu'},
@@ -431,9 +431,11 @@ jobs:
               wrong = [check.menu_failures(menu(*given, waits=waits[0]), stage) for given in ((titles[1],), (), titles)]
               wrong += [check.menu_failures(menu(titles[0], waits=other), stage) for other in (waits[1], None, -1)]
               asleep = [check.sleep_failures(sleeps(*given), stage) for given in ((), (0,))]
+              traits = ('has-round-cornered-mac-display', 'partially-occluded-display', 'oled-display',
+                        'supports-burnin-mitigation')
               found.append(check.panel_failures(panel(0), stage))
               asleep += [check.panel_failures(given, stage) for given in (
-                  panel(1986), panel(), *(panel(0, shapes=((name, value),)) for name in check.SHAPES for value in (0, 1)))]
+                  panel(1986), panel(), *(panel(0, traits=((name, value),)) for name in traits for value in (0, 1)))]
               if any(found) or not all(wrong) or any(bool(line) != hold for line in asleep):
                   raise SystemExit(f'the menu, sleep and panel checks at stage {stage}: {found}, {wrong}, {asleep}')
           image = module('image', Path(sys.argv[2]).with_name('build-tb321fu-bootimg.py'))

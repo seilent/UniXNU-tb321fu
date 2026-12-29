@@ -1015,8 +1015,9 @@ package workflow checks that `check-tb321fu-payload.py` takes a `/defaults` node
 `/product` `artwork-device-subtype` is 0 (`[adt.product.u32]`), and `has-round-cornered-mac-display` and
 `partially-occluded-display` are taken out (`[os_overrides]` `remove`). The profile's Mac17,11 is a MacBook Pro with a
 camera cutout and round corners. With its values macOS draws a black pill at the top centre and keeps menu titles out of
-its way, and this panel has neither cutout nor round corners. The product type stays Mac17,11. At stages 7y-first to
-7y-off and `routine` the payload check wants it so.
+its way, and this panel has neither cutout nor round corners. `oled-display` and `supports-burnin-mitigation` are taken
+out the same way, since the panel is an LCD. The product type stays Mac17,11. At stages 7y-first to 7y-off and `routine`
+the payload check wants it so.
 
 The payload carries the root policies as `kernel.macho.vroot` (`root_policies` in `board.toml`). Every payload build
 takes `root-policies.bin` of the kernel artifact from `build/tb321fu-source-storage` in the UniXNU tree. From stage 6a
