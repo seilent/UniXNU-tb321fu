@@ -17,6 +17,7 @@ env:
   OS_PROFILE: macos-27.3-26C5035r
   DATA_GIB: 237
   RAM_DATA_GIB: 1
+  FETCH: curl -fsSL --retry 2 --retry-all-errors --retry-delay 20 --connect-timeout 60 --speed-limit 1024 --speed-time 60
 
 jobs:
   kernel:
@@ -64,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           archive=age-v${AGE_VERSION}-darwin-arm64.tar.gz
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
+          $FETCH -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
           echo "$AGE_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
@@ -101,7 +102,7 @@ jobs:
           set -euo pipefail
           glslangValidator --version
           python3 - <<'PY'
-          import hashlib, importlib.util, json, subprocess, sys, tarfile, tempfile, urllib.request
+          import hashlib, importlib.util, json, os, subprocess, sys, tarfile, tempfile
           from pathlib import Path
           spec = importlib.util.spec_from_file_location('boot_runtime', 'scripts/build-boot-runtime.py')
           runtime = importlib.util.module_from_spec(spec)
@@ -123,7 +124,7 @@ jobs:
           bison, tools = pins['bison'], root / '.cache/mesa-tools'
           with tempfile.TemporaryDirectory() as work:
               archive = Path(work) / Path(bison['url']).name
-              urllib.request.urlretrieve(bison['url'], archive)
+              runtime.run(*os.environ['FETCH'].split(), '-o', archive, bison['url'])
               digest = hashlib.sha256(archive.read_bytes()).hexdigest()
               if archive.stat().st_size != bison['bytes'] or digest != bison['sha256']:
                   raise SystemExit(f'{archive.name}: {archive.stat().st_size} bytes, sha256 {digest}, not the pin')
@@ -768,7 +769,7 @@ jobs:
         run: |
           set -euo pipefail
           archive=ipsw_${IPSW_VERSION}_macOS_arm64_extras.tar.gz
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/blacktop/ipsw/releases/download/v$IPSW_VERSION/$archive"
+          $FETCH -o "$RUNNER_TEMP/$archive" "https://github.com/blacktop/ipsw/releases/download/v$IPSW_VERSION/$archive"
           echo "$IPSW_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
           mkdir "$RUNNER_TEMP/ipsw"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ipsw"
@@ -781,7 +782,7 @@ jobs:
         run: |
           set -euo pipefail
           archive=age-v${AGE_VERSION}-darwin-arm64.tar.gz
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
+          $FETCH -o "$RUNNER_TEMP/$archive" "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/$archive"
           echo "$AGE_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
