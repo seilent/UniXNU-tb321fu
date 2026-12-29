@@ -1,0 +1,32 @@
+Copyright (c) 2026, UniXNU contributors. All rights reserved.
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-sheng on 2026-10-28 (b822327), carried by UniXNU-tb321fu on 2026-12-09: user pmaps take a 4K layout with a 47-bit TTBR0 range (T0SZ_USER), applied when TTBR0 is switched or cleared. */
++/* Changed in pull request 464 of UniXNU on 2026-12-28 (94d369e), carried by UniXNU-tb321fu on 2026-12-30: pages that stop being cacheable are cleaned and invalidated in the batch path too. */
+ #include <string.h>
+ #include <stdlib.h>
+ #include <mach_assert.h>
+@@ -11101,7 +11102,7 @@ pmap_batch_set_cache_attributes_internal(
+ 				pmap_update_pp_attr_wimg_bits_locked(pai, cacheattr);
+ 			}
+ 
+-			if (wimg_bits_new == VM_WIMG_RT && wimg_bits_prev != VM_WIMG_RT) {
++			if (wimg_bits_new != VM_WIMG_DEFAULT && wimg_bits_prev == VM_WIMG_DEFAULT) {
+ 				rt_cache_flush_pass_needed = true;
+ 			}
+ 
+@@ -11229,7 +11230,7 @@ pmap_batch_set_cache_attributes_internal(
+ 				panic("%s: page is not managed; addr: 0x%016llx", __func__, paddr);
+ 			}
+ 
+-			CleanPoC_DcacheRegion_Force_nopreempt_nohid(phystokv(paddr), PAGE_SIZE);
++			FlushPoC_DcacheRegion(phystokv(paddr), PAGE_SIZE);
+ 
+ 			page_index++;
+ 

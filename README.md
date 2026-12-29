@@ -525,6 +525,13 @@ count for it. The directory is then one count short while SystemOS covers it, an
 shutdown. This build keeps both volumes mounted at a shutdown (`macos-union-shutdown.patch` of the profile).
 `rootvnode-union-refcount.patch` of UniXNU takes a second count before the mount.
 
+`arm64-flush-lines-of-uncached-pages.patch` is an open pull request of UniXNU (464). XNU can wire memory for a driver as
+write combined or uncached while the zeros it has just written there are still in the CPU's cache. XNU cleans the cache
+when it changes such pages one by one, but not when it changes the list of a wired buffer. This tablet's cores can then
+write the old zeros over what the CPU or the GPU has stored in the meantime. With the patch the list is cleaned too.
+That takes time once, when the memory is wired, and holds that core for as long. The pull request tested it on a Radxa
+Dragon Q8B.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1598,15 +1605,16 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `pipe2-return-values.patch` (UniXNU/UniXNU@f7ea553b), `shared-region-neighbour-retry.patch` (UniXNU/UniXNU@4b71847b,
   pull request 448), `macos-gpu-bundles-sandbox-map.patch` (UniXNU/UniXNU@f7ea553b, after patches of
   Droid-VM/UniXNU-droidvm@80b62946, whose `LICENSE` is BSD-2-Clause-Patent, and Droid-VM/macOS-DroidVM@c56d69fc,
-  Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT) and `rootvnode-union-refcount.patch`
-  (UniXNU/UniXNU@4a9aab78), each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`,
-  `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
-  `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
-  `osfmk/conf/files.arm64`, `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of
-  `tb321fu-usb-console.patch`, `tb321fu-panic-log.patch`, `tb321fu-source-storage-start.patch`,
-  `tb321fu-boot-watchdog-policy.patch`, `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`,
-  `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
-  `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
+  Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT), `rootvnode-union-refcount.patch`
+  (UniXNU/UniXNU@4a9aab78) and `arm64-flush-lines-of-uncached-pages.patch` (UniXNU/UniXNU@94d369e2, pull request 464),
+  each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`, `tb321fu-prelink-text-hint.patch`,
+  `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and `tb321fu-exit-trace-gate.patch`, the
+  `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the `osfmk/conf/files.arm64`,
+  `osfmk/console/serial_console.c` and `osfmk/kern/debug.c` parts of `tb321fu-usb-console.patch`,
+  `tb321fu-panic-log.patch`, `tb321fu-source-storage-start.patch`, `tb321fu-boot-watchdog-policy.patch`,
+  `tb321fu-user-va-width.patch`, `tb321fu-initproc-trace.patch`, `tb321fu-lockdown-mode-state-public.patch`,
+  `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`, `tb321fu-bootstrap-8g.patch`,
+  `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
   `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
   `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
   `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
