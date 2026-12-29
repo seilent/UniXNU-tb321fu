@@ -490,9 +490,10 @@ which is on that disk. Here the App cryptex is a disk of its own, so its jobs go
 `tb321fu-app-cryptex-protected.patch` sets `MNT_ROOTFS` for the App cryptex while Sandbox labels the mount, and clears
 it before APFS mounts the volume. The patch applies to the kernel's own mount of the volume at boot, after the block
 check, and only to a read only APFS mount. A later mount of the volume is not marked. With `tb321fu-app-protect=0` the
-patch marks no mount. The line `tb321fu app cryptex:` tells which of the two the boot asked for. In the first boot with
-the patch, on 2026-12-30, no program was refused and `guidedbrowsingd` ran, but the last frame came 62 s after the start
-and nearly all programs had stopped by 67 s. Whether the patch causes that is not known.
+patch marks no mount. The line `tb321fu app cryptex:` tells which of the two the boot asked for. Two boots with the
+patch are known, both of 2026-12-30 and from the same Data. No program was refused in either, and `guidedbrowsingd` ran.
+In the first the last frame came 62 s after the start, and nearly all programs had stopped by 67 s. The second ran to
+its restart at 530 s. The cause of the stop is not known.
 
 `tb321fu-lockdown-mode-state-public.patch` adds the sysctl `security.mac.lockdown_mode_state_public`, a read only int of
 `lockdown_mode_state`, the value `security.mac.lockdown_mode_state` reports. The kernel reads that value from the NVRAM
@@ -996,9 +997,9 @@ added inside `hostStopQueue`, a change to the store write at `NativeUfs.cpp` lin
 - `0007-tb321fu-internal-disk.patch`: each window's disk carries `Protocol Characteristics` with `Physical Interconnect
   Location` set to `Internal`. `diskarbitrationd` counts a disk without it as external and unmounts its volumes while
   nobody is logged in. The App cryptex, which the boot mounts at its own path, was unmounted that way and mounted again
-  at `/Volumes/AppCryptex` after the login, so the Dock showed a question mark for Safari (logs of 2026-12-29). The
-  build checks that `NativeUfs.o` and `NativeRamBlock.o` hold the three texts, and refuses the same objects with
-  `External`.
+  at `/Volumes/AppCryptex` after the login (logs of 2026-12-29). With the property it stays mounted. The Dock shows a
+  question mark for Safari with it too (three boots of 2026-12-30). The build checks that `NativeUfs.o` and
+  `NativeRamBlock.o` hold the three texts, and refuses the same objects with `External`.
 
 The archive also holds UniXNU's NativeRamBlock with the five patches of `patches/ramblock`:
 
@@ -1361,10 +1362,10 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 64 of them, four for the voltages
-of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and sixteen of the kept store's
-job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the scale
-result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file
-of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+of the CPU clocks, five of refused launches, up to twelve of the waits at 100 s (Kernel) and seventeen of the kept
+store's job (below), which the log window's slots repeat as `[note]` rows. The job reads four files of the user's, the
+scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
+file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1417,9 +1418,13 @@ of the `waits,` notes, all cut at 400 characters. Each file is read for 22 s at 
 taken again at the next start. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the
 files of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock
 and the Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders
-it cannot read count as errors. It then compares the folders in `Library/Containers`, `Library/Group Containers` and
-`Library/Daemon Containers` of each user and of root with the list of the last start and notes how many are gone, have
-another inode or are new, with the names of the first two kinds, the errors and the folders read. The list is
+it cannot read count as errors. The `dock:` note tells about Safari's tile in the first user's saved Dock, within 22 s:
+the file type and the path it holds and whether that path is there, whether macOS's default path is, where
+LaunchServices has Safari for root, where the tile's bookmark leads or the error, and the same for a new bookmark of the
+default path. `default` stands for the default path, and a path that is neither the system's nor Safari's own reads
+`elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon
+Containers` of each user and of root with the list of the last start and notes how many are gone, have another inode or
+are new, with the names of the first two kinds, the errors and the folders read. The list is
 `/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it is. Then
 it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file, how
 often it could not, and how often it found no personas for a user and began to make new ones. The number of all its

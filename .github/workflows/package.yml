@@ -911,8 +911,8 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'printf "%s\n" "$1" >>"$NOTES"' >"$work/note"
-          for name in note bounded data_note store_notes stall_read stall_notes container_note persona_note \
-            deletion_note memory_notes file_note; do
+          for name in note bounded data_note store_notes stall_read stall_notes tile_note container_note \
+            persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -949,6 +949,31 @@ jobs:
           chmod 755 "$home/Containers"
           [ "$(row container_note)" = "$rows 4 now, 4 at the last start, $none, new 0, errors 0, folders 3" ]
           [ "$(stat -f %Lp "$work/tb321fu-containers")" = 600 ]
+          prefs=$home/Preferences dock=$home/Preferences/com.apple.dock.plist
+          mkdir "$prefs"
+          sed -i '' "s#/Users/\*/Library/Preferences/#$work/home/*/Library/Preferences/#" "$work/notes.sh"
+          rows='kern.tb321fu_note=kept, dock: rc 0,'
+          [ "$(row tile_note)" = "$rows no saved Dock" ]
+          plutil -create binary1 "$dock"
+          plutil -insert persistent-apps -json '[{"tile-data": {"file-label": "Mail"}}]' "$dock"
+          [ "$(row tile_note)" = "$rows no tile among 1" ]
+          plutil -insert persistent-apps.1 -json '{"tile-data": {"file-type": 41, "file-label": "Safari", "file-data":
+            {"_CFURLStringType": 15, "_CFURLString": "file:///System/Cryptexes/App/System/Applications/Safari.app/"}}}' "$dock"
+          row tile_note | grep -E "$rows tile 2 of 2; type 41; path default, there; default there; $(
+            )LaunchServices for root has (default|[^ ;]*/Safari\.app); no bookmark; a new bookmark leads to [^;]+$"
+          plutil -replace persistent-apps.1.tile-data.file-data._CFURLString -string \
+            file:///System/Volumes/Data/Users/one/Safari.app/ "$dock"
+          row tile_note | grep "$rows tile 2 of 2; type 41; path elsewhere, not there; "
+          mkdir "$work/Gone.app"
+          book=$(osascript -l JavaScript -e 'ObjC.import("Foundation")
+            function run(paths) {
+              return ObjC.unwrap($.NSURL.fileURLWithPath(paths[0])
+                .bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0, $(), $(), null)
+                .base64EncodedStringWithOptions(0))
+            }' "$work/Gone.app")
+          rmdir "$work/Gone.app"
+          plutil -insert persistent-apps.1.tile-data.book -data "$book" "$dock"
+          row tile_note | grep -E 'bookmark of [0-9]+ bytes leads nowhere, NSCocoaErrorDomain [0-9]+; a new bookmark leads to '
           reports=$work/reports
           mkdir "$reports"
           sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"

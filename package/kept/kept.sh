@@ -111,6 +111,59 @@ stall_notes() {
     /bin/rm -f "$list.new" "$list.err" "$list.again"
 }
 
+tile_note() {
+    said=/private/var/db/tb321fu-tile
+    /bin/rm -f "$said"
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("AppKit")
+        const SAFARI = "/System/Cryptexes/App/System/Applications/Safari.app"
+        const files = $.NSFileManager.defaultManager
+        const known = /^\/(System\/(?!Volumes\/Data\/)|private\/preboot\/|Applications\/Safari|Volumes\/AppCryptex\/)/
+        const plain = (path) => path ? path.replace("file://", "").replace(/\/$/, "") : ""
+        const place = (path) => !path ? "none" : plain(path) === SAFARI ? "default" : known.test(plain(path)) ? path :
+            "elsewhere"
+        const there = (path) => path && files.fileExistsAtPath(path) ? "there" : "not there"
+        const fault = (error) => error[0] ? `${ObjC.unwrap(error[0].domain)} ${error[0].code}` : "no error"
+        function leads(book) {
+            const [stale, error] = [Ref(), Ref()]
+            const url = $.NSURL.URLByResolvingBookmarkDataOptionsRelativeToURLBookmarkDataIsStaleError(book, 0x300, $(),
+                stale, error)
+            return url.isNil() ? `nowhere, ${fault(error)}` :
+                `to ${place(ObjC.unwrap(url.path))}${stale[0] ? ", stale" : ""}`
+        }
+        function run(paths) {
+            const path = paths.find((one) => files.isReadableFileAtPath(one))
+            const saved = path && $.NSDictionary.dictionaryWithContentsOfFile(path)
+            const list = saved && !saved.isNil() && saved.objectForKey("persistent-apps")
+            if (!list || list.isNil()) {
+                return "no saved Dock"
+            }
+            const tiles = ObjC.deepUnwrap(list)
+            const at = tiles.findIndex(({ "tile-data": tile }) => tile && [tile["bundle-identifier"],
+                tile["file-label"], tile["file-data"] && tile["file-data"]._CFURLString].some((text) =>
+                /(^|\.|\/)Safari(\.app\/?)?$/.test(text)))
+            if (at < 0) {
+                return `no tile among ${tiles.length}`
+            }
+            const tile = tiles[at]["tile-data"]
+            const link = tile["file-data"] && tile["file-data"]._CFURLString
+            const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier("com.apple.Safari")
+            const book = list.objectAtIndex(at).objectForKey("tile-data").objectForKey("book")
+            const error = Ref()
+            const fresh = $.NSURL.fileURLWithPath(SAFARI)
+                .bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0x20000000, $(), $(), error)
+            return [`tile ${at + 1} of ${tiles.length}`, `type ${tile["file-type"]}`,
+                `path ${place(link)}, ${there(plain(link))}`, `default ${there(SAFARI)}`,
+                `LaunchServices for root has ${url.isNil() ? "none" : place(ObjC.unwrap(url.path))}`,
+                book.isNil() ? "no bookmark" : `bookmark of ${book.length} bytes leads ${leads(book)}`,
+                fresh.isNil() ? `no new bookmark, ${fault(error)}` : `a new bookmark leads ${leads(fresh)}`].join("; ")
+        }' /Users/*/Library/Preferences/com.apple.dock.plist >"$said" 2>&1) &
+    bounded "$!" 20
+    rc=$?
+    note "dock: rc $rc, $(/usr/bin/sed -n '$p' "$said")"
+    /bin/rm -f "$said"
+}
+
 container_note() {
     list=/private/var/db/tb321fu-containers
     /bin/rm -f "$list.new" "$list.err"
@@ -257,6 +310,7 @@ if [ -z "$noted" ]; then
         stall_notes
         wait_until 180
         store_notes
+        tile_note
         container_note
         case $arguments in
         *" tb321fu-heat-test="*) ;;
