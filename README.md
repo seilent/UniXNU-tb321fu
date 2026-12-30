@@ -866,18 +866,19 @@ stays open` shows that the rule ended the pings. `scripts/ufs-cases/WifiWords.cp
 `package/wifi/Wifi.h` at every build.
 
 With `tb321fu-wifi=2` or more the thread goes on to `package/wifi/Pcie.cpp`, which turns the PCIe controller and the
-chip on, trains the link, reads the chip and turns all of it off again. It votes for the rails that read low as Linux
-does, first the mode of each, then rail by rail the voltage and the enable, each word on its own and never less than was
-read, sends the smallest vote for the bus clocks SN4, SH1 and CN0, holds the chip's enable pin and the controller's
-reset pin low, turns on the two supply switches, GPLL0's vote, the clocks and the PHY's reference clock, resets and sets
-up the controller and its PHY with Linux's words, opens one window for the chip's configuration and one for its memory,
-enables the chip and waits up to 1 s for the link and up to 5 s for the chip's ids. Then it reads the chip's ids, the
-size of its memory window and the version word of its firmware interface, and wants a WCN7850 of revision 1. Bus
-mastering stays off at the port and at the chip, so nothing of theirs reaches memory. A step that fails names itself in
-`tb321fu wifi: not started (<step>)`, and the steps before it are taken back. The votes for the rails, the buses and
-GPLL0 stay until the reset. `tb321fu wifi: link gen` and a note give the result, and `off again` the supply switches
-after it. The first start with it, on 2026-12-30, gave 5 GT/s on two lanes, chip 17cb:1107 revision 01 and version
-40170200, and MicroOS joined its network after it.
+chip on, trains the link, reads the chip and turns all of it off again, at 6 only once the driver has ended. It votes
+for the rails that read low as Linux does, first the mode of each, then rail by rail the voltage and the enable, each
+word on its own and never less than was read, sends the smallest vote for the bus clocks SN4, SH1 and CN0, holds the
+chip's enable pin and the controller's reset pin low, turns on the two supply switches, GPLL0's vote, the clocks and the
+PHY's reference clock, resets and sets up the controller and its PHY with Linux's words, opens one window for the chip's
+configuration and one for its memory, enables the chip and waits up to 1 s for the link and up to 5 s for the chip's
+ids. Then it reads the chip's ids, the size of its memory window and the version word of its firmware interface, and
+wants a WCN7850 of revision 1. At 2 and 3 bus mastering stays off at the port and at the chip, so nothing of theirs
+reaches memory. From 4 on it is on while the driver runs. A step that fails names itself in `tb321fu wifi: not started
+(<step>)`, and the steps before it are taken back. The votes for the rails, the buses and GPLL0 stay until the reset.
+`tb321fu wifi: link gen` and a note give the result, and `off again` the supply switches after it. The first start with
+it, on 2026-12-30, gave 5 GT/s on two lanes, chip 17cb:1107 revision 01 and version 40170200, and MicroOS joined its
+network after it.
 
 `package/wifi/PcieWords.h` holds the words and rules with no hardware access, and `scripts/ufs-cases/PcieWords.cpp` runs
 them at every build. `kRailReads` there says that a read gives the application processor's own vote, so each rail with a
@@ -1340,17 +1341,17 @@ From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifa
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. At stages 7i-first
 to 7x the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at 7j-first
 to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x the Metal bundle of the trustcache
-artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first
-to 7x the touch controller's firmware, with UniXNU's `scripts/addon-add-dir.py`; the CI addon carries no firmware, no
-bundle and no test script, and of the launchd jobs the log stream and the awake job alone. At 7y-first to `routine` the
-same machine also adds the login jobs, and at 7y-first to 7y-load the job of a kept store and its five test scripts,
-from `package`, and the stress program of the trustcache artifact as `stress/stress`. At 7y-load it adds
-`package/tour/load.txt`, `package/load/sums.txt` and the artifact's `load`, `built` and `built-arm64e` in `load/`.
-DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check
-refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or holds another set of files than
-these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
-`Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages 7g-first, 7g and
-7m-first to 7x require; either of them with or without the awake job,
+artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, at 7q-first to
+7x the touch controller's firmware, and with `tb321fu-wifi=4` to 6 the three files of the Wi-Fi chip, with UniXNU's
+`scripts/addon-add-dir.py`; the CI addon carries no firmware, no bundle and no test script, and of the launchd jobs the
+log stream and the awake job alone. At 7y-first to `routine` the same machine also adds the login jobs, and at 7y-first
+to 7y-load the job of a kept store and its five test scripts, from `package`, and the stress program of the trustcache
+artifact as `stress/stress`. At 7y-load it adds `package/tour/load.txt`, `package/load/sums.txt` and the artifact's
+`load`, `built` and `built-arm64e` in `load/`. DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py`
+takes the same file with `--gpu-addon`. The check refuses a payload whose addon is no NGPUADD2 file of the size its
+header gives, or holds another set of files than these: `bootshim/apfs_boot_util` with mode 755, alone or with the log
+stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages
+7g-first, 7g and 7m-first to 7x require; either of them with or without the awake job,
 `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with mode 644
 and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
 `firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which

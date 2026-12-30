@@ -815,7 +815,8 @@ jobs:
                       raise SystemExit(f'stage {stage} with the addon "{name}": {refused}')
           others = tuple((*pin[:2], 5, hashlib.sha256(b'other').hexdigest()) for pin in check.WIFI_FIRMWARE)
           for name, pins, takes in (('kept with Wi-Fi firmware', others, True),
-                                    ('kept with Wi-Fi firmware', check.WIFI_FIRMWARE, False), ('kept', others, False)):
+                                    ('kept with Wi-Fi firmware', check.WIFI_FIRMWARE, False), ('kept', others, False),
+                                    ('kept with Wi-Fi firmware', (*others[:2], (*others[2][:3], '0' * 64)), False)):
               refused = check.shim_failures(blobs[name], trust, True, firmware=pins, awake=True,
                                             hold=check.HOLD_FILES['7y-restart'])[0]
               if (not refused) != takes:

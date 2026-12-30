@@ -19,7 +19,8 @@ PLAIN = ('-MD', '-MMD', '-MP', '-nostdinc', '-nostdlibinc')
 FLAGS = ('-std=gnu11', '-nostdinc', '-ffreestanding', '-fno-builtin', '-fno-common', '-fno-strict-aliasing',
          '-fsigned-bitfields', '-fmerge-all-constants', '-ftrivial-auto-var-init=zero', '-mgeneral-regs-only',
          '-fstack-usage', '-D_KERNEL', '-DINET6', '-DWIFI_BSD_SIDE', '-Wall', '-Wno-unused', '-Wno-unknown-attributes',
-         '-Wno-ignored-attributes', '-Werror=implicit-function-declaration', '-Werror=int-conversion',
+         '-Wno-ignored-attributes', '-Wno-pointer-sign', '-Werror=implicit-function-declaration',
+         '-Werror=int-conversion',
          '-Werror=incompatible-pointer-types', '-Werror=return-type', '-Werror=implicit-int')
 
 CALL = re.compile(r'(?<![\w.>])(v?printf|uprintf|addlog|log|panic|snprintf)\s*\(')
