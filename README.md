@@ -933,7 +933,9 @@ number of networks, a generation, a SHA-256 of the block, and for each of up to 
 32 bytes, which is not the password. The kernel takes the block with a right hash and the higher generation. With
 neither, the start ends with `no known network`. `scripts/ufs-cases/WifiKeys.cpp` checks the fields, the hash and the
 choice at every build. The kernel wipes its copy once the driver has the networks, and the driver's copies of the
-network keys once the driver has ended. The keys of the running connection stay in memory until the restart.
+network keys once the driver has ended. The keys of the running connection stay in memory until the restart, and so do
+the driver's copies when one of its threads hangs, or the kernel's own when that happens before the driver has the
+networks.
 
 `Start.c` gives the driver each network as a WPA2 network with CCMP before the interface goes up. The driver scans and
 joins one of them, 5 GHz and the newer kinds of Wi-Fi before the stronger signal, and does it again after a loss. When
@@ -1858,15 +1860,17 @@ files included, with five readings to a note. Without `fb-turn`, `tb321fu-heat-t
 priority and for 22 s at most. It notes their number, the result of `find`, which is not 0 when the search was stopped
 or could not read everything, and the space they take for each folder, down to the fourth level, with all users,
 `/private/var/folders` and `/private/tmp` as one folder each. At 180 s it asks macOS for a check for updates with
-`softwareupdate --background`. At 290 s it notes the state of the automatic check, how many other files hold update
-settings, and from the log of the update programs how many checks macOS refused as turned off, how many it refused for
-another or a hidden reason and how many it began. The first six kinds of these messages follow with their fixed text.
-With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it asks for no check. With `tb321fu-wifi=8` it
-also notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no address. The notes are
-written at most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB
-to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks
-for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it restarts at 2010 s, when the menu
-of the test script did not. The package run checks that the job does nothing without one of those arguments.
+`softwareupdate --background`. At 290 s it asks for the state of the automatic check with `softwareupdate --schedule`.
+Of both commands it notes only the return code and whether they printed anything. It then notes how many other files
+hold update settings, and from the log of the update programs how many checks macOS refused as turned off, how many it
+refused for another or a hidden reason and how many it began. The first six kinds of these messages follow with their
+fixed text. With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it asks for no check. With
+`tb321fu-wifi=8` it also notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no
+address. The notes are written at most once in a boot: a job that launchd starts again writes none. With
+`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
+on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
+6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing
+without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight
@@ -1902,13 +1906,13 @@ on the App volume and one with a file left leave the removal to the next start. 
 log's slots gives the bytes removed, the files left, the way and the mark, and a start with the mark writes none. The
 same job turns macOS's automatic updates off once for each Data, since an update of macOS would replace the system this
 port is made for. It writes `false` to the six settings of `/Library/Preferences/com.apple.SoftwareUpdate.plist`: check,
-download, installs of macOS, of critical updates, of configuration data and of Background Security Improvements. macOS
-shows its update settings in System Settings, and one turned on there later stays on. The file
-`/private/var/db/tb321fu-updates` marks this as done. A setting that is missing at a later start is turned off again
-alone. Every start reads the six values from the file and notes `once, updates read:` with them. With `tb321fu-wifi=8`
-the kernel takes `en0`'s link up after a join only once this note is there (Kernel). When a value could not be turned
-off, the note begins `once, updates not read:` and the link stays down. Every addon of a package run carries the job,
-and stages 7p-first to 7x require it (Payload).
+download, installs of macOS, of critical updates, of configuration data and of Background Security Improvements. The
+file `/private/var/db/tb321fu-updates` marks this as done, and with the mark the job changes no setting again. macOS
+shows its update settings in System Settings, and one turned on there later stays on. Every start reads the six values
+from the file and notes `once, updates read:` with them and the number of those that are on. A setting missing from the
+file counts as on. With `tb321fu-wifi=8` the kernel takes `en0`'s link up after a join only once this note is there
+(Kernel). When a value could not be turned off the first time, the note begins `once, updates not read:` and the link
+stays down. Every addon of a package run carries the job, and stages 7p-first to 7x require it (Payload).
 
 ## Boot image
 

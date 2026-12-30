@@ -942,7 +942,9 @@ update_ask() {
     /bin/rm -f "$asked"
     (umask 077 && exec /usr/sbin/softwareupdate --background >"$asked" 2>&1) &
     bounded "$!" 30
-    note "updates: a check asked for, rc $?, $(/usr/bin/sed -n 1p "$asked" | /usr/bin/cut -c 1-120)"
+    rc=$? text='nothing printed'
+    [ ! -s "$asked" ] || text='text printed'
+    note "updates: a check asked for, rc $rc, $text"
     /bin/rm -f "$asked"
 }
 
@@ -951,7 +953,9 @@ update_note() {
     /bin/rm -f "$said" "$said.text"
     (umask 077 && exec /usr/sbin/softwareupdate --schedule >"$said" 2>&1) &
     bounded "$!" 20
-    note "updates: rc $?, $(/usr/bin/sed -n 1p "$said" | /usr/bin/cut -c 1-120), other files with the settings: $(
+    rc=$? text='nothing printed'
+    [ ! -s "$said" ] || text='text printed'
+    note "updates: rc $rc, $text, other files with the settings: $(
         )$(/bin/ls "/Library/Managed Preferences"/com.apple.SoftwareUpdate.plist \
             "/Library/Managed Preferences"/*/com.apple.SoftwareUpdate.plist /private/var/root/$set /Users/*/$set \
             2>/dev/null | /usr/bin/grep -c .)"

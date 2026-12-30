@@ -1088,7 +1088,7 @@ jobs:
           prefs=$once/prefs read='once, updates read: '
           mkdir "$prefs"
           grep -Fq "\"$read\"" device/package/Tour.cpp
-          { sed -n '/^prefs=/p; /^keys=/p; /^updates_read() {$/,/^}$/p; /^updates_off() {$/,/^}$/p' "$once/both.sh"; echo updates_off; } |
+          { sed -n '/^prefs=/p; /^keys=/,/SplatEnabled/p; /^updates_read() {$/,/^}$/p; /^updates_off() {$/,/^}$/p' "$once/both.sh"; echo updates_off; } |
             sed "s#/Library/Preferences/#$prefs/#" >"$prefs/job.sh"
           sed 's#/usr/bin/defaults#false#' "$prefs/job.sh" >"$prefs/fails.sh"
           updates() {
@@ -1098,22 +1098,25 @@ jobs:
           }
           values() {
             printf 'AutomaticCheckEnabled %s, AutomaticDownload %s, AutomaticallyInstallMacOSUpdates %s, ' "$1" "$2" "$1"
-            printf 'CriticalUpdateInstall %s, ConfigDataInstall %s, SplatEnabled %s' "$1" "$1" "$1"
+            printf 'CriticalUpdateInstall %s, ConfigDataInstall %s, SplatEnabled %s' "$1" "$1" "${3:-$1}"
           }
-          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), not turned off" ]
+          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), 6 on, not turned off" ]
           [ ! -e "$once/tb321fu-updates" ]
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), turned off" ]
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), 0 on, turned off" ]
           [ -s "$once/tb321fu-updates" ]
           defaults write "$prefs/com.apple.SoftwareUpdate" AutomaticDownload -bool true
           sleep 3
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false true), as set" ]
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false true), 1 on, left as set" ]
           defaults delete "$prefs/com.apple.SoftwareUpdate" SplatEnabled
           sleep 3
-          absent=$(values false true)
-          [ "$(updates job)" = "kern.tb321fu_note=$read$absent, absent ones turned off" ]
+          for again in 1 2; do
+            [ "$(updates job)" = "kern.tb321fu_note=$read$(values false true none), 2 on, left as set" ]
+            sleep 3
+          done
           rm "$prefs/com.apple.SoftwareUpdate.plist"
-          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), not turned off" ]
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), absent ones turned off" ]
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values none none), 6 on, left as set" ]
+          sleep 3
+          [ ! -e "$prefs/com.apple.SoftwareUpdate.plist" ]
           login() {
             : >"$once/notes"
             : >"$once/order"
@@ -1540,9 +1543,9 @@ jobs:
             sh -c '. "$1"; update_ask; update_note' notes "$work/notes.sh"
           unset TZ
           cat "$work/notes"
-          sed -n 1p "$work/notes" | grep -E '^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+, ' >/dev/null
+          sed -n 1p "$work/notes" | grep -E '^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+, (nothing|text) printed$' >/dev/null
           sed -n 2p "$work/notes" |
-            grep -E '^kern\.tb321fu_note=kept, updates: rc [0-9]+, .*, other files with the settings: [0-9]+$' >/dev/null
+            grep -E '^kern\.tb321fu_note=kept, updates: rc [0-9]+, (nothing|text) printed, other files with the settings: [0-9]+$' >/dev/null
           rows='kern.tb321fu_note=kept, updates:'
           printf '%s\n' "$rows log show rc 0, reader rc 0" "$rows 8 messages of the updaters, 7 on checks and installs" \
             "$rows checks refused as turned off 2, for another or a hidden reason 1, checks begun 1" \

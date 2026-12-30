@@ -45,39 +45,37 @@ icons_once() {
     /usr/sbin/sysctl kern.tb321fu_note="once, dock icons: $bytes bytes, $left left, $when, $marked" &gt;/dev/null
 }
 prefs=/Library/Preferences/com.apple.SoftwareUpdate off=/private/var/db/tb321fu-updates
-keys='AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates CriticalUpdateInstall ConfigDataInstall SplatEnabled'
+keys='AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates
+CriticalUpdateInstall ConfigDataInstall SplatEnabled'
 updates_read() {
-    values= wrong=' ' absent=
+    values= on=0
     for key in $keys; do
         value=$(/usr/bin/plutil -extract "$key" raw -o - "$prefs.plist" 2&gt;/dev/null) || value=none
-        [ "$value" = false ] || wrong="$wrong$key "
-        [ "$value" != none ] || absent="$absent $key"
+        case $value in true | false | none) ;; *) value=other ;; esac
+        [ "$value" = false ] || on=$((on + 1))
         values="$values, $key $value"
     done
 }
 updates_off() {
     updates_read
-    first=read how='as set' asked=$absent left=
-    [ -z "$absent" ] || how='absent ones turned off'
-    [ -s "$off" ] || asked=$keys how='turned off'
-    if [ -n "$asked" ]; then
-        for key in $asked; do /usr/bin/defaults write "$prefs" "$key" -bool false; done
+    first=read how='left as set'
+    if [ ! -s "$off" ]; then
+        how='turned off'
+        for key in $keys; do /usr/bin/defaults write "$prefs" "$key" -bool false; done
         for try in 1 2 3 4 5 6 7 8 9 10; do
             updates_read
-            left=
-            for key in $asked; do case $wrong in *" $key "*) left=$key ;; esac; done
-            [ -n "$left" ] || break
+            [ "$on" != 0 ] || break
             /bin/sleep 1
         done
-        if [ -n "$left" ]; then
+        if [ "$on" != 0 ]; then
             first='not read' how='not turned off'
         else
             /bin/sync
             /bin/date &gt;"$off"
-            [ -s "$off" ] || how="$how, not marked"
+            [ -s "$off" ] || how='turned off, not marked'
         fi
     fi
-    /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $how" &gt;/dev/null
+    /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $on on, $how" &gt;/dev/null
 }
 [ -s "$mark" ] || icons_once &amp;
 updates_off &amp;
