@@ -417,24 +417,25 @@ reloads since the boot, and the result of the touch reset test. Once the sensors
 the last CPU and GPU reading, the highest reading since the boot in tenths of a degree (`most`), the core or the GPU
 sensor it came from (`of`), its second (`at`) and the seconds of the longest run at 100 degrees or more (`over`). With
 `tb321fu-load=1` a `[clock]` row gives for each of the four clock domains the clock the hardware runs and the clock
-asked for, in MHz. `at` counts from the zero of the chip's counter, like the times in the kernel log, while the slot's
-`t=` counts from the start of the log. Once a frame has been shown, the `[show]` row gives the totals since the boot:
-the frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's
-acceptance to its copy (`wait`), the time of its copy (`copy`), and the CPU time of WindowServer's swap thread. The two
-`[start]` rows show what WindowServer's swap thread waited for between two frames, `late=0` for frames up to 25 ms after
-the last one and `late=1` for those 25 to 100 ms after it. `patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest
-sleep of that thread since the last frame and the thread that ended it, and sums all its sleeps by that thread. `frames`
-counts the frames with such a sleep. A row gives the number and the summed time of these sleeps by what ended them: the
-copier, another kernel thread (timers and the display tick included), a WindowServer thread, a thread of another process
-or an interrupt. `tick` counts the sleeps that ended within 0.5 ms of a display tick and `shown` those that ended within
-0.5 ms of the end of a copy. `grid` counts those that ended a multiple of 1/60 s after the previous frame's sleep ended,
-within 0.5 ms. About 6 percent do so by chance. `queued` counts the frames with 0, 1, 2 and more earlier frames not yet
-on the panel when the sleep ended. `off` is the whole time the thread did not run, and `after` the time from the end of
-the sleep to the frame, with later waits. `ticks` is the number of display ticks since the boot. The `[mark]` rows
-repeat what the last marks of the test script counted, and `[note]` rows the voltages of the CPU clocks and what the log
-stream job and the kept store's job noted (below). The difference of two slots is what happened between them, over the
-last 34 minutes. The writer reads the GPT back every 30 rounds and stops for good with a `tb321fu log:` line when the
-GPT changed or after 3 write errors in a row.
+asked for, and the clock of the L3 cache (Kernel), in MHz. `at` counts from the zero of the chip's counter, like the
+times in the kernel log, while the slot's `t=` counts from the start of the log. Once a frame has been shown, the
+`[show]` row gives the totals since the boot: the frames, those that came 17 to 200 ms after the last one (`late`) and
+34 to 200 ms (`slow`), the time from a frame's acceptance to its copy (`wait`), the time of its copy (`copy`), and the
+CPU time of WindowServer's swap thread. The two `[start]` rows show what WindowServer's swap thread waited for between
+two frames, `late=0` for frames up to 25 ms after the last one and `late=1` for those 25 to 100 ms after it.
+`patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest sleep of that thread since the last frame and the thread
+that ended it, and sums all its sleeps by that thread. `frames` counts the frames with such a sleep. A row gives the
+number and the summed time of these sleeps by what ended them: the copier, another kernel thread (timers and the display
+tick included), a WindowServer thread, a thread of another process or an interrupt. `tick` counts the sleeps that ended
+within 0.5 ms of a display tick and `shown` those that ended within 0.5 ms of the end of a copy. `grid` counts those
+that ended a multiple of 1/60 s after the previous frame's sleep ended, within 0.5 ms. About 6 percent do so by chance.
+`queued` counts the frames with 0, 1, 2 and more earlier frames not yet on the panel when the sleep ended. `off` is the
+whole time the thread did not run, and `after` the time from the end of the sleep to the frame, with later waits.
+`ticks` is the number of display ticks since the boot. The `[mark]` rows repeat what the last marks of the test script
+counted, and `[note]` rows the voltages of the CPU clocks and what the log stream job and the kept store's job noted
+(below). The difference of two slots is what happened between them, over the last 34 minutes. The writer reads the GPT
+back every 30 rounds and stops for good with a `tb321fu log:` line when the GPT changed or after 3 write errors in a
+row.
 
 The message buffer keeps the last 128 KiB of the kernel log. The first 64 KiB stay in the window's last 16 blocks. The
 writer copies them every round until they are full, and stops with one `tb321fu log:` line when the buffer has wrapped
@@ -554,8 +555,10 @@ own value stays off, as in Linux: its start code writes fc54793d to `SCTLR_EL1`,
 exception starts the kernel with. Arm's errata 3456091 of the Cortex-A720 and 3194386 of the X4 say that a write of 0 to
 the `SSBS` register can take effect late, and Linux puts a barrier behind its own writes (`ARM64_ERRATUM_3194386`). The
 patch adds no such write: a program gets its value by the return from an exception, and the kernel its own by the
-exception. A program can read and change its own value in the `SSBS` register. In MicroOS on this tablet the load
-program (USB console) made 130 of its large units a minute with the value on and 88 with it off (2026-12-31).
+exception. With the value on, a program gives up the processor's protection against Spectre variant 4 inside itself, as
+on those Macs and in Linux. A program can read and change its own value in the `SSBS` register. In MicroOS on this
+tablet the load program (USB console) made 130 of its large units a minute with the value on and 88 with it off
+(2026-12-31).
 
 `kqueue-wl-discover-only.patch` of UniXNU handles a request that macOS 27.3's libdispatch sends and XNU 12377 does not
 know. A thread that waits in `dispatch_sync` for a queue with a target queue tells the kernel which thread holds the
@@ -777,15 +780,22 @@ sensor that reads not valid is read twice more and then left out, and a group wi
 sensors at each call and gives the hotter of CPU and GPU, or -9999 when either has no valid sensor. Apart from the test
 script below and the limits of `tb321fu-hold=1`, nothing in the port slows down or stops at a temperature.
 
-The same file reads the CPU clocks and writes none: the port leaves them where the firmware set them. The four clock
-domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each domain's
-table of clocks once, and a `tb321fu note:` line the voltage of each row in mV, the table that Linux's
+The same file reads the CPU clocks. It sets the one of cores 0 and 1 and leaves the others where the firmware set them.
+The four clock domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give
+each domain's table of clocks once, and a `tb321fu note:` line the voltage of each row in mV, the table that Linux's
 `qcom-cpufreq-hw.c` reads at 0x200. After each `tb321fu heat:` line a `tb321fu clocks: running` line gives, for the four
 domains, the clock the hardware runs, the clock asked for, the percent of time the busiest core was busy since the last
 report, and the ceiling: the clock asked for, or the highest one of the table for more than one core where the asked one
 is above it. The clock of a domain whose cores are all idle reads low. A busy domain under its ceiling is held down by
 the hardware: in three boots that began at about 92 degrees, was there in 32 of 34 reports at 94 or more, and kept the
-hottest sensor under 98 (2026-12-28). The kernel sets no CPU clock.
+hottest sensor under 98 (2026-12-28). With the first report the kernel asks once for the highest clock of cores 0 and 1
+their table has for both of them, 2265 MHz, by the write of Linux's `qcom-cpufreq-hw.c`. The firmware asks for 1689 MHz
+there and for the highest clocks of the other cores. A `tb321fu clocks: cores 0 and 1` line gives the clock asked for
+before and after, and with `tb321fu-small-cores=0` nothing is written. In the same way the kernel sets the clock of the
+L3 cache that all cores share: to the highest row of its table up to 2035 MHz, which Linux asks for beside the highest
+CPU clocks. The firmware leaves it at 1555 MHz. The block is `epss_l3` of Linux's `sm8650.dtsi`, and the write the one
+of its `osm-l3.c`. A `tb321fu clocks: l3` line gives the row asked for before and after, the clock before and after and
+the range of the table. `tb321fu-l3=0` leaves the clock as the firmware set it and only reads it.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
 `tour/tour.txt` from the payload's GPU addon, or with 2 to 6 `kept.txt`, `restart.txt`, `shutdown.txt`, `safari.txt` and
@@ -1606,18 +1616,18 @@ console), and no other stage takes that value. 7y-restart may carry `tb321fu-log
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` (USB console), `tb321fu-wifi=1` to 8, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-load alone
 carries `tb321fu-load=1`, with which the kept store's job runs the load program (USB console), and `autoreset=2400`, and
-it runs no log stream. All six may carry `fb-half-keep=0`, `tb321fu-app-protect=0` and `memory-outside=0` (Kernel), the
-first five also `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` and
-`tb321fu-memory-test=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s
-and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
-`data-reset=1`; the other four test stages start from the Data store it leaves, which takes an image with the same Data
-seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
-which this port could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two
-login jobs, and at 7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`,
-`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load
-also `tour/load.txt` and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives
-UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
-its `arguments`.
+it runs no log stream. All six may carry `fb-half-keep=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
+`tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also `tb321fu-kick=1`, `tb321fu-dock=1` and
+`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` and `tb321fu-memory-test=1` (Kernel), and all six carry
+`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
+is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
+from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
+stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
+check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
+kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
+`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
+(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -2195,10 +2205,11 @@ rate of `drivers/clk/qcom/clk-rcg2.c`, the clock and pin words of `drivers/clk/q
 `icc-rpmh.c` and `bcm-voter.c`, the banks' words, reset and fault reads of `drivers/iommu/arm/arm-smmu/arm-smmu.c` and
 `arm-smmu-impl.c`, and the page attributes of `drivers/iommu/io-pgtable-arm.c` and `drivers/iommu/dma-iommu.c`.
 
-`package/Heat.cpp` takes facts from three files of Linux v6.12 and no line of any: the addresses of the TSENS blocks and
+`package/Heat.cpp` takes facts from four files of Linux v6.12 and no line of any: the addresses of the TSENS blocks and
 the clock domains, the place of each sensor and the cores of each domain from `arch/arm64/boot/dts/qcom/sm8650.dtsi`,
 whose SPDX line names BSD-3-Clause, the status word's place and format from `drivers/thermal/qcom/tsens-v2.c`, and the
-clock registers and the table's format from `drivers/cpufreq/qcom-cpufreq-hw.c`, whose SPDX lines name GPL-2.0.
+clock registers and the table's format from `drivers/cpufreq/qcom-cpufreq-hw.c`, and the L3 clock's register from
+`drivers/interconnect/qcom/osm-l3.c`, whose SPDX lines name GPL-2.0.
 
 `package/wifi/Wifi.cpp`, `package/wifi/Wifi.h` and `vrmRead` in `package/gpu/Gpu.cpp` take facts from eight files of
 Linux commit 7475ea8b and no line of any: the switches, clock words and resets from `drivers/clk/qcom/gcc-sm8650.c` and

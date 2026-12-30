@@ -24,6 +24,8 @@ enum { kCpu, kGpu, kDdr };
 static const char *const kNames[kGroups] = {"cpu", "gpu", "ddr"};
 static const uint32_t kClockBytes = 0x1000, kEnable = 0x0, kRunning = 0x20, kControl = 0xb0, kTable = 0x100,
                       kVolts = 0x200, kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000;
+static const uint64_t kL3 = 0x17d90000;
+static const uint32_t kL3Vote = 0x90, kL3MostKhz = 2035200;
 
 struct Span {
     uint8_t group, block, first, last;
@@ -76,8 +78,8 @@ static_assert(coreOf(place(0, 5)) == 2 && coreOf(place(0, 14)) == 6 && coreOf(pl
 static_assert(rowKhz(0x40000000u | 164) == 3148800 && rowKhz(16) == 300000, "a table row's clock");
 static_assert(sensors() == 24, "ten sensors of cores 2 to 6, five of cores 7, 0 and 1, eight GPU, one DDR");
 
-static Window tsens, clocks[kClockDomains];
-static volatile bool mapped, clocked;
+static Window tsens, clocks[kClockDomains], l3;
+static volatile bool mapped, clocked, l3Mapped;
 static bool claimed;
 static uint32_t tables[kClockDomains][kRows], plain[kClockDomains];
 
@@ -218,6 +220,63 @@ static void tableRead(uint32_t domain)
     native_tb321fu_note(volts);
 }
 
+static bool raised(const char *argument)
+{
+    uint32_t wanted = 1;
+    PE_parse_boot_argn(argument, &wanted, sizeof(wanted));
+    return wanted;
+}
+
+static uint32_t l3Mhz(void)
+{
+    return __atomic_load_n(&l3Mapped, __ATOMIC_ACQUIRE) ? kXoKhz * (mmioRead(l3, kRunning) & 0xff) / 1000 : 0;
+}
+
+static void l3Raise(void)
+{
+    const bool wanted = raised("tb321fu-l3");
+    uint32_t table[kRows] = {}, rows = 0, top = 0;
+    if (!mapWindow(l3, kL3, kClockBytes, wanted) || !(mmioRead(l3, kEnable) & 1)) {
+        printf("tb321fu clocks: l3 not read\n");
+        return;
+    }
+    for (; rows < kRows; rows++) {
+        table[rows] = rowKhz(mmioRead(l3, kTable + 4 * rows));
+        if (rows && table[rows] == table[rows - 1]) {
+            break;
+        }
+        top = table[rows] <= kL3MostKhz && table[rows] > table[top] ? rows : top;
+    }
+    __atomic_store_n(&l3Mapped, true, __ATOMIC_RELEASE);
+    const uint32_t before = mmioRead(l3, kL3Vote), from = l3Mhz();
+    if (wanted && before < rows && table[before] < table[top]) {
+        mmioWrite(l3, kL3Vote, top);
+        barrier();
+        IODelay(1000);
+    }
+    printf("tb321fu clocks: l3 vote %u of %u, now %u, running %u to %u MHz, table %u to %u MHz\n", before, rows,
+           mmioRead(l3, kL3Vote), from, l3Mhz(), table[0] / 1000, table[rows - 1] / 1000);
+}
+
+static void smallCoresRaise(void)
+{
+    uint32_t top = 0;
+    while (top + 1 < kRows && tables[0][top] < plain[0]) {
+        top++;
+    }
+    const uint32_t before = votedMhz(0);
+    const bool sound = (mmioRead(clocks[0], kEnable) & 1) && plain[0] && tables[0][top] == plain[0];
+    const uint32_t cores = !sound ? 0 : mmioRead(clocks[0], kControl) & 1 ? kDomains[0].cores : 1;
+    for (uint32_t core = 0; core < cores; core++) {
+        const uint32_t row = mmioRead(clocks[0], kVoted + 4 * core);
+        if (row < top && tables[0][row]) {
+            mmioWrite(clocks[0], kVoted + 4 * core, top);
+        }
+    }
+    barrier();
+    printf("tb321fu clocks: cores 0 and 1 asked for %u MHz, now for %u\n", before, votedMhz(0));
+}
+
 static bool clocksReady(void)
 {
     static bool tried;
@@ -226,8 +285,9 @@ static bool clocksReady(void)
     }
     tried = true;
     bool ready = true;
+    const bool small = raised("tb321fu-small-cores");
     for (uint32_t domain = 0; ready && domain < kClockDomains; domain++) {
-        ready = mapWindow(clocks[domain], kDomains[domain].base, kClockBytes, false);
+        ready = mapWindow(clocks[domain], kDomains[domain].base, kClockBytes, small && !domain);
     }
     if (!ready) {
         printf("tb321fu clocks: not mapped\n");
@@ -236,6 +296,10 @@ static bool clocksReady(void)
     for (uint32_t domain = 0; domain < kClockDomains; domain++) {
         tableRead(domain);
     }
+    if (small) {
+        smallCoresRaise();
+    }
+    l3Raise();
     __atomic_store_n(&clocked, true, __ATOMIC_RELEASE);
     return true;
 }
@@ -306,8 +370,8 @@ int native_tb321fu_clock_row(char *row, size_t bytes)
         running[domain] = runningMhz(domain);
         asked[domain] = votedMhz(domain);
     }
-    snprintf(row, bytes, "[clock] running=%u %u %u %u asked=%u %u %u %u", running[0], running[1], running[2],
-             running[3], asked[0], asked[1], asked[2], asked[3]);
+    snprintf(row, bytes, "[clock] running=%u %u %u %u asked=%u %u %u %u l3=%u", running[0], running[1], running[2],
+             running[3], asked[0], asked[1], asked[2], asked[3], l3Mhz());
     return 1;
 }
 
