@@ -19,11 +19,19 @@ const RESIZES = {
 }
 const KEPT = { border: [RESIZES.border[0], 695000, 10000] }
 const USUAL_AT = 385000
+const MENU_AT = 406000
+const MENU_UNTIL = 407000
+const MENU_TAP = 408000
+const MENU_AFTER = 409000
+const MENU_LEVEL = 101
+const MENU_ITEM = [100, 106]
+const MENU_BAR_LEVEL = 24
 const WINDOW_AT = [419000, 457500]
 const WINDOW_WAIT = 7000
 const SETTINGS = 'com.apple.systempreferences'
 const PAGE = 'x-apple.systempreferences:com.apple.Desktop-Settings.extension'
 const PAGE_AT = 418200
+const ANY_PAGE = 'x-apple.systempreferences:'
 const BEFORE = 3000
 const AFTER = 1000
 const HOT = 900
@@ -264,9 +272,12 @@ function usual() {
     return now === USUAL ? said : `${said}, for this session in place of ${now}`
 }
 
+function windows() {
+    return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+}
+
 function placed(owners, layer) {
-    const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
-    const found = windows.find((window) => owners.includes(window.kCGWindowOwnerPID) &&
+    const found = windows().find((window) => owners.includes(window.kCGWindowOwnerPID) &&
         window.kCGWindowLayer === layer && window.kCGWindowBounds.Width > 400)
     const place = found && found.kCGWindowBounds
     return place ? [place.X, place.Y, place.Width, place.Height].map(Math.round) : null
@@ -279,6 +290,38 @@ function point(place) {
 function settings() {
     return ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier(SETTINGS))
         .map((app) => app.processIdentifier)
+}
+
+function menuOver([x, y], wide) {
+    return windows().some((window) => {
+        const { X, Y, Width, Height } = window.kCGWindowBounds
+        return window.kCGWindowLayer > MENU_BAR_LEVEL && Width < wide / 2 && x >= X && x < X + Width && y >= Y &&
+            y < Y + Height
+    })
+}
+
+function menu() {
+    sleepUntil(MENU_AT)
+    point([0, 0, 1, 1])
+    const { width, height } = $.NSScreen.mainScreen.frame.size
+    let open = menuOver(MENU_ITEM, width)
+    while (!open && uptime() < MENU_UNTIL) {
+        sleepUntil(uptime() + 250)
+        open = menuOver(MENU_ITEM, width)
+    }
+    if (open) {
+        point([0, 0, Number(width), Number(height)])
+        open = uptime() < MENU_TAP
+    }
+    sleepUntil(MENU_AFTER)
+    point([0, 0, 1, 1])
+    if (open && !menuOver(MENU_ITEM, width)) {
+        return 'tapped'
+    }
+    if (!$.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(ANY_PAGE))) {
+        throw new Error('System Settings did not open')
+    }
+    return open ? 'still open' : 'not open'
 }
 
 function page() {
@@ -392,11 +435,26 @@ function run(argv) {
         if (handler.isNil() || ObjC.unwrap(handler.lastPathComponent) !== 'System Settings.app') {
             throw new Error('System Settings does not take the page')
         }
+        const wide = Number($.NSScreen.mainScreen.frame.size.width)
+        if (menuOver(MENU_ITEM, wide)) {
+            throw new Error('a menu is open')
+        }
+        const small = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
+            $.NSMakeRect(0, $.NSScreen.mainScreen.frame.size.height - 330, 260, 300), 0, 2, false)
+        small.releasedWhenClosed = false
+        small.level = MENU_LEVEL
+        small.orderFrontRegardless
+        sleepUntil(uptime() + 500)
+        const over = menuOver(MENU_ITEM, wide)
+        small.orderOut($())
+        small.close
+        if (!over) {
+            throw new Error('a window at the level of a menu is not found')
+        }
         const shown = open('small')
         try {
             sleepUntil(uptime() + 500)
             const place = placed([$.NSProcessInfo.processInfo.processIdentifier], LEVEL)
-            const wide = Number($.NSScreen.mainScreen.frame.size.width)
             if (!place || place[2] !== wide) {
                 throw new Error(`the own window reads ${place}, the screen is ${wide} wide`)
             }
@@ -412,9 +470,10 @@ function run(argv) {
     }
     const first = number === 1 ? [] : [told('usual', usual)]
     if (number > 2) {
+        const menus = number === 3 ? [told('menu', menu)] : []
         const pages = number === 3 && TURNED ? [told('page', page)] : []
-        const windows = number === 3 ? WINDOW_AT.map((at) => told('window', () => aimed(at))) : []
-        return save([...first, ...pages, ...windows].join(', '))
+        const places = number === 3 ? WINDOW_AT.map((at) => told('window', () => aimed(at))) : []
+        return save([...first, ...menus, ...pages, ...places].join(', '))
     }
     const kept = number === 2
     const plan = kept ? KEPT : RESIZES
