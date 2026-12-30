@@ -41,6 +41,8 @@ TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width
              'SMMU VA64 bypass readback', 'SMMU stream context readback', 'SMMU stream mapping readback',
              'touch tables', 'touch table build', 'touch context encode', 'touch asid in use', 'SMMU ACTLR readback',
              'SMMU TLB sync', 'SMMU context readback', 'touch table walk')
+NATIVE, DATA_LEAST = 'com.apple.kernel', 32768
+ROOMS = (('__DATA', '__DATA'), ('__TEXT', '__PRELINK_TEXT'), ('__LASTDATA_CONST', '__DATA_CONST'), ('__KLD', None))
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0', b'NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n',
@@ -141,7 +143,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n',
            b'[heat] cpu=%d gpu=%d most=%d of=%s%u at=%u over=%u\0', b'tb321fu-load\0',
            b'[clock] running=%u %u %u %u asked=%u %u %u %u\0',
-           b'tb321fu heat: not mapped\n', b'tb321fu clocks: not mapped\n',
+           b'tb321fu heat: not mapped\n',
+           b'tb321fu tables: no memory for the rows of the log, %u bytes\n', b'tb321fu clocks: not mapped\n',
            b'tb321fu clocks: domain %u cores %02x, enabled %u control %08x, table %u rows %u boost, %u to %u MHz\n',
            b'tb321fu clocks: domain %u from row %u, %u %u %u %u %u %u %u %u MHz\n',
            b'clocks domain %u, mV\0',
@@ -700,6 +703,42 @@ def level_words(source):
     return found, rows, words
 
 
+def named_segments(data, base):
+    at = base + 32
+    for _ in range(struct.unpack_from('<I', data, base + 16)[0]):
+        command, size = struct.unpack_from('<II', data, at)
+        if command == 0x19:
+            name = bytes(data[at + 8:at + 24]).rstrip(b'\0').decode()
+            sections = [at + 72 + 80 * index for index in range(struct.unpack_from('<I', data, at + 64)[0])]
+            yield (name, *struct.unpack_from('<QQ', data, at + 24), sections)
+        at += size
+
+
+def native_rooms(data):
+    entries = fileset_entries(data)
+    roots = {name: (start, start + size) for name, start, size, _ in named_segments(data, 0)}
+    kept = sorted(start for name, (_, base) in entries.items() if name != NATIVE
+                  for segment, start, size, _ in named_segments(data, base) if size and segment != '__LINKEDIT')
+    native = {name: (start, start + size, sections)
+              for name, start, size, sections in named_segments(data, entries[NATIVE][1])}
+    rooms = {}
+    for name, root in ROOMS:
+        start, end, sections = native[name]
+        spans = [(sum(struct.unpack_from('<QQ', data, at + 32)), at) for at in sections
+                 if struct.unpack_from('<Q', data, at + 40)[0]]
+        last, section = max(spans) if spans else (end, None)
+        limit = min([at for at in kept if at >= start] + [roots[root][1]]) if root else roots['__DATA'][0]
+        rooms[name] = limit - last, section
+    return rooms
+
+
+def room_failures(data):
+    free = native_rooms(data)['__DATA'][0]
+    return [] if free >= DATA_LEAST else [
+        f'the native __DATA has {free} bytes left before the first kext\'s, fewer than {DATA_LEAST}: allocate large '
+        'tables at start']
+
+
 def failures(data, table, key, headers):
     found = [f'{name} is not defined in the kernel' for name in DEFINED if name not in table]
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
@@ -734,7 +773,7 @@ def failures(data, table, key, headers):
         elif not sites:
             found.append(f'{function} makes no call to {callee}')
     found += window_failures(data, table)
-    found += pool_failures(data, table)
+    found += pool_failures(data, table) + room_failures(data)
     repeated, whole, single = tlb_flushes(data)
     if not repeated or not whole or single:
         found.append(f'{repeated} TLB flushes end with the second TLBI of tb321fu-repeat-tlbi.patch, {whole} full ones '
@@ -788,6 +827,14 @@ def main():
         changed = touch.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')
         if not pin_failures(changed, TOUCH_PIN, TOUCH_SOURCE.name):
             raise SystemExit(f'the check takes a {TOUCH_SOURCE.name} with another size of {pin[0]} than the pin')
+    rooms = native_rooms(data)
+    free, section = rooms['__DATA']
+    size = struct.unpack_from('<Q', data, section + 40)[0]
+    struct.pack_into('<Q', data, section + 40, size + free - DATA_LEAST + 1)
+    red = room_failures(data)
+    struct.pack_into('<Q', data, section + 40, size)
+    if not red:
+        raise SystemExit(f'the check takes a kernel with {DATA_LEAST - 1} bytes left behind the native __DATA')
     once = data.replace(struct.pack('<I', REPEAT_TLBI), struct.pack('<I', DSB_ISH))
     if not any('second TLBI' in line for line in failures(once, table, key, headers)):
         raise SystemExit('the check takes a kernel whose TLB flushes have one TLBI')
@@ -912,6 +959,8 @@ def main():
         struct.pack_into('<I', data, at, word)
     if f'{probe} calls {loads[0]} after {pre}' not in red:
         raise SystemExit(f'the check takes a kernel whose {probe} calls {loads[0]} inside its registration window')
+    print('native segments, bytes left: ' + ', '.join(f'{name} {free}' for name, (free, _) in rooms.items()) +
+          f'; __DATA under {DATA_LEAST} refused')
     print('symbols: ' + ', '.join(DEFINED) + ' defined; ' + ', '.join(ABSENT) + ' and _boot_reset_* absent')
     print('_PE_builtin_boot_args: the one weak default, an empty string, so the kernel carries no built in arguments; '
           'a changed first byte refused')

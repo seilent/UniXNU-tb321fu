@@ -6,6 +6,8 @@
 #include <mach/mach_types.h>
 #include <mach/shared_region.h>
 #include <mach/thread_status.h>
+#include <kern/kalloc.h>
+#include <kern/startup.h>
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <kdp/kdp_dyld.h>
@@ -19,6 +21,7 @@
 #define TRACE_SKIPS 8
 #define TRACE_CHUNK 110
 #define TRACE_TEXT 256
+#define TRACE_COMMANDS 32768
 
 struct trace_image {
 	uint64_t load;
@@ -31,14 +34,32 @@ struct trace_image {
 void native_initproc_trace(proc_t p);
 void native_crash_exit_trace(proc_t p);
 
-static struct trace_image images[TRACE_IMAGES];
+static struct trace_image *images;
 static unsigned image_count;
 static uint64_t cache_base;
-static uint8_t commands[32768] __attribute__((aligned(8)));
+static uint8_t *commands;
 static char path_buf[MAXPATHLEN];
 static char text_buf[TRACE_TEXT + 1];
 static const char *trace_name;
 static uint32_t trace_busy, crash_exit_traced;
+
+__startup_func
+static void
+trace_tables(void)
+{
+	unsigned initproc = 0, crash = 0;
+	(void)PE_parse_boot_argn("initproc-trace", &initproc, sizeof(initproc));
+	(void)PE_parse_boot_argn("crash-trace", &crash, sizeof(crash));
+	if (initproc != 1 && crash != 1) {
+		return;
+	}
+	images = kalloc_data(TRACE_IMAGES * sizeof(*images), Z_NOPAGEWAIT | Z_ZERO);
+	commands = kalloc_data(TRACE_COMMANDS, Z_NOPAGEWAIT | Z_ZERO);
+	if (!images || !commands) {
+		printf("tb321fu tables: no memory for the traces of a process\n");
+	}
+}
+STARTUP(EARLY_BOOT, STARTUP_RANK_FOURTH, trace_tables);
 
 static void
 trace_text(const char *head, char *text)
@@ -74,7 +95,7 @@ trace_image_read(struct trace_image *image)
 	if (copyin((user_addr_t)image->load, &header, sizeof(header)) != 0 || header.magic != MH_MAGIC_64) {
 		return "header unreadable";
 	}
-	if (header.sizeofcmds > sizeof(commands)) {
+	if (header.sizeofcmds > TRACE_COMMANDS) {
 		return "load commands past the buffer";
 	}
 	if (copyin((user_addr_t)(image->load + sizeof(header)), commands, header.sizeofcmds) != 0) {
@@ -121,6 +142,10 @@ trace_images_load(uint64_t infos_address)
 	struct user64_dyld_all_image_infos infos;
 	image_count = 0;
 	cache_base = 0;
+	if (!images || !commands) {
+		printf("%s: no memory for the images\n", trace_name);
+		return;
+	}
 	if (!infos_address || copyin((user_addr_t)infos_address, &infos, sizeof(infos)) != 0) {
 		printf("%s: no dyld image infos at %#llx\n", trace_name, infos_address);
 		return;

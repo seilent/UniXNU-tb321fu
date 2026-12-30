@@ -6,6 +6,7 @@
 #include <pexpert/pexpert.h>
 #include <sys/errno.h>
 #include "Heat.h"
+#include "Rows.h"
 #include "gpu/Gpu.h"
 #include "TourScript.h"
 
@@ -35,6 +36,7 @@ extern "C" void native_tb321fu_tasks_held(const char *when);
 extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
+extern char (*native_tb321fu_rows)[RowBytes];
 }
 
 static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt",
@@ -44,8 +46,7 @@ static const char *scriptName;
 static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
-static const size_t kRowBytes = 480;
-static const uint32_t kRows = 64, kNotes = 180, kHeldEarlyMs = 70000, kHeldMs = 100000;
+static const uint32_t kHeldEarlyMs = 70000, kHeldMs = 100000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -55,10 +56,7 @@ struct Counts {
     int priority;
 };
 
-static char markRows[kRows][kRowBytes];
-static uint32_t markRowCount;
-static char noteRows[kNotes][kRowBytes];
-static uint32_t noteCount;
+static uint32_t markRowCount, noteCount;
 
 static tour::Script script;
 static const tour::Step *touching;
@@ -159,7 +157,7 @@ static void markLines(const char *name, const Counts &from, const Counts &to, ui
 
 static void mapRows(const char *name, const Counts &from, const Counts &to)
 {
-    char row[kRowBytes];
+    char row[RowBytes];
     uint32_t drops = 0;
     for (unsigned index = 2; index < 9; index++) {
         drops += static_cast<uint32_t>(to.maps[index] - from.maps[index]);
@@ -181,7 +179,7 @@ static void mapRows(const char *name, const Counts &from, const Counts &to)
 
 static void heatRow(const char *name, const tb321fu::HeatWatch &watch)
 {
-    char row[kRowBytes];
+    char row[RowBytes];
     const tb321fu::HeatPoint &first = watch.first, &last = watch.last;
     snprintf(row, sizeof(row), "%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over "
              "%d %u", name, first.group, first.place >> 8, first.place & 0xff, first.heat, last.group,
@@ -364,20 +362,22 @@ static void heldMain(void *, wait_result_t)
 void native_tb321fu_mark_row(const char *row)
 {
     const uint32_t count = markRowCount;
-    strlcpy(markRows[count % kRows], row, kRowBytes);
-    __atomic_store_n(&markRowCount, count + 1, __ATOMIC_RELEASE);
+    if (native_tb321fu_rows) {
+        strlcpy(native_tb321fu_rows[count % MarkRows], row, RowBytes);
+        __atomic_store_n(&markRowCount, count + 1, __ATOMIC_RELEASE);
+    }
     printf("tb321fu mark: %s\n", row);
 }
 
 uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
 {
-    const uint32_t count = __atomic_load_n(&markRowCount, __ATOMIC_ACQUIRE), kept = count < kRows ? count : kRows;
+    const uint32_t count = __atomic_load_n(&markRowCount, __ATOMIC_ACQUIRE), kept = count < MarkRows ? count : MarkRows;
     const uint32_t noted = __atomic_load_n(&noteCount, __ATOMIC_ACQUIRE);
-    const uint32_t all = kept + (noted < kNotes ? noted : kNotes), at = all ? index % all : 0;
+    const uint32_t all = kept + (noted < NoteRows ? noted : NoteRows), at = all ? index % all : 0;
     if (at < kept) {
-        snprintf(row, bytes, "[mark] %s", markRows[(count - kept + at) % kRows]);
+        snprintf(row, bytes, "[mark] %s", native_tb321fu_rows[(count - kept + at) % MarkRows]);
     } else if (all) {
-        snprintf(row, bytes, "[note] %s", noteRows[at - kept]);
+        snprintf(row, bytes, "[note] %s", native_tb321fu_rows[MarkRows + at - kept]);
     }
     return all;
 }
@@ -387,11 +387,15 @@ int native_tb321fu_note(const char *text)
     if (!text[0]) {
         return EINVAL;
     }
+    if (!native_tb321fu_rows) {
+        printf("tb321fu note: %s\n", text);
+        return ENOMEM;
+    }
     const uint32_t at = __atomic_fetch_add(&noteCount, 1, __ATOMIC_ACQ_REL);
-    if (at >= kNotes) {
+    if (at >= NoteRows) {
         return ENOSPC;
     }
-    strlcpy(noteRows[at], text, sizeof(noteRows[at]));
+    strlcpy(native_tb321fu_rows[MarkRows + at], text, RowBytes);
     printf("tb321fu note: %s\n", text);
     return 0;
 }

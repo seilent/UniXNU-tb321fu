@@ -1039,7 +1039,7 @@ def main():
                 gpu_source.with_name('Gpu.h'), metal_source, heat_source, heat_source.with_name('Heat.h'), tour_source,
                 tour_source.with_name('TourScript.h'), wifi_source, wifi_source.with_name('Wifi.h'), pcie_source,
                 pcie_source.with_name('PcieWords.h'), tasks_source,
-                tasks_source.with_name('FrameReports.h'), picture_source,
+                tasks_source.with_name('FrameReports.h'), tasks_source.with_name('Rows.h'), picture_source,
                 picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
                 *sorted(headers.glob('*.h')), *sorted((hid_headers / 'IOHIDFamily').glob('*.h')),

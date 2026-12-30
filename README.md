@@ -322,6 +322,16 @@ that has not come after 12 s, the thread makes the call itself, without the unmo
 print its length, since what macOS does with a power key here is not known. `package/PowerKey.h` holds the rule, and
 `scripts/ufs-cases/PowerKey.cpp` runs it at every build. Each step prints a `tb321fu key:` line.
 
+The kernel's own `__DATA` lies between the start of the collection's `__DATA` and the first kept kext's, and has
+2,637,824 bytes there. XnuPrelink stops when it needs more. So a table or buffer of over 16 KiB is no static array: a
+`STARTUP` function allocates it before IOKit starts to match, with `Z_NOPAGEWAIT`, and only with the argument that needs
+it when there is one. The mark and note rows of the log, the list of the `waits` notes and the tables of the initproc
+and crash traces are made this way, since nothing writes to them before that. Without memory for them the kernel prints
+`tb321fu tables: no memory` and runs on: marks and notes are then in the kernel log alone, and `kern.tb321fu_note`
+answers `ENOMEM`. The USB console's ring, the panic text and the storage driver's buffer stay static, since they are
+used before that or in a panic. The kernel check prints the bytes left behind each of the kernel's segments and refuses
+a kernel with fewer than 32 KiB behind `__DATA`.
+
 `tb321fu-prelink-text-hint.patch` maps the kernel's `__TEXT` without the contiguous hint when it overlaps
 `__PRELINK_TEXT`: `arm_vm_prot_finalize` maps all of `__PRELINK_TEXT` again, unhinted, on live tables.
 

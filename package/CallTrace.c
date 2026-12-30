@@ -4,6 +4,8 @@
 #include <sys/proc_internal.h>
 #include <sys/signalvar.h>
 #include <sys/syscall.h>
+#include <kern/kalloc.h>
+#include <kern/startup.h>
 #include <os/atomic_private.h>
 #include <pexpert/pexpert.h>
 
@@ -29,17 +31,31 @@ void native_failed_lookup(const char *path, size_t size, int error);
 void native_failed_calls_print(proc_t p, int signal);
 
 static const char traced[] = "usermanagerd";
-static struct failed_call calls[CALLS];
-static struct failed_lookup lookups[LOOKUPS];
+static struct failed_call *calls;
+static struct failed_lookup *lookups;
 static unsigned call_count, lookup_count;
+
+__startup_func
+static void
+trace_tables(void)
+{
+	unsigned enabled = 0;
+
+	if (!PE_parse_boot_argn("crash-trace", &enabled, sizeof(enabled)) || enabled != 1) {
+		return;
+	}
+	calls = kalloc_data(CALLS * sizeof(*calls), Z_NOPAGEWAIT | Z_ZERO);
+	lookups = kalloc_data(LOOKUPS * sizeof(*lookups), Z_NOPAGEWAIT | Z_ZERO);
+	if (!calls || !lookups) {
+		printf("tb321fu tables: no memory for the failed calls\n");
+	}
+}
+STARTUP(EARLY_BOOT, STARTUP_RANK_FOURTH, trace_tables);
 
 static int
 trace_wanted(proc_t p)
 {
-	unsigned enabled = 0;
-
-	return strncmp(p->p_comm, traced, sizeof(p->p_comm)) == 0 &&
-	       PE_parse_boot_argn("crash-trace", &enabled, sizeof(enabled)) && enabled == 1;
+	return calls && lookups && strncmp(p->p_comm, traced, sizeof(p->p_comm)) == 0;
 }
 
 void
