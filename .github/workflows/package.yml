@@ -975,7 +975,7 @@ jobs:
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'if [ "$1" = -n ]; then echo 41; echo 2; else printf "%s\n" "$1" >>"$NOTES"; fi' >"$work/note"
           slid='; shared cache pages slid, errors: 41,2'
-          for name in note bounded wait_until kick_notes log_tools dock_ask dock_again login_notes slid_pages data_note \
+          for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_again login_notes slid_pages data_note \
             store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
             file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
@@ -1067,10 +1067,11 @@ jobs:
           pkill -f "^$work/bin/guidedbrowsingd\$"
           sudo env NOTES="$work/notes" boot=$(($(date +%s) - 220)) sh -c '. "$1"; dock_again' notes "$work/notes.sh"
           asked='rc 0, LaunchServices has (default|cryptex|elsewhere), Info\.plist readable, kind [^,;]+'
-          grep -F 'kept, dock ' "$work/notes" | tail -n 9
+          grep -F 'kept, dock ' "$work/notes" | tail -n 20
           grep -Eq "kept, dock restart: before $asked; pid [0-9]+ to [0-9]+, [0-9]+ s; after $asked\$" "$work/notes"
           grep -Eq 'kept, dock log: log stream rc [0-9]+, reader rc 0$' "$work/notes"
           grep -Eq 'kept, dock log: [1-9][0-9]* messages of the Dock, [0-9]+ of others on Safari$' "$work/notes"
+          grep -Eq 'kept, dock log: bookmarks [0-9]+ in [0-9]+ ways$' "$work/notes"
           sed "s#sh $work/log#/usr/bin/log show#" "$work/notes.sh" >"$work/safari.sh"
           sudo env NOTES="$work/safari" boot=$(($(date +%s) - 407)) sh -c '. "$1"; safari_notes' notes "$work/safari.sh"
           sudo pkill -x Safari || true
@@ -1115,8 +1116,9 @@ jobs:
             '"usedImages": [{"name": "indexer", "path": "/Users/one/indexer"}, {"name": "libdispatch.dylib"}]}' \
             >"$reports/indexer-2026-12-30-033500.ips"
           touch -t 202612300335 "$reports/indexer-2026-12-30-033500.ips"
-          printf '%s\n' "$head" '{"procName": "helper", "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV",' \
-            '"subtype": "KERN_INVALID_ADDRESS at 0x10"}, "threads": []}' >"$work/user/helper-2026-12-30-033000.ips"
+          printf '%s\n' "$head" '{"procName": "helper", "exception": {"type": "EXC_BREAKPOINT", "signal": "SIGTRAP",' \
+            '"subtype": "KERN_INVALID_ADDRESS at 0x10"}, "faultingThread": 0, "asi": {"One": ["no host at /Users/one/x", "end"]},' \
+            "\"threads\": [{\"threadState\": {\"x\": [{\"value\": 10}$(printf ', {"value": %d}' $(seq 1 28))]}}]}" >"$work/user/helper-2026-12-30-033000.ips"
           touch -t 202612300330 "$work/user/helper-2026-12-30-033000.ips"
           printf '%s\n' "$head" '{"procName": "cut", ' >"$work/user/cut one-2026-12-30-032000.ips"
           touch -t 202612300320 "$work/user/cut one-2026-12-30-032000.ips"
@@ -1125,7 +1127,8 @@ jobs:
             "$rows 12-30 03:35 indexer, libdispatch below, of 8 frames: 6 seven" \
             "$rows 12-30 03:35 indexer said BUG IN CLIENT: one | two; x0 fffffffffffffffd 1 2 3 4 5 6 7 8 9 a b" \
             "$rows 12-30 03:35 indexer x12 c d e f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c" \
-            "$rows 12-30 03:30 helper, SIGSEGV, EXC_BAD_ACCESS, KERN_INVALID_ADDRESS at 0x10: no frames" \
+            "$rows 12-30 03:30 helper, SIGTRAP, EXC_BREAKPOINT, KERN_INVALID_ADDRESS at 0x10: no frames" \
+            "$rows 12-30 03:30 helper said One: no host at ~ | end; x0 a 1 2 3 4 5 6 7 8" \
             "$rows 12-30 03:20 cut one, report not readable" >"$work/expected"
           crashes | diff "$work/expected" -
           for name in fourth fifth; do
@@ -1264,7 +1267,7 @@ jobs:
           export TZ=UTC
           boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s)
           NOTES=$work/notes boot=$boot sh -c '. "$1"; safari_log "$boot" 812:GPU' notes "$work/notes.sh"
-          unset TZ boot
+          unset TZ
           rows='kern.tb321fu_note=kept, safari'
           printf '%s\n' "$rows: log show rc 0, reader rc 0" "$rows sandbox 4 refusals in 3 kinds, GPUBundles 1" \
             "$rows sandbox; x1 GPU file-read-data GPUBundles; x2 WebContent mach-lookup com.apple.one.two; $(
@@ -1272,6 +1275,29 @@ jobs:
             "$rows driver 1 of 1; 47 s x1 GPU: nmv2-err #1: no pipeline" \
             "$rows kinds 2 of 2; 48 s x1 WebContent: Loading %{private}@ took far too lon, NSOSStatusErrorDomain -10814; $(
             )49 s x1 WebContent: WebProcess exits for %{private}@" | diff - "$work/notes"
+          rm "$work/notes"
+          step() { entry "$1" Debug /a/Marks "$3" "$3" | sed "s/^{/{\"threadID\":$2,/"; }
+          {
+            for thread in 1 2 3; do
+              step 44.000000 "$thread" 'STARTING RESOLUTION of one'
+              step 44.000000 "$thread" 'looking at the volumes'
+              [ "$thread" != 3 ] || step 45.000000 3 'the volume is not there'
+              [ "$thread" = 3 ] || step 45.000000 "$thread" 'the item is there'
+              step 45.000000 "$thread" 'done with the item'
+            done
+            entry 45.000000 Default /a/Dock 'Adding tile: x' 'Adding tile: %@'
+            entry 45.000000 Default /a/One 'no Safari here' 'no %{public}@ here at all' /a/one
+          } >"$work/stream"
+          export TZ=UTC
+          NOTES=$work/notes boot=$boot sh -c '. "$1"; dock_log "$2" 0' notes "$work/notes.sh" "$work/stream"
+          unset TZ boot
+          rows='kern.tb321fu_note=kept, dock log:'
+          printf '%s\n' "$rows log stream rc 0, reader rc 0" "$rows 13 messages of the Dock, 1 of others on Safari" \
+            "$rows bookmarks 3 in 2 ways" "$rows bookmark way x2 at 44 s ends: 4; looking at the volumes; the item is there; $(
+            )done with the item" "$rows bookmark way x1 at 44 s ends: 4; looking at the volumes; the volume is not there; $(
+            )done with the item" "$rows bookmark way x1 at 44 s alone has 1; the volume is not there" \
+            "$rows bookmark way x1 at 44 s lacks 1; the item is there" "$rows kinds 1 of 1; 45 s x1 Dock: Adding tile: %@" \
+            "$rows others 1 of 1; 45 s x1 one: no %{public}@ here at all" | diff - "$work/notes"
           rows='kern.tb321fu_note=kept, container deletions:'
           printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
             '2026-12-29 12:00:01.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] ready' \

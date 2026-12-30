@@ -1432,7 +1432,7 @@ still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `n
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 120 of them, 21 for the report
 with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, up to 40 of the waits at 70
-and 100 s (Kernel) and 57 of the kept store's job (below), 8 more with `tb321fu-dock=1` and up to 29 more with
+and 100 s (Kernel) and 57 of the kept store's job (below), 20 more with `tb321fu-dock=1` and up to 29 more with
 `tb321fu-tour=5`, which the log window's slots repeat as `[note]` rows. Past 120 the last ones are lost. The job reads
 four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and
 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints printable
@@ -1499,97 +1499,104 @@ LaunchServices has Safari, as `default`, `cryptex` or `elsewhere`, whether the `
 read, and the kind macOS gives that path. Without a first answer the Dock is left alone. For 30 s from just before the
 Dock's end `log stream` also reads the Dock's messages down to debug level, and those of other programs that name
 Safari, with no log setting changed. The `dock log:` notes give their numbers and up to twelve kinds of the Dock's,
-those on tiles, icons, bookmarks and addresses first, and six of the others: seconds, number, program, fixed text, and
-the error's domain and code. macOS hides most names in them, so a kind does not tell which tile it is about. With
-`tb321fu-tour=5` the job writes a page of its own to `/Users/Shared/tb321fu-page.html` and opens it in Safari at 410 s
-with `open` as the logged in user, not through the Dock. The page asks for no network and has three fields: a white
-square that moves on blue by CSS, a 2D canvas, green with a white square that moves, and a WebGL canvas, green when it
-works, red when Safari gives no WebGL or takes it away, and black when the script did not run or nothing was drawn. The
-first `safari:` note, at 440 s, gives the result of `open`, whether Safari runs and is in front, and the number and size
-of its windows. `safari processes:` lists Safari and all processes of WebKit with process id, state and first second,
-read once a second from 408 s on, with the last second of each that ended. A process that starts and ends between two
-reads does not show. `safari metal:` gives the opens of the GPU driver since about 408 s from the kernel's own report,
-which the job reads every few seconds: how many the kernel counted for all programs and how many of them were read, then
-those of Safari and WebKit with the answer of the MAC policies (`macf 0` for allowed), and the submits and allocations
-of each process the kernel has a row for. With fewer read than counted a missing open proves nothing. From macOS's log
-the `safari sandbox` notes count the messages about the sandbox's refusals by program, action and target, those of
-`/Library/GPUBundles` first. No such message does not prove that nothing was refused, since a sandbox rule can refuse
-without one. `safari messages` counts the messages of each process, `safari driver` gives those of the Metal bundle, and
-`safari kinds` up to twelve kinds, errors on the GPU and ended processes first, as fixed text with the error's domain
-and code and no address. The reading ends 84 s after 440 s at the latest. When Safari or WebKit wrote a crash report
-since, the `crash:` notes below come once more. The page is then deleted. With `tb321fu-stress=1` it runs
-`package/stress/stress.c` for 60 s from 240 s of uptime on, which looks for memory errors in pages of its own, with
-threads kept on each core (Kernel). For 14 s one thread writes to one page, 4 KiB on this kernel, while another makes
-the page read only and reads it again and again: a word that still changes is a late write. Each round starts once the
-writer has written again. For the next 14 s the second thread takes a copy on write of the page instead, and a change in
-the copy is a late write. In both tests each core writes against each other core for one second, and a write the writer
-itself no longer finds is a lost one. In the last 32 s a second program, on all cores, raises counters under
-`os_unfair_lock` and in `dispatch_sync`, and gives serial queues blocks that check their number and their order. One
-block in four has a QoS class of its own, so libdispatch changes the QoS of the thread that runs it, and the program
-crashes when XNU refuses that. The threads that queue the blocks change their own QoS too, and all of them compare their
-thread's port name with the one XNU gives. In a fourth part all cores use `dispatch_sync`, and once in 16 rounds
-`dispatch_async`, on three serial queues, two of which target the third, so only one block may run at a time. After a
-crash, a hang or a stop while busy the second program starts again with another part. A hang means that it gave no
-result for 5 s and used under 5 ms of processor time in them. A program that works on without a result is stopped after
-20 s, or 5 to 10 s after the end, and counted as stopped while busy. Up to 320 more processes run beside the tests the
-whole time, each for about 2 s. They check their own memory, so new address spaces start all the time. The `stress:`
-notes hold counts alone: the rounds of each core from core 0 on, the errors, and for up to twelve pairs of cores the
-writer, the other core and the number, then the processes and how the second program ended. A process ended by signal 9
-can also be macOS short of memory. The last note tells the page size and the bytes tested at once, how often XNU refused
-a QoS and a name differed, whether the second TLBI was on, and how many threads were not on their core, and with more
-than 0 of these the core numbers do not hold. A line `rc 142` means the program was stopped after 75 s, and `rc 2`
-follows a line with what failed. At 125 s it also reads the messages of the Dock and of the widget service `chronod`
-from macOS's log, for 64 s at most. The first `dock errors:` note gives the result codes of `log show` and of the
-reader, and for the first 120 s after the boot the number of the Dock's messages and how many of them are errors. With a
-code other than 0 the numbers may be too low. Up to ten kinds of errors follow, those about Safari first: the second of
-the first one and their number, the library, the fixed text of the message, up to 90 characters, and the error's domain
-and code. Nothing else of what the message fills in is noted. The first `widgets:` note counts the messages of `chronod`
-up to 75 s, gives the seconds of the first and the last, and counts those of the subsystems `com.apple.chrono` and
-`com.apple.WidgetKit` by category. The `failed` and `kinds` notes go to 120 s and give the seconds of the first and the
-last message of a kind, their number and the first one's text: up to three kinds of failures, then up to twelve kinds
-that speak of extensions, descriptors, a stale list, reloads, requests or answers, in order of time. A request for
-descriptors with no answer to it points to a lost answer when the first `kinds` note shows all kinds (`4 of 4`) and `log
-show` ended with 0. No request at all proves nothing alone, since debug messages are not read. The `last` note holds the
-last three messages up to 75 s. Texts are cut at 66 or 84 characters, and paths of users up to the first space, quoted
-text other than an identifier of Apple's, mail addresses, long numbers and the names of the account and the computer are
-replaced by `~` or `#`. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files of
-`/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and the
-Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
-cannot read count as errors. The `crash:` notes hold the newest crash report of up to four programs, reports of earlier
-boots included: the date, the program, the signal, the exception and the first six functions of the thread that crashed,
-each with its library, or the offset in the library when the report has no name for it. Library names are cut at 16
-characters and function names at 26. For a crash inside libdispatch one more note gives the number of functions on that
-thread and names libdispatch's own below the first six, up to 44 characters each, with their places counted from 0, or
-`none`, and two more hold the reason libdispatch gives, up to 140 characters, and the registers x0 to x28 of the thread,
-or one when the report has no registers. Nothing else of a report is noted. A report without an exception is skipped,
-and one that cannot be read has only its date and the program. With no crash to tell, one note gives the number of
-programs with reports. The reader is stopped after 12 s at the latest. When it fails, its result code comes first. The
-`dock:` note tells about Safari's tile in the first user's saved Dock, within 22 s: the file type and the path it holds
-and whether that path is there, whether macOS's default path is, where LaunchServices has Safari for root, where a new
-bookmark of the default path leads, and the path the tile's bookmark holds and where it leads. When the script behind
-the note crashes, the note keeps what it had read, and the notes after it follow. `default` stands for the default path,
-`cryptex:` for `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads
-`elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon
-Containers` of each user and of root with the list of the last start and notes how many are gone, have another inode or
-are new, with the names of the first two kinds, the errors and the folders read. The list is
-`/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it is. Then
-it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file, how
-often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
-messages and the result of `log show` follow. With 0 for the first two and a result of 0 the log holds neither message,
-which does not show whether the file was read. Last at this time it notes how many of `containermanagerd`'s messages are
-about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends
-after 32 s at the latest and the log queries after 42 and 110 s. At 430 s of uptime, before the long scroll of
-`wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages swapped in
-and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time since they
-started, added up by name. Without `fb-turn` and `tb321fu-heat-test=` it looks at 454 s, after the marks of
-`restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at
-most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
-everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
-and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
-writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
-5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
-at 780 s when the menu of the test script did not. The package run checks that the job does nothing without one of those
-arguments.
+without those of the library that resolves bookmarks and with those on tiles, icons and addresses first, and six of the
+others: seconds, number, program, fixed text, and the error's domain and code. macOS hides most names in them, so a kind
+does not tell which tile it is about. The way each bookmark is resolved is therefore told apart by its messages: a `dock
+log: bookmarks` note gives the number of resolutions and of the different ways, that is sets of kinds of messages of the
+same thread and library in the 5 s after `STARTING RESOLUTION`. For the most common way and the three rarest a note
+gives how often it came, its number of kinds and its last three, and for a rarer one two more the kinds that it alone
+has and those it lacks, three of each. A rare way can be the tile that differs, but also a resolution cut short or other
+work of the library on the same thread. One that only lacks kinds may be cut short. With `tb321fu-tour=5` the job writes
+a page of its own to `/Users/Shared/tb321fu-page.html` and opens it in Safari at 410 s with `open` as the logged in
+user, not through the Dock. The page asks for no network and has three fields: a white square that moves on blue by CSS,
+a 2D canvas, green with a white square that moves, and a WebGL canvas, green when it works, red when Safari gives no
+WebGL or takes it away, and black when the script did not run or nothing was drawn. The first `safari:` note, at 440 s,
+gives the result of `open`, whether Safari runs and is in front, and the number and size of its windows. `safari
+processes:` lists Safari and all processes of WebKit with process id, state and first second, read once a second from
+408 s on, with the last second of each that ended. A process that starts and ends between two reads does not show.
+`safari metal:` gives the opens of the GPU driver since about 408 s from the kernel's own report, which the job reads
+every few seconds: how many the kernel counted for all programs and how many of them were read, then those of Safari and
+WebKit with the answer of the MAC policies (`macf 0` for allowed), and the submits and allocations of each process the
+kernel has a row for. With fewer read than counted a missing open proves nothing. From macOS's log the `safari sandbox`
+notes count the messages about the sandbox's refusals by program, action and target, those of `/Library/GPUBundles`
+first. No such message does not prove that nothing was refused, since a sandbox rule can refuse without one. `safari
+messages` counts the messages of each process, `safari driver` gives those of the Metal bundle, and `safari kinds` up to
+twelve kinds, errors on the GPU and ended processes first, as fixed text with the error's domain and code and no
+address. The reading ends 84 s after 440 s at the latest. When Safari or WebKit wrote a crash report since, the `crash:`
+notes below come once more. The page is then deleted. With `tb321fu-stress=1` it runs `package/stress/stress.c` for 60 s
+from 240 s of uptime on, which looks for memory errors in pages of its own, with threads kept on each core (Kernel). For
+14 s one thread writes to one page, 4 KiB on this kernel, while another makes the page read only and reads it again and
+again: a word that still changes is a late write. Each round starts once the writer has written again. For the next 14 s
+the second thread takes a copy on write of the page instead, and a change in the copy is a late write. In both tests
+each core writes against each other core for one second, and a write the writer itself no longer finds is a lost one. In
+the last 32 s a second program, on all cores, raises counters under `os_unfair_lock` and in `dispatch_sync`, and gives
+serial queues blocks that check their number and their order. One block in four has a QoS class of its own, so
+libdispatch changes the QoS of the thread that runs it, and the program crashes when XNU refuses that. The threads that
+queue the blocks change their own QoS too, and all of them compare their thread's port name with the one XNU gives. In a
+fourth part all cores use `dispatch_sync`, and once in 16 rounds `dispatch_async`, on three serial queues, two of which
+target the third, so only one block may run at a time. After a crash, a hang or a stop while busy the second program
+starts again with another part. A hang means that it gave no result for 5 s and used under 5 ms of processor time in
+them. A program that works on without a result is stopped after 20 s, or 5 to 10 s after the end, and counted as stopped
+while busy. Up to 320 more processes run beside the tests the whole time, each for about 2 s. They check their own
+memory, so new address spaces start all the time. The `stress:` notes hold counts alone: the rounds of each core from
+core 0 on, the errors, and for up to twelve pairs of cores the writer, the other core and the number, then the processes
+and how the second program ended. A process ended by signal 9 can also be macOS short of memory. The last note tells the
+page size and the bytes tested at once, how often XNU refused a QoS and a name differed, whether the second TLBI was on,
+and how many threads were not on their core, and with more than 0 of these the core numbers do not hold. A line `rc 142`
+means the program was stopped after 75 s, and `rc 2` follows a line with what failed. At 125 s it also reads the
+messages of the Dock and of the widget service `chronod` from macOS's log, for 64 s at most. The first `dock errors:`
+note gives the result codes of `log show` and of the reader, and for the first 120 s after the boot the number of the
+Dock's messages and how many of them are errors. With a code other than 0 the numbers may be too low. Up to ten kinds of
+errors follow, those about Safari first: the second of the first one and their number, the library, the fixed text of
+the message, up to 90 characters, and the error's domain and code. Nothing else of what the message fills in is noted.
+The first `widgets:` note counts the messages of `chronod` up to 75 s, gives the seconds of the first and the last, and
+counts those of the subsystems `com.apple.chrono` and `com.apple.WidgetKit` by category. The `failed` and `kinds` notes
+go to 120 s and give the seconds of the first and the last message of a kind, their number and the first one's text: up
+to three kinds of failures, then up to twelve kinds that speak of extensions, descriptors, a stale list, reloads,
+requests or answers, in order of time. A request for descriptors with no answer to it points to a lost answer when the
+first `kinds` note shows all kinds (`4 of 4`) and `log show` ended with 0. No request at all proves nothing alone, since
+debug messages are not read. The `last` note holds the last three messages up to 75 s. Texts are cut at 66 or 84
+characters, and paths of users up to the first space, quoted text other than an identifier of Apple's, mail addresses,
+long numbers and the names of the account and the computer are replaced by `~` or `#`. At 180 s of uptime it notes in
+`kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process id and age of
+`usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of
+this boot for each program, by name alone. Report folders it cannot read count as errors. The `crash:` notes hold the
+newest crash report of up to four programs, reports of earlier boots included: the date, the program, the signal, the
+exception and the first six functions of the thread that crashed, each with its library, or the offset in the library
+when the report has no name for it. Library names are cut at 16 characters and function names at 26. For a crash inside
+libdispatch one more note gives the number of functions on that thread and names libdispatch's own below the first six,
+up to 44 characters each, with their places counted from 0, or `none`, and two more hold the reason libdispatch gives,
+up to 140 characters, and the registers x0 to x28 of the thread, or one when the report has no registers. For any other
+crash with text in the report or SIGTRAP one note gives the text the libraries left there, up to 180 characters with
+paths of users, up to the first space, and mail addresses replaced, and after SIGTRAP the registers x0 to x8. Nothing
+else of a report is noted. A report without an exception is skipped, and one that cannot be read has only its date and
+the program. With no crash to tell, one note gives the number of programs with reports. The reader is stopped after 12 s
+at the latest. When it fails, its result code comes first. The `dock:` note tells about Safari's tile in the first
+user's saved Dock, within 22 s: the file type and the path it holds and whether that path is there, whether macOS's
+default path is, where LaunchServices has Safari for root, where a new bookmark of the default path leads, and the path
+the tile's bookmark holds and where it leads. When the script behind the note crashes, the note keeps what it had read,
+and the notes after it follow. `default` stands for the default path, `cryptex:` for
+`/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads `elsewhere`. The
+job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of
+each user and of root with the list of the last start and notes how many are gone, have another inode or are new, with
+the names of the first two kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`,
+mode 600; a start whose folders gave an error or no entry leaves it as it is. Then it counts `usermanagerd`'s messages
+in the log of this boot about its persona file: how often it read the file, how often it could not, and how often it
+found no personas for a user and began to make new ones. The number of all its messages and the result of `log show`
+follow. With 0 for the first two and a result of 0 the log holds neither message, which does not show whether the file
+was read. Last at this time it notes how many of `containermanagerd`'s messages are about a deleted container, with the
+first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends after 32 s at the latest and the log
+queries after 42 and 110 s. At 430 s of uptime, before the long scroll of `wide.txt`, it notes the space on Data again,
+the pages stored in and occupied by the compressor, the pages swapped in and out, the files of `/private/var/vm` with
+their size, and the ten programs that used the most CPU time since they started, added up by name. Without `fb-turn` and
+`tb321fu-heat-test=` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were
+written in this boot, at background priority and for 22 s at most. It notes their number, the result of `find`, which is
+not 0 when the search was stopped or could not read everything, and the space they take for each folder, down to the
+fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The notes are written at
+most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data
+over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a
+sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s when the menu of the test script did not. The
+package run checks that the job does nothing without one of those arguments.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

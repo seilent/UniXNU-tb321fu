@@ -92,8 +92,14 @@ crash_notes() {
             const kind = [exception.signal, exception.type, exception.subtype].filter(Boolean).join(", ")
             const name = short(report.procName || "?", 16)
             const lines = [`${name}, ${short(kind, 74)}: ${frames.join("; ") || "no frames"}`]
+            const x = ((thread.threadState || {}).x || []).map((one) => BigInt(one.value || 0).toString(16))
             if (!/^libdispatch/.test(frames[0])) {
-                return lines
+                const words = Object.entries(report.asi || {}).map(([image, texts]) =>
+                    `${short(image, 20)}: ${[].concat(texts).join(" | ")}`).join("; ")
+                    .replace(/\/Users\/[^ \t\r\n"]*/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "~")
+                const trap = exception.signal === "SIGTRAP"
+                return !words && !trap ? lines : [...lines, `${name} said ${short(words || "nothing", 180)}${
+                    !trap ? "" : x.length ? ["; x0", ...x.slice(0, 9)].join(" ") : ", no registers"}`]
             }
             const told = [].concat((report.asi || {})["libdispatch.dylib"] || "nothing").join(" | ")
             const said = `${name} said ${short(told, 140)}`
@@ -101,7 +107,6 @@ crash_notes() {
                 `${place} ${at(frame, 44)}` : "").filter(Boolean).join("; ") || "none"
             const list = under.length > 310 ? `${under.slice(0, 304)}; more` : under
             lines.push(`${name}, libdispatch below, of ${stack.length} frames: ${list}`)
-            const x = ((thread.threadState || {}).x || []).map((one) => BigInt(one.value).toString(16))
             return !x.length ? [...lines, `${said}, no registers`] :
                 [...lines, [`${said}; x0`, ...x.slice(0, 12)].join(" "), [`${name} x12`, ...x.slice(12, 29)].join(" ")]
         }
@@ -253,6 +258,61 @@ dock_ask() {
     /bin/rm -f "$said"
 }
 
+dock_log() {
+    /bin/rm -f "$1.text"
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
+        function resolved(rows) {
+            const open = new Map(), all = []
+            for (const row of rows) {
+                if (/^STARTING RESOLUTION/.test(row.formatString)) {
+                    open.set(row.threadID, { at: row.at, image: row.senderImagePath, steps: new Map() })
+                    all.push(open.get(row.threadID))
+                }
+                const one = open.get(row.threadID)
+                if (one && one.image === row.senderImagePath && row.at - one.at < 5) {
+                    const kind = `${fixedOf(row)} ${codeText(row)}`
+                    one.steps.delete(kind)
+                    one.steps.set(kind, short(fixedText(row), 84))
+                }
+            }
+            return all
+        }
+        function ways(all) {
+            const kinds = new Map()
+            for (const one of all) {
+                const key = [...one.steps.keys()].sort().join("|")
+                kinds.set(key, { ...(kinds.get(key) || one), times: ((kinds.get(key) || {}).times || 0) + 1 })
+            }
+            const list = [...kinds.values()].sort((one, two) => two.times - one.times), usual = list[0]
+            const apart = (one, two) => [...one.steps].filter((step) => !two.steps.has(step[0])).map((step) => step[1])
+            const some = (texts) => `${texts.length}${texts.slice(-3).map((text) => `; ${text}`).join("")}`
+            console.log(`+ bookmarks ${all.length} in ${list.length} ways`)
+            for (const one of [usual, ...list.slice(1).slice(-3)].filter(Boolean)) {
+                console.log(`+ bookmark way x${one.times} at ${one.at} s ends: ${some([...one.steps.values()])}`)
+                if (one !== usual) {
+                    console.log(`+ bookmark way x${one.times} at ${one.at} s alone has ${some(apart(one, usual))}`)
+                    console.log(`+ bookmark way x${one.times} at ${one.at} s lacks ${some(apart(usual, one))}`)
+                }
+            }
+        }
+        function run(given) {
+            const rows = read(given[0], given[1]), own = rows.filter((row) => program(row) === "Dock")
+            const others = rows.filter((row) => !/^(Dock|osascript|sudo|launchctl|log|kernel)$/.test(program(row)))
+            console.log(`+ ${own.length} messages of the Dock, ${others.length} of others on Safari`)
+            const all = resolved(own), images = all.map((one) => one.image)
+            ways(all)
+            const left = own.filter((row) => !images.includes(row.senderImagePath))
+            const about = (row) => /placeholder|bookmark|url|tile|icon|image|binding/i.test(fixedOf(row))
+            const from = (row) => short(program(row), 20), kinds = (list) => kindsOf(list, from, fixedText, codeText)
+            tell("kinds", [...kinds(left.filter(about)), ...kinds(left.filter((row) => !about(row)))], 12)
+            tell("others", kinds(others), 6)
+        }' "$1" "$boot" >"$1.text" 2>&1) &
+    bounded "$!" 20
+    note "dock log: log stream rc $2, reader rc $?"
+    /usr/bin/sed -n 's/^+ //p' "$1.text" | while IFS= read -r line; do note "dock log: $line"; done
+    /bin/rm -f "$1.text"
+}
+
 dock_again() {
     wait_until 220
     user=$(/usr/bin/stat -f %u /dev/console) fresh= waited=0
@@ -271,7 +331,7 @@ dock_again() {
         ;;
     esac
     log=/private/var/db/tb321fu-dock-stream
-    /bin/rm -f "$log" "$log.text"
+    /bin/rm -f "$log"
     (umask 077 && exec /usr/bin/log stream --timeout 30 --level debug --style ndjson \
         --predicate 'process == "Dock" OR eventMessage CONTAINS "Safari"' >"$log" 2>/dev/null) &
     stream=$!
@@ -287,21 +347,8 @@ dock_again() {
     note "dock restart: before $before; pid ${pid:-none} to ${fresh:-none}, $waited s; after $(dock_ask "$user")"
     bounded "$stream" 40
     streamed=$?
-    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
-        function run(given) {
-            const rows = read(given[0], given[1])
-            const own = rows.filter((row) => program(row) === "Dock")
-            const others = rows.filter((row) => !/^(Dock|osascript|sudo|launchctl|log|kernel)$/.test(program(row)))
-            console.log(`+ ${own.length} messages of the Dock, ${others.length} of others on Safari`)
-            const about = (row) => /placeholder|bookmark|url|tile|icon|image|binding/i.test(fixedOf(row))
-            const from = (row) => short(program(row), 20), kinds = (list) => kindsOf(list, from, fixedText, codeText)
-            tell("kinds", [...kinds(own.filter(about)), ...kinds(own.filter((row) => !about(row)))], 12)
-            tell("others", kinds(others), 6)
-        }' "$log" "$boot" >"$log.text" 2>&1) &
-    bounded "$!" 20
-    note "dock log: log stream rc $streamed, reader rc $?"
-    /usr/bin/sed -n 's/^+ //p' "$log.text" | while IFS= read -r line; do note "dock log: $line"; done
-    /bin/rm -f "$log" "$log.text"
+    dock_log "$log" "$streamed"
+    /bin/rm -f "$log"
 }
 
 login_notes() {
