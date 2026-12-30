@@ -1,0 +1,17 @@
+"schema_version" = 2
+
+["soc"]
+"name" = "sm8650"
+"description" = "Qualcomm SM8650"
+# Source for the board DTS inputs: Linux mainline (linux-msm) SM8650 device tree.
+"source_repository" = "https://github.com/torvalds/linux"
+# REQUIRED: replace with a reviewed 40-character commit of the source tree
+# that contains arch/arm64/boot/dts/qcom/sm8650.dtsi.
+"source_revision" = "REQUIRED_LINUX_COMMIT"
+
+
+["components"]
+# NOTE: no official Adreno750 component exists yet. ArmCpu/ArmDTPlatform cover
+# CPU + platform; GPU (Adreno 750) support is expected to follow the
+# UniXNU-houji graphics stack. Revisit after the component is established.
+"include" = ["ArmCpu", "ArmDTPlatform"]

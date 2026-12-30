@@ -933,7 +933,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/age/age" --version
-      - name: SoC sources
+      - name: submodules
         working-directory: UniXNU
         env:
           GITHUB_TOKEN: ${{ github.token }}

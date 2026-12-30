@@ -52,6 +52,10 @@ are on `PATH`, and for the stage 3 kernel `clang` and `ld.lld`. The key is the A
 `external/avb/test/data/testkey_rsa4096.pem` in AOSP. The firmware builds DEBUG only: RELEASE compiles out the dead man
 log.
 
+`socs/sm8650` holds the SM8650 profile, the device tree source `sm8650.dtsi` that `dts/tb321fu.dts` includes and two XNU
+patches, copied unchanged from loolooc/UniXNU-sm8650-common@0ecf7ae0. `feeds.toml` names this folder as UniXNU's
+`sm8650` source, so no build fetches that repository, which GitHub no longer serves (2026-12-30).
+
 The files from the tablet go in `.cache/firmware`, listed in `proprietary-files.txt`. None of them are in this
 repository.
 
@@ -1834,15 +1838,18 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
   `tb321fu-memory-outside.patch`, `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and
   `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
-  with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
-  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
-  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  with a dated notice line in every file it changes. The two patches in `socs/sm8650/patches`, from
+  loolooc/UniXNU-sm8650-common@0ecf7ae0 with its BSD-2-Clause-Patent notice in `socs/sm8650/LICENSE`, change XNU's
+  `start.s` and `bsd_init.c` too, without a dated notice line of their own (2026-11-04). `bsd/kern/lockdown_mode.c`,
+  which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is
+  offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
   `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
   The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
   IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
   headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
   fetches too.
-- BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
+- BSD-2-Clause-Patent: `socs/sm8650/soc.toml` (loolooc/UniXNU-sm8650-common@0ecf7ae0, Copyright (c) 2026, UniXNU
+  contributors), `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
   kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, `darwinboot-calm-start.patch` and
@@ -1902,9 +1909,10 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   memory map, and `firmware/overlay/Resources/Configs/tb321fu.toml` and `firmware/BootShim/BootShim.S` from
   Mu-Silicium. The trustcache artifact's Metal bundle carries xxHash's `xxhash.h` in Mesa@85fda3b3's `src/util`,
   Copyright Yann Collet.
-- BSD-3-Clause: `dts/tb321fu.dts`, generated from the MicroOS board device tree, and Berkeley SoftFloat 3e's
-  `softfloat.c` and `softfloat.h` in Mesa@85fda3b3's `src/util`, Copyright The Regents of the University of
-  California, in the trustcache artifact's Metal bundle.
+- BSD-3-Clause: `socs/sm8650/dts/sm8650.dtsi` (loolooc/UniXNU-sm8650-common@0ecf7ae0, from UniXNU's SM8550 file and
+  Linux's `sm8650.dtsi`, Copyright (c) 2023, Linaro Limited), `dts/tb321fu.dts`, generated from the MicroOS board device
+  tree, and Berkeley SoftFloat 3e's `softfloat.c` and `softfloat.h` in Mesa@85fda3b3's `src/util`, Copyright The Regents
+  of the University of California, in the trustcache artifact's Metal bundle.
 - MIT: `DeadManLib`, `Include/Library/DeadManLib.h` and `Include/DeadManShared.h` in the same package, written after
   `BootReset.c` in hannana-26/UniXNU-houji-ios27, and `osfmk/arm64/tb321fu_watchdog.c` of
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
