@@ -5,7 +5,7 @@ case $arguments in
 *" tb321fu-tour=2 "*) ends= ;;
 *" tb321fu-tour=3 "* | *" tb321fu-tour=5 "*) ends=-r ;;
 *" tb321fu-tour=4 "*) ends=-h ;;
-*" tb321fu-tour=6 "*) ends=-r last=2010 ;;
+*" tb321fu-tour=6 "*) ends=-r last=1570 ;;
 *) exit 0 ;;
 esac
 file=/Users/Shared/tb321fu-kept load=/Users/Shared/tb321fu-load
@@ -670,14 +670,82 @@ load_notes() {
     done
     /bin/rm -f "$said"
     wait_until 300
-    { "$own/load" run /private/var/tb321fu-load "$own/sums.txt" 300 300 600 300 2>&1 || echo "result: rc $?"; } |
+    { "$own/load" run /private/var/tb321fu-load "$own/sums.txt" 300 300 40 120 300 2>&1 || echo "result: rc $?"; } |
         /usr/bin/awk '/^(at )?[0-9]+ s[,:]|^done |^last look|^result/ || ++other < 7 { print; fflush() }' |
-        while IFS= read -r line; do note "load: $line"; done
+        while IFS= read -r line; do
+            note "load: $line"
+            case $line in *' s, part 2c begins'*) load_stacks & ;; esac
+        done
+}
+
+load_stacks() {
+    seen=/private/var/db/tb321fu-stacks
+    /bin/rm -f "$seen"
+    /bin/sleep 5
+    (umask 077 && exec /usr/sbin/spindump -notarget 10 20 -onlyRunning -noSymbolicate -noBinary \
+        -noProcessingWhileSampling -aggregateCallTreesByProcess -aggregateProcessesByExecutable \
+        -o "$seen" >/dev/null 2>&1) &
+    bounded "$!" 120
+    kernel_notes load "$seen" "$?"
+    /bin/rm -f "$seen"
+}
+
+kernel_notes() {
+    if [ ! -s "$2" ]; then
+        note "load, kernel: no report, rc $3"
+        return
+    fi
+    LC_ALL=C /usr/bin/awk -v ours="$1" -v rc="$3" '
+        function drop(to,    own, name) {
+            while (deep && place[deep] >= to) {
+                own = count[deep] - below[deep]
+                if (own > 0 && kernel[deep]) {
+                    inside += own
+                    name = frame[deep] (deep > 1 && kernel[deep - 1] ? "<" frame[deep - 1] : "")
+                    leaves[name] += own
+                } else if (own > 0) outside += own
+                deep--
+            } }
+        function named(text,    file, at) {
+            if (match(text, /\([^()]* \+ [0-9]+\)/)) {
+                file = substr(text, RSTART + 1, RLENGTH - 2); at = file
+                sub(/.* \+ /, "", at); sub(/ \+ .*/, "", file)
+                if (file ~ /^(com\.apple\.)?kernel/) file = "k"; else sub(/.*\./, "", file)
+                return sprintf("%.12s+%x", file, at) }
+            if (match(text, /\[0x[0-9a-f]+\]/)) return substr(text, RSTART + RLENGTH - 9, 8)
+            return "unnamed" }
+        /^Process: / { drop(0); tree = $2 == ours; programs += tree; next }
+        /^ *Heaviest stack|^ *Binary Images:/ { drop(0); tree = 0 }
+        /^ *\*(0x)?[0-9a-f]+ +- .*[ .\/]kernel([ .]|$)/ && !base { base = $1; sub(/^\*/, "", base) }
+        !tree { next }
+        /^ +(Thread|DispatchQueue) / { drop(0); next }
+        match($0, /^ +\*?[0-9]+ +/) && substr($0, RLENGTH + 1) !~ /^</ {
+            head = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1)
+            match(head, /[0-9]/); drop(RSTART)
+            many = substr(head, RSTART) + 0
+            if (deep) below[deep] += many
+            deep++
+            place[deep] = RSTART; count[deep] = many; below[deep] = 0
+            kernel[deep] = head ~ /\*/; frame[deep] = kernel[deep] ? named(rest) : "" }
+        END { drop(0)
+              printf "0 rc %s, %d lines, %d entries of %s, running samples %d in the kernel, %d outside, ", rc, NR,
+                  programs, ours, inside, outside
+              printf "kernel at %s\n", base ? base : "no address"
+              for (name in leaves) printf "%d %s\n", leaves[name], name }' "$2" 2>/dev/null |
+        /usr/bin/sort -k 1,1n | /usr/bin/awk '
+            $1 == "0" && !told { told = 1; sub(/^0 /, ""); print; next }
+            { row[++rows] = $2 " " $1 }
+            END { if (!told) print "report not read"
+                  for (n = rows; n && sent < 4; n--) {
+                      line = line "; " row[n]
+                      if (n == 1 || length(line) + length(row[n - 1]) > 368) {
+                          print "stacks" line; line = ""; sent++ } } }' |
+        while IFS= read -r line; do note "load, kernel: $line"; done
 }
 
 killed_notes() {
     killed=0 idle=0 noted=0 told=0 waits=0 latest=
-    while [ "$(($(/bin/date +%s) - boot))" -lt 1900 ] && [ "$told" -lt 12 ]; do
+    while [ "$(($(/bin/date +%s) - boot))" -lt 1440 ] && [ "$told" -lt 12 ]; do
         waits=$((waits - 1))
         fresh=$(/sbin/dmesg | LC_ALL=C /usr/bin/awk -v seen="$latest" '
             /memorystatus: killing/ && !/killing \(idle\) |killing process |killing due to |tb321fu note/ {
@@ -1144,7 +1212,7 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
-    vnode_notes 120 2010 &
+    vnode_notes 120 1440 &
     case $arguments in *" tb321fu-wifi=8 "*) lease_note 500 & ;; esac
     {
         wait_until 110

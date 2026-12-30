@@ -822,7 +822,7 @@ of its window on the Desktop & Dock page, first for 11 s and then for 60 s, and 
 `fb-turn` too: it takes pictures 12 and 28 s after the kept store's job (USB console) opened a page of its own in Safari
 at 410 s, and taps Restart in the Apple menu from 545 s on, after that job's notes. It types nothing. `load.txt` takes a
 picture before the load of stage 7y-load, in its second and its third part and after it, and taps Restart in the Apple
-menu at 1900 s. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture
+menu at 1460 s. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture
 inside a mark or less than 5 s before one is refused with its line number. The touch thread adds the scripted finger to
 the controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the last
 report, so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at its end: its
@@ -1696,7 +1696,7 @@ and time from `[payload.system]` of `board.toml`, for a line that holds one of i
 | `7y-heat` | the kept Data store, to the restart of the heat limit | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200` and `tb321fu-heat-test=600` or `200` |
 | `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
 | `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
-| `7y-load` | the kept Data store, 25 minutes of load as of a compiler, to a restart from the desktop | those of `7y-restart` without the log stream, with `autoreset=2400`, `tb321fu-tour=6` and `tb321fu-load=1` |
+| `7y-load` | the kept Data store, 18 minutes of load as of a compiler, to a restart from the desktop | those of `7y-restart` without the log stream, with `autoreset=2400`, `tb321fu-tour=6` and `tb321fu-load=1` |
 | `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream, `usb-console` and the text on the panel |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
@@ -1766,7 +1766,7 @@ them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the C
 to 18 of processes that ended (Kernel), two of the awake job, up to 40 of the waits at 70 and 100 s (Kernel) and up to
 72 of the kept store's job (below), 67 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when
 launchd started that job again, 16 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 29 more with
-`tb321fu-tour=5` and up to 67 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180
+`tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180
 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the test
 result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
 id. The report prints printable ASCII only.
@@ -1936,7 +1936,7 @@ name macOS gives a router with a DHCP request: a model name, one that holds the 
 itself is not noted. Reading the folders ends after 32 s at the latest and the log queries after 42 and 110 s. At 430 s
 of uptime, before the long scroll of `wide.txt`, it notes the space on Data again, the pages stored in and occupied by
 the compressor, the pages swapped in and out, the files of `/private/var/vm` with their size, and the ten programs that
-used the most CPU time since they started, added up by name. From 120 to 1980 s it reads every minute how many vnodes
+used the most CPU time since they started, added up by name. From 120 to 1380 s it reads every minute how many vnodes
 there are, how many of them are on the free list and how often one was cleared of its file since the start, deleted
 files included, with five readings to a note. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at
 454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were written in this boot, at background
@@ -1962,7 +1962,7 @@ at 300 s and notes the same before it and at 305, 320, 360 and 395 s, to show wh
 window. When no desktop comes back, the test script cannot restart from the menu, and the job restarts at 780 s. With
 `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
 on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
-6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing
+6 it restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does nothing
 without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
@@ -1971,30 +1971,37 @@ s it then tests the cores one by one, each with a thread kept on it: a chain of 
 core really runs, a walk over 64 MiB in random order, and the sort step of the load with store bypass, the `SSBS` value
 of a thread, off and on. With it on, a load may run ahead of an older store whose address is not known yet. For a second
 more all cores read 64 MiB each, which gives the speed of the memory. Two `load:` notes hold the results, one number a
-core, with 0 for a core the thread could not be kept on, and the store bypass the program started with. Then eight
-threads start one process after another. Each process maps 300 of the files, 60 in the last part, fills memory with
-records, sorts and links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is
-renamed at the end. The first 10 minutes take 304 MiB of memory a process: 5 minutes on all cores, then 5 with seven
-threads and their processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. These
-processes turn store bypass off for the first half of the 5 minutes and on for the second, whatever the kernel starts
-them with. The second half begins on a warmer tablet. On the Cortex-A720 and X4 a write to `SSBS` can take effect late,
-Arm's errata 3456091 and 3194386, so the program puts the barrier behind it that Linux uses (`spec_bar`,
-`arch/arm64/kernel/proton-pack.c`). Built for Linux on arm64 it needs a core with the `SSBS` register. The next 10
-minutes take 1632 MiB, 12.75 GiB for all eight and so more than macOS leaves free, with 13 GiB or with the 8 of
-`memory-outside=0`, and the last 5 minutes 32 MiB with a sync of each file. After each of these processes come four that
-read three files and write one, and after every 96 of them, 480 in the last part, one that joins the last 96 files to
-one of 500 MiB, syncs it and reads it again from the disk. A process that takes over 400 s is ended and counts as an
-error. Each result has to be the one in `package/load/sums.txt`, which comes from the same program on a PC. At the end
-one more file of 500 MiB is made, and all files are read again and deleted. A `load:` note a minute gives the right
-results of all, the errors by kind if there are any, the results a minute, the page faults, the largest process and the
-memory: free, files, wired, held by the compressor and for how much, swapped in and out, and the used and whole size of
-the swap files. Each part begins and ends with a note, part 2 as 2a and 2b. The one at the end gives the results a
-minute over the part and the user and system seconds a process of the large kind took, by core where they are kept on
-one. The first six errors have one each with the time and the exit code or signal, and the last note says `all right`,
-or `errors` and then the exit code. Every 15 s the job counts the lines about processes the kernel killed for memory,
-and how many of them were idle daemons, in at most one note a minute and twelve in all. Before the load it starts
-`built` and `built-arm64e` once each, two programs in no trust cache, and notes the result: a compiler's own programs
-are signed like them.
+core, with 0 for a core the thread could not be kept on, and the store bypass the program started with. Before the
+parts, three processes of the first kind run one after another on core 4 with store bypass on and nothing beside them,
+unless core 4 cannot be kept. One `load:` note gives the user and system seconds of each and their page faults, which
+shows how much of the time in the parts comes from processes that wait for each other. Then eight threads start one
+process after another. Each process maps 300 of the files, 60 in the last part, fills memory with records, sorts and
+links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is renamed at the end.
+The first 10 minutes take 304 MiB of memory a process: 5 minutes on all cores, then 5 with seven threads and their
+processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. These processes turn
+store bypass off for the first half of the 5 minutes and on for the second, whatever the kernel starts them with. The
+second half begins on a warmer tablet. Part 2c, 40 s, repeats the second half while the kernel's stacks are read
+(below). On the Cortex-A720 and X4 a write to `SSBS` can take effect late, Arm's errata 3456091 and 3194386, so the
+program puts the barrier behind it that Linux uses (`spec_bar`, `arch/arm64/kernel/proton-pack.c`). Built for Linux on
+arm64 it needs a core with the `SSBS` register. The next 2 minutes take 1632 MiB, 12.75 GiB for all eight and so more
+than macOS leaves free, with 13 GiB or with the 8 of `memory-outside=0`, and the last 5 minutes 32 MiB with a sync of
+each file. After each of these processes come four that read three files and write one, and after every 96 of them, 480
+in the last part, one that joins the last 96 files to one of 500 MiB, syncs it and reads it again from the disk. A
+process that takes over 400 s is ended and counts as an error. Each result has to be the one in `package/load/sums.txt`,
+which comes from the same program on a PC. At the end one more file of 500 MiB is made, and all files are read again and
+deleted. A `load:` note a minute gives the right results of all, the errors by kind if there are any, the results a
+minute, the page faults, the largest process and the memory: free, files, wired, held by the compressor and for how
+much, swapped in and out, and the used and whole size of the swap files. Each part begins and ends with a note, part 2
+as 2a, 2b and 2c. The one at the end gives the results a minute over the part and the user and system seconds a process
+of the large kind took, by core where they are kept on one. The first six errors have one each with the time and the
+exit code or signal, and the last note says `all right`, or `errors` and then the exit code. From 5 s into part 2c the
+job runs `spindump` for 10 s, with a sample every 20 ms, and reads where the load's processes were in the kernel. The
+first `load, kernel:` note has the samples in the kernel and outside it and the address of the kernel. Up to four more
+list the places with the most samples, each with its caller: `k+` and the offset in the kernel, the end of a driver's
+name and the offset in it, or the last eight digits of the address, in hexadecimal. The report itself is deleted. Every
+15 s the job counts the lines about processes the kernel killed for memory, and how many of them were idle daemons, in
+at most one note a minute and twelve in all. Before the load it starts `built` and `built-arm64e` once each, two
+programs in no trust cache, and notes the result: a compiler's own programs are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

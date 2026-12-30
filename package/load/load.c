@@ -26,8 +26,8 @@
 
 #define WORKERS 8
 #define KINDS 3
-#define PARTS 5
-#define TIMES 4
+#define PARTS 6
+#define TIMES 5
 #define FILES 6000
 #define FOLDER 100
 #define FILE_LEAST 1024
@@ -47,6 +47,8 @@
 #define UNIT_SECONDS 400
 #define TOLD 6
 #define CORES 8
+#define LONE_CORE 4
+#define LONE_UNITS 3
 #define WALK_BYTES (64ULL << 20)
 #define LINE_WORDS 8
 #define ADDS 1024
@@ -83,8 +85,9 @@ static const struct kind kinds[KINDS] = {{19, 300, 32, LINK_EACH, false}, {102, 
 static const struct part parts[PARTS] = {{0, WORKERS, false, AS_GIVEN, 0, 1, "1", "on all cores"},
 	{0, WORKERS - 1, true, OFF, 1, 2, "2a", "each kept on one of cores 0 to 6"},
 	{0, WORKERS - 1, true, ON, 1, 2, "2b", "each kept on one of cores 0 to 6"},
-	{1, WORKERS, false, AS_GIVEN, 2, 1, "3", "on all cores"},
-	{2, WORKERS, false, AS_GIVEN, 3, 1, "4", "on all cores"}};
+	{0, WORKERS - 1, true, ON, 2, 1, "2c", "each kept on one of cores 0 to 6"},
+	{1, WORKERS, false, AS_GIVEN, 3, 1, "3", "on all cores"},
+	{2, WORKERS, false, AS_GIVEN, 4, 1, "4", "on all cores"}};
 static uint64_t wanted[KINDS][64];
 static const char *place, *self;
 static atomic_ullong counts[COUNTS], largest, sequence;
@@ -603,6 +606,34 @@ linked(unsigned long long number, int core)
 	}
 }
 
+static void
+unit_checked(unsigned now, unsigned long long number, int core)
+{
+	const unsigned id = (unsigned)(number % kinds[now].distinct);
+	char path[256];
+	bool signaled = false;
+	uint64_t found = 0;
+	while (atomic_exchange(&taken[number % SLOTS], true)) {
+		usleep(1000);
+	}
+	snprintf(path, sizeof(path), "%s/object/%llu", place, number % SLOTS);
+	int code = ran("unit", now, id, core, path, &signaled);
+	if (code != FINE) {
+		tell("unit", number, signaled, code);
+		atomic_fetch_add(&counts[signaled ? KILLED : FAILED], 1);
+		unlink(path);
+	} else {
+		code = object_check(path, &found, -1, NULL);
+		const int count = code != FINE ? DAMAGED : found != wanted[now][id] ? WRONG : RIGHT;
+		atomic_fetch_add(&counts[count], 1);
+		if (count != RIGHT) {
+			tell(count == WRONG ? "wrong sum of unit" : "damaged object of unit", number, false, code);
+		}
+	}
+	atomic_fetch_add(&counts[UNITS], 1);
+	atomic_store(&taken[number % SLOTS], false);
+}
+
 struct seat {
 	unsigned part;
 	int core;
@@ -614,7 +645,6 @@ worker(void *given)
 	const struct seat *const seat = given;
 	const unsigned now = parts[seat->part].kind;
 	const int core = seat->core;
-	char path[256];
 	bool signaled = false;
 	if (core >= 0 && !settled(core)) {
 		printf("at %.0f s: worker not kept on core %d\n", seconds() - began, core);
@@ -623,29 +653,9 @@ worker(void *given)
 	}
 	while (!atomic_load(&over)) {
 		const unsigned long long number = atomic_fetch_add(&sequence, 1);
-		const unsigned id = (unsigned)(number % kinds[now].distinct);
-		uint64_t found = 0;
-		while (atomic_exchange(&taken[number % SLOTS], true)) {
-			usleep(1000);
-		}
-		snprintf(path, sizeof(path), "%s/object/%llu", place, number % SLOTS);
-		int code = ran("unit", now, id, core, path, &signaled);
-		if (code != FINE) {
-			tell("unit", number, signaled, code);
-			atomic_fetch_add(&counts[signaled ? KILLED : FAILED], 1);
-			unlink(path);
-		} else {
-			code = object_check(path, &found, -1, NULL);
-			const int count = code != FINE ? DAMAGED : found != wanted[now][id] ? WRONG : RIGHT;
-			atomic_fetch_add(&counts[count], 1);
-			if (count != RIGHT) {
-				tell(count == WRONG ? "wrong sum of unit" : "damaged object of unit", number, false, code);
-			}
-		}
-		atomic_fetch_add(&counts[UNITS], 1);
-		atomic_store(&taken[number % SLOTS], false);
+		unit_checked(now, number, core);
 		for (unsigned i = 0; i < TINY_EACH; i++) {
-			code = ran("tiny", number * TINY_EACH + i, 0, core, NULL, &signaled);
+			const int code = ran("tiny", number * TINY_EACH + i, 0, core, NULL, &signaled);
 			atomic_fetch_add(&counts[TINY], 1);
 			if (code != FINE) {
 				tell("small process", number * TINY_EACH + i, signaled, code);
@@ -806,7 +816,7 @@ probe_read(void *given)
 	return NULL;
 }
 
-static void
+static bool
 probes(void)
 {
 	static struct probe cores[CORES];
@@ -875,6 +885,26 @@ probes(void)
 		    given == ON ? "on" : "off");
 	}
 	munmap(memory, bytes);
+	return cores[LONE_CORE].kept;
+}
+
+static void
+alone(void)
+{
+	const int wish = bypassing() == AS_GIVEN ? AS_GIVEN : ON;
+	const unsigned long long before = atomic_load(&counts[MINOR]);
+	char times[120] = "";
+	atomic_store(&bypass, wish);
+	for (unsigned i = 0; i < LONE_UNITS; i++) {
+		const unsigned long long user = atomic_load(&user_time[LONE_CORE]), system = atomic_load(&system_time[LONE_CORE]);
+		const size_t used = strlen(times);
+		unit_checked(0, atomic_fetch_add(&sequence, 1), LONE_CORE);
+		snprintf(times + used, sizeof(times) - used, ", %.2f+%.2f",
+		    (double)(atomic_load(&user_time[LONE_CORE]) - user) / 1e6,
+		    (double)(atomic_load(&system_time[LONE_CORE]) - system) / 1e6);
+	}
+	printf("0 s, %d units one after another, alone on core %d%s; user+system s%s; faults %lluk\n", LONE_UNITS, LONE_CORE,
+	    wish == ON ? ", store bypass on" : "", times, (atomic_load(&counts[MINOR]) - before) / 1000);
 }
 
 static void
@@ -967,14 +997,17 @@ run(const char *sums, char *const *times)
 	struct seat seats[WORKERS];
 	char path[256], when[32];
 	double ends = 0, spoke;
-	unsigned long long units = 0;
 	sums_read(sums);
 	cleared();
 	mkdir(place, 0755);
 	snprintf(path, sizeof(path), "%s/object", place);
 	mkdir(path, 0755);
 	tree_write();
-	probes();
+	began = seconds();
+	if (probes()) {
+		alone();
+	}
+	unsigned long long units = atomic_load(&counts[UNITS]);
 	began = spoke = seconds();
 	for (unsigned now = 0; now < PARTS; now++) {
 		const struct part *const part = &parts[now];
@@ -1077,7 +1110,7 @@ main(int count, char **given)
 			header_read(file);
 		}
 	} else {
-		printf("usage: load run <folder> <sums> and the seconds of the four parts, or load sums <folder> <most>, "
+		printf("usage: load run <folder> <sums> and the seconds of the five parts, or load sums <folder> <most>, "
 		    "with full paths\n");
 		return 2;
 	}

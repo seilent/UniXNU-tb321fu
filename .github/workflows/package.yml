@@ -706,9 +706,10 @@ jobs:
               raise SystemExit('the load program gives other sums on this Mac than package/load/sums.txt')
           (work / 'wrong.txt').write_text(re.sub('^(0 [0-9]+) .*', r'\1 1', table, flags=re.M))
           for sums, parts, code, text in (
-                  (loads / 'sums.txt', ('20', '0', '0', '20'), 0, 'result: all right'),
-                  (loads / 'sums.txt', ('0', '5', '0', '0'), 1, 'worker not kept on core'),
-                  (work / 'wrong.txt', ('5', '0', '0', '0'), 1, 'wrong sum of unit')):
+                  (loads / 'sums.txt', ('20', '0', '0', '0', '20'), 0, 'result: all right'),
+                  (loads / 'sums.txt', ('0', '5', '0', '0', '0'), 1, 'worker not kept on core'),
+                  (loads / 'sums.txt', ('0', '0', '5', '0', '0'), 1, 'part 2c begins: 7 at once'),
+                  (work / 'wrong.txt', ('5', '0', '0', '0', '0'), 1, 'wrong sum of unit')):
               said = loaded('run', data, sums, *parts)
               if said.returncode != code or text not in said.stdout:
                   raise SystemExit(f'the load program ends with {said.returncode} and no "{text}" with {sums.name}')
@@ -1169,7 +1170,7 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note update_count lease_note vnode_notes desk_note desk_end file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note update_count lease_note vnode_notes desk_note desk_end kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
             s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g" >"$work/notes.sh"
@@ -1217,6 +1218,33 @@ jobs:
           [ "$(grep -c . "$work/notes")" = 2 ]
           grep -Eqx 'kern\.tb321fu_note=kept, vnodes, on the free list, cleared: 60[0-9] s 41,2(; 60[0-9] s 41,2){4}' "$work/notes"
           grep -Eqx 'kern\.tb321fu_note=kept, vnodes, on the free list, cleared: 60[0-9] s 41,2' "$work/notes"
+          rm "$work/notes"
+          printf '%s\n' 'Report Version:   60' '' 'Process:          load [412]' 'Path:             /private/var/ngpu/load/load' \
+            '  Thread 0x4c1    120 samples (1-500)' '  120  start + 1 (dyld + 26176) [0x18000]' '    70  main + 16 (load + 100) [0x2] (running)' \
+            '     *40  ??? (kernel.development.bcm2837 + 4660) [0xfffffff007005234]' \
+            '       *30  ??? (kernel.development.bcm2837 + 22136) [0xfffffff007009678] (running)' \
+            '       *10  ??? [0xfffffff00bba0fbc] (running)' '' '  Heaviest stack for the target process:' \
+            '  120  start + 1 (dyld + 26176) [0x18000]' '' 'Process:          loadd [9]' '  5  main + 1 (loadd + 2) [0x3]' \
+            '   *5  ??? (kernel.development.bcm2837 + 9) [0xfffffff007004009]' '' 'Binary Images:' \
+            '           0x18000 -            0x19000  libsystem_kernel.dylib (1) <0> /usr/lib/system/libsystem_kernel.dylib' \
+            '  *0xfffffff007004000 -                ???  com.apple.kernel (26.5) <1> /System/Library/Kernels/kernel' >"$work/frames"
+          NOTES=$work/notes sh -c '. "$1"; kernel_notes load "$2" 0; kernel_notes load "$2.none" 1; kernel_notes gone "$2" 0' \
+            notes "$work/notes.sh" "$work/frames"
+          rows='kern.tb321fu_note=kept, load, kernel:'
+          printf '%s\n' "$rows rc 0, 21 lines, 1 entries of load, running samples 40 in the kernel, 80 outside, $(
+            )kernel at 0xfffffff007004000" "$rows stacks; k+5678<k+1234 30; 0bba0fbc<k+1234 10" "$rows no report, rc 1" \
+            "$rows rc 0, 21 lines, 0 entries of gone, running samples 0 in the kernel, 0 outside, kernel at 0xfffffff007004000" |
+            diff - "$work/notes"
+          yes >/dev/null &
+          process=$!
+          sudo perl -e 'alarm 90; exec @ARGV' /usr/sbin/spindump -notarget 2 20 -onlyRunning -noSymbolicate -noBinary \
+            -noProcessingWhileSampling -aggregateCallTreesByProcess -aggregateProcessesByExecutable -o "$work/live" ||
+            echo "spindump rc $?"
+          kill "$process"
+          sudo chmod 644 "$work/live" || true
+          sed -n '/^Process: *yes/,/^$/p' "$work/live" | sed -n 1,40p || true
+          NOTES=$work/live-notes sh -c '. "$1"; kernel_notes yes "$2" 0' notes "$work/notes.sh" "$work/live"
+          cat "$work/live-notes"
           home=$work/home/one/Library
           mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
           sed -i '' "s#/Users/\* /private/var/root#$work/home/* $work/root#; s#/private/var/db/tb321fu-#$work/tb321fu-#
