@@ -28,6 +28,7 @@ extern volatile uint64_t native_legacy_frame_waits[5], native_legacy_frame_gaps[
 extern uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes);
 extern int native_tb321fu_tasks_start_row(unsigned late, char *row, size_t bytes);
 extern int native_tb321fu_heat_row(char *row, size_t bytes);
+extern int native_tb321fu_clock_row(char *row, size_t bytes);
 extern void native_tb321fu_touch_counts(uint32_t *);
 extern void native_tb321fu_tasks_swap_thread(int *, uint64_t *, int *, uint32_t *, uint32_t *, uint32_t *, int *);
 
@@ -194,6 +195,7 @@ static size_t compose(char *out, size_t cap, const struct boot_log_header *h, un
     at = put(out, at, cap, row, sizeof row);
   }
   if (native_tb321fu_heat_row(row, sizeof row)) at = put(out, at, cap, row, sizeof row);
+  if (native_tb321fu_clock_row(row, sizeof row)) at = put(out, at, cap, row, sizeof row);
   static uint32_t next;
   for (uint32_t first = next, index = first; index - first < native_tb321fu_mark_row_read(index, row, sizeof row);
        ++index) {

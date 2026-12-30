@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <IOKit/IOLib.h>
 #include <kern/clock.h>
+#include <pexpert/pexpert.h>
 #include "Heat.h"
 #include "gpu/Gpu.h"
 
@@ -12,6 +13,7 @@ extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32
 extern "C" int native_tb321fu_heat(void);
 extern "C" int native_tb321fu_note(const char *text);
 extern "C" int native_tb321fu_heat_row(char *row, size_t bytes);
+extern "C" int native_tb321fu_clock_row(char *row, size_t bytes);
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" volatile uint32_t tb321fu_wdt_longest;
 
@@ -289,6 +291,23 @@ int native_tb321fu_heat_row(char *row, size_t bytes)
     }
     snprintf(row, bytes, "[heat] cpu=%d gpu=%d most=%d of=%s%u at=%u over=%u", static_cast<int>(last >> 32),
              static_cast<int>(last), most.heat, partName(most), partOf(most), most.second, tb321fu_wdt_longest);
+    return 1;
+}
+
+int native_tb321fu_clock_row(char *row, size_t bytes)
+{
+    unsigned load = 0;
+    if (!__atomic_load_n(&clocked, __ATOMIC_ACQUIRE) || !PE_parse_boot_argn("tb321fu-load", &load, sizeof(load)) ||
+        load != 1) {
+        return 0;
+    }
+    uint32_t running[kClockDomains], asked[kClockDomains];
+    for (uint32_t domain = 0; domain < kClockDomains; domain++) {
+        running[domain] = runningMhz(domain);
+        asked[domain] = votedMhz(domain);
+    }
+    snprintf(row, bytes, "[clock] running=%u %u %u %u asked=%u %u %u %u", running[0], running[1], running[2],
+             running[3], asked[0], asked[1], asked[2], asked[3]);
     return 1;
 }
 

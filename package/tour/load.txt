@@ -1,0 +1,8 @@
+290000 picture desk
+890000 picture part-one
+1490000 picture part-two
+1880000 picture after
+1890000 tap 400 240 100
+1893000 picture apple-menu
+1900000 tap 2000 6000 100
+1903000 picture asked

@@ -7,7 +7,7 @@ namespace tour {
 static const unsigned kSteps = 32, kNameBytes = 24;
 static const uint16_t kMaxX = 15999, kMaxY = 25599;
 static const int32_t kPoint = 20, kCornerX = 1000, kCornerY = 600;
-static const uint32_t kMaxMs = 900000, kPictureGap = 5000, kEveryMs = 8;
+static const uint32_t kMaxMs = 2400000, kPictureGap = 5000, kEveryMs = 8;
 
 enum Kind : uint8_t { kPicture, kMark, kTap, kDrag };
 

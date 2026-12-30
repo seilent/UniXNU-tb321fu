@@ -103,7 +103,7 @@ tour_result() {
         return
     fi
     limit=870
-    case $script in 3 | 4 | 5) limit=600 ;; esac
+    case $script in 3 | 4 | 5 | 6) limit=600 ;; esac
     until user_file tb321fu-tour.log 1024; do
         if [ "$(($(/bin/date +%s) - boot))" -ge "$limit" ]; then
             printf 'tb321fu tour: no result\n'

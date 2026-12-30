@@ -30,7 +30,8 @@ int main (int argc, char **argv)
     assert (!lines.empty () && !tour::scriptParse (lines.data (), static_cast<uint32_t> (lines.size ()), script,
                                                    strstr (argv[other], "/wide.txt") ||
                                                    strstr (argv[other], "/safari.txt")));
-    assert (script.steps[0].at == (strstr (argv[other], "/kept.txt") ? 33000 : 400000));
+    assert (script.steps[0].at == (strstr (argv[other], "/kept.txt") ? 33000 :
+                                   strstr (argv[other], "/load.txt") ? 290000 : 400000));
   }
   std::ifstream file (argv[1], std::ios::binary);
   const std::string text ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());
@@ -42,7 +43,7 @@ int main (int argc, char **argv)
   assert (!strcmp (script.steps[1].name, "x"));
   for (const char *bad : {"", "\n", "x", "5", "5 ", "5 tap", "5 tap 1 2", "5 tap 1 2 19", "5 tap 1 2 2001",
                           "5 tap 16000 2 100", "5 tap 1 25600 100", "5 tap 1 2 100 3", "5 tap -1 2 100",
-                          "900001 picture a", "5 picture", "5 picture A", "5 picture a b", "5 picture a_b",
+                          "2400001 picture a", "5 picture", "5 picture A", "5 picture a b", "5 picture a_b",
                           "5 picture abcdefghijklmnopqrstuvwx", "5 mark a", "5 mark a 999", "5 mark a 60001",
                           "5 drag 1 2 3 4 1000", "5 drag 1 2 3 4 99 1000", "5 drag 1 2 3 4 1000 1500",
                           "5 drag 1 2 3 4 1000 500", "5 drag 1 2 3 4 1000 1000 101",

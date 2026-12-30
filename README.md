@@ -132,11 +132,11 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   maps, copy fences, copy gpu waits, copy rows, copy band, panel map, refused swap, cores, gaps, waits, swap cores,
   faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier
   start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`,
-  `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`, `fb-half-rate`, `fb-half-checks`,
-  `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so the display, its report lines, the core
-  preference, the row compare, the held copies, their checks, the kept mappings and the copier's core are compiled in.
-  `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
-  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
+  `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`, `fb-half-rate`,
+  `fb-half-checks`, `fb-half-keep`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so the display, its report lines,
+  the core preference, the row compare, the held copies, their checks, the kept mappings and the copier's core are
+  compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu
+  heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
   `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
   the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
@@ -211,36 +211,41 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   the number of lists, tasks and extra files and the sha256 of the files.
 - `trustcache`: `trustcache.bin`, the static, system and app trust caches of the IPSW in one bundle, then one module
   with the CDHashes of UniXNU's `apfs_boot_util` (Kernel) and of the Metal bundle's executable. `stress` is the stress
-  program of the kept store's job (USB console), whose CDHash that module holds too. The IPSW modules stay byte for
-  byte, and `ipsw-trustcache.bin.json` describes them. `boot-shims.bin` is the GPU addon that carries the tool as
-  `bootshim/apfs_boot_util`, the log stream job and the awake job (USB console). The run builds the tool with UniXNU's
-  `build_boot_shims` and the stress program from `package/stress/stress.c`, signs that ad hoc with 4 KiB pages, and
-  appends the three CDHashes with UniXNU's `trust-append-module.py`. It also runs a build of the stress program for the
-  runner's own Mac, with one and with four of its 16 KiB pages at once, and one for Intel Macs, which has pages of 4 KiB
-  under Rosetta as programs have on the tablet. Each runs for 12 s, where every error count has to be 0, and for 3 s, or
-  12 s under Rosetta, with its pages left writable, where it has to find late writes. Under Rosetta the locks and the
-  queues may finish no round and may be stopped, since they gave no result there in 5 s on 2026-12-30. The run stops
-  when the CDHash `codesign` reports for the tool or the Metal bundle differs from the one `check-tb321fu-payload.py`
-  computes from the CodeDirectory, when that check refuses the addon with both jobs and the bundle, or when it takes an
-  addon without the property lists, with the log stream job's at mode 755, without the awake job's, or with the awake
-  job's at mode 755. `boot-shims.json` holds the three CDHashes, the tool's size and the sha256 of the tool, the stress
-  program, the addon and both bundles. `metal-bundle.tar` holds `NativeAdrenoMetal.bundle`, the Metal driver of
-  UniXNU/NativeMetal at its `upstream.toml` pin with the five patches of `patches/nativemetal`. The fourth makes the
-  driver answer that it has no 10 bit XR formats when the kernel's arguments hold `tb321fu-xr10=0`, and logs that answer
-  in WindowServer with its regular counters. The fifth, with `tb321fu-measure=1`, makes the driver log what its threads
-  spend: after every 32 command buffers of a thread a `nmv2-cost` line with the count, the wall time and the thread's
-  CPU time of its memory imports, copies by the CPU into textures, new buffers, staged uniform buffers and shadow
-  surfaces, and commits, and in three of every 256 command buffers a `nmv2-pass` line for up to four render passes with
-  their size, format, load and store action, draws and label. With `tb321fu-measure=2` it logs none of these, but a
-  `nmv2-slow` line for each command buffer that ended more than 30 ms after its commit, or after the process's last one
-  ended when that was later: that time, the uptime it counts from, the fence, the draws, the dispatches and the grid of
-  one of them, and the size, format, load action, draws and label of its render passes, 383 characters at most. Work of
-  a blit encoder is not in the line. The fence is the one in the kernel's `metal long job` lines. The run builds Mesa's
-  shader compiler at UniXNU's pin with UniXNU's patches, the driver's Rust part with Rust 1.98.0 for arm64e and its
-  Objective-C++ part, and links them against the SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from
-  a stub the run writes with IOGPU's install name and the names the link needs, and the run stops when one of those
-  names is not IOGPU's. The bundle is signed ad hoc with 4 KiB pages. `metal-bundle.json` holds its CDHash, the
-  executable's size and sha256, and the IOGPU stub the link took.
+  program of the kept store's job (USB console) and `load` the load program of stage 7y-load, and that module holds
+  their CDHashes too. `built` and `built-arm64e` are one small program for each of the two architectures, signed by the
+  linker alone, and are in no trust cache. The IPSW modules stay byte for byte, and `ipsw-trustcache.bin.json` describes
+  them. `boot-shims.bin` is the GPU addon that carries the tool as `bootshim/apfs_boot_util`, the log stream job and the
+  awake job (USB console). The run builds the tool with UniXNU's `build_boot_shims` the stress program from
+  `package/stress/stress.c` and the others from `package/load`, signs the stress and the load program ad hoc with 4 KiB
+  pages, and appends the four CDHashes with UniXNU's `trust-append-module.py`. It also runs a build of the stress
+  program for the runner's own Mac, with one and with four of its 16 KiB pages at once, and one for Intel Macs, which
+  has pages of 4 KiB under Rosetta as programs have on the tablet. Each runs for 12 s, where every error count has to be
+  0, and for 3 s, or 12 s under Rosetta, with its pages left writable, where it has to find late writes. Under Rosetta
+  the locks and the queues may finish no round and may be stopped, since they gave no result there in 5 s on 2026-12-30.
+  A build of the load program for the runner's Mac has to give the first two sums of each kind in
+  `package/load/sums.txt`, to end a run of 40 s without an error, and to report wrong sums with a changed table. The run
+  stops when the CDHash `codesign` reports for the tool or the Metal bundle differs from the one
+  `check-tb321fu-payload.py` computes from the CodeDirectory, when that check refuses the addon with both jobs and the
+  bundle, or when it takes an addon without the property lists, with the log stream job's at mode 755, without the awake
+  job's, or with the awake job's at mode 755. `boot-shims.json` holds the four CDHashes, the tool's size and the sha256
+  of the tool, the stress and load programs, the two small ones, the addon and both bundles. `metal-bundle.tar` holds
+  `NativeAdrenoMetal.bundle`, the Metal driver of UniXNU/NativeMetal at its `upstream.toml` pin with the five patches of
+  `patches/nativemetal`. The fourth makes the driver answer that it has no 10 bit XR formats when the kernel's arguments
+  hold `tb321fu-xr10=0`, and logs that answer in WindowServer with its regular counters. The fifth, with
+  `tb321fu-measure=1`, makes the driver log what its threads spend: after every 32 command buffers of a thread a
+  `nmv2-cost` line with the count, the wall time and the thread's CPU time of its memory imports, copies by the CPU into
+  textures, new buffers, staged uniform buffers and shadow surfaces, and commits, and in three of every 256 command
+  buffers a `nmv2-pass` line for up to four render passes with their size, format, load and store action, draws and
+  label. With `tb321fu-measure=2` it logs none of these, but a `nmv2-slow` line for each command buffer that ended more
+  than 30 ms after its commit, or after the process's last one ended when that was later: that time, the uptime it
+  counts from, the fence, the draws, the dispatches and the grid of one of them, and the size, format, load action,
+  draws and label of its render passes, 383 characters at most. Work of a blit encoder is not in the line. The fence is
+  the one in the kernel's `metal long job` lines. The run builds Mesa's shader compiler at UniXNU's pin with UniXNU's
+  patches, the driver's Rust part with Rust 1.98.0 for arm64e and its Objective-C++ part, and links them against the
+  SDK's frameworks. IOGPU is linked weakly, from the SDK's stub, or from a stub the run writes with IOGPU's install name
+  and the names the link needs, and the run stops when one of those names is not IOGPU's. The bundle is signed ad hoc
+  with 4 KiB pages. `metal-bundle.json` holds its CDHash, the executable's size and sha256, and the IOGPU stub the link
+  took.
 
 The build logs go up in the clear as `kernel-logs`.
 
@@ -384,18 +389,19 @@ tried the store, its `D st=` row. Once the touch controller has sent a frame or 
 gives the frames, those with a good finger state, those of a reset, the contacts, the firmware reloads and failed
 reloads since the boot, and the result of the touch reset test. Once the sensors have been read, the `[heat]` row gives
 the last CPU and GPU reading, the highest reading since the boot in tenths of a degree (`most`), the core or the GPU
-sensor it came from (`of`), its second (`at`) and the seconds of the longest run at 100 degrees or more (`over`). `at`
-counts from the zero of the chip's counter, like the times in the kernel log, while the slot's `t=` counts from the
-start of the log. Once a frame has been shown, the `[show]` row gives the totals since the boot: the frames, those that
-came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's acceptance to its copy
-(`wait`), the time of its copy (`copy`), and the CPU time of WindowServer's swap thread. The two `[start]` rows show
-what WindowServer's swap thread waited for between two frames, `late=0` for frames up to 25 ms after the last one and
-`late=1` for those 25 to 100 ms after it. `patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest sleep of that
-thread since the last frame and the thread that ended it, and sums all its sleeps by that thread. `frames` counts the
-frames with such a sleep. A row gives the number and the summed time of these sleeps by what ended them: the copier,
-another kernel thread (timers and the display tick included), a WindowServer thread, a thread of another process or an
-interrupt. `tick` counts the sleeps that ended within 0.5 ms of a display tick and `shown` those that ended within 0.5
-ms of the end of a copy. `grid` counts those that ended a multiple of 1/60 s after the previous frame's sleep ended,
+sensor it came from (`of`), its second (`at`) and the seconds of the longest run at 100 degrees or more (`over`). With
+`tb321fu-load=1` a `[clock]` row gives for each of the four clock domains the clock the hardware runs and the clock
+asked for, in MHz. `at` counts from the zero of the chip's counter, like the times in the kernel log, while the slot's
+`t=` counts from the start of the log. Once a frame has been shown, the `[show]` row gives the totals since the boot:
+the frames, those that came 17 to 200 ms after the last one (`late`) and 34 to 200 ms (`slow`), the time from a frame's
+acceptance to its copy (`wait`), the time of its copy (`copy`), and the CPU time of WindowServer's swap thread. The two
+`[start]` rows show what WindowServer's swap thread waited for between two frames, `late=0` for frames up to 25 ms after
+the last one and `late=1` for those 25 to 100 ms after it. `patches/xnu-12377/tb321fu-swap-wake.patch` keeps the longest
+sleep of that thread since the last frame and the thread that ended it, and sums all its sleeps by that thread. `frames`
+counts the frames with such a sleep. A row gives the number and the summed time of these sleeps by what ended them: the
+copier, another kernel thread (timers and the display tick included), a WindowServer thread, a thread of another process
+or an interrupt. `tick` counts the sleeps that ended within 0.5 ms of a display tick and `shown` those that ended within
+0.5 ms of the end of a copy. `grid` counts those that ended a multiple of 1/60 s after the previous frame's sleep ended,
 within 0.5 ms. About 6 percent do so by chance. `queued` counts the frames with 0, 1, 2 and more earlier frames not yet
 on the panel when the sleep ended. `off` is the whole time the thread did not run, and `after` the time from the end of
 the sleep to the frame, with later waits. `ticks` is the number of display ticks since the boot. The `[mark]` rows
@@ -734,12 +740,12 @@ the hardware: in three boots that began at about 92 degrees, was there in 32 of 
 hottest sensor under 98 (2026-12-28). The kernel sets no CPU clock.
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
-`tour/tour.txt` from the payload's GPU addon, or with 2, 3, 4 and 5 `kept.txt`, `restart.txt`, `shutdown.txt` and
-`safari.txt` of the same directory, a line for each step with its time in milliseconds since boot: `picture <name>`
-takes a picture of the panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one
-finger, and `drag <x> <y> <x> <y> <pass ms> <total ms> <report ms> frame` moves one finger to a place and back without
-lifting. After `tap in` or `drag in` the places count from the top left corner of the window the script touches, and may
-be negative. The last number is the time between two touch reports, 8 ms when absent or 0. With `frame` after it and
+`tour/tour.txt` from the payload's GPU addon, or with 2 to 6 `kept.txt`, `restart.txt`, `shutdown.txt`, `safari.txt` and
+`load.txt` of the same directory, a line for each step with its time in milliseconds since boot: `picture <name>` takes
+a picture of the panel memory, `mark <name> <ms>` counts for a stretch of time, `tap <x> <y> <ms>` holds one finger, and
+`drag <x> <y> <x> <y> <pass ms> <total ms> <report ms> frame` moves one finger to a place and back without lifting.
+After `tap in` or `drag in` the places count from the top left corner of the window the script touches, and may be
+negative. The last number is the time between two touch reports, 8 ms when absent or 0. With `frame` after it and
 `tb321fu-touch-frame=1` the drag's reports follow the accepted frames (below). `kept.txt` begins with ten pictures of
 the start, from 33 s to 90 s: the first two are taken before WindowServer draws and, with `-noprogress`, show what the
 boot menu left on the panel. `restart.txt` opens System Settings from the Apple menu, scrolls its side list, moves its
@@ -747,43 +753,45 @@ window there and back and then taps Restart. With `fb-turn` the kernel reads `wi
 places are those of the turned display, and it opens System Settings, drags in the middle of its window on the Desktop &
 Dock page, first for 11 s and then for 60 s, and taps Restart. `safari.txt` needs `fb-turn` too: it takes pictures 12
 and 28 s after the kept store's job (USB console) opened a page of its own in Safari at 410 s, and taps Restart in the
-Apple menu from 545 s on, after that job's notes. It types nothing. A script with an unknown form, a step out of order,
-a mark or a touch inside another, or a picture inside a mark or less than 5 s before one is refused with its line
-number. The touch thread adds the scripted finger to the controller's own contacts as contact 10, at each turn of its
-loop that comes at least that time after the last report, so the rest of the path is that of a finger. A mark prints
-twelve `tb321fu mark:` lines at its end: its measured length with the frames, rows and times of the copier, WindowServer
-and the GPU, then the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those
-swaps ran on the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took
-over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the
-last one, rounded, and for each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose
-submits could not be read, which go to the next one, and the touch reports sent. The `top` line names the 8 processes
-still running at the mark's end that used the most CPU time from a second before the mark, or from its start when
-another mark ends there, and the `crowd` line those that ran on a preferred core each time a foreground thread went to a
-core to avoid because no preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the
-cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier began to keep, used again and
-dropped during the mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed
-times of the whole copies, of their flush, hashes, conversion and second hashes, and of the mapping. The `hottest` line
-gives the hottest of the 24 sensors at the mark's start and at its end, each as group, TSENS block, sensor and tenths of
-a degree, then the hottest CPU and GPU reading of the mark, the reads and those at 90 degrees or more. The two `waits`
-lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms after the last one and those
-25 to 100 ms after it: the frames, the time the thread did not run, the time it slept, and the six threads that ended
-most of it, each as name, process, thread and kind of wait, then the number and the time of the sleeps in ms. Process -1
-stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait were seen between two frames,
-or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The log's
-slots repeat the `maps`, `copies`, `hottest` and `waits` lines and the row on touch reports (below) in turn as `[mark]`
-rows until the end, since the message buffer loses them within half a minute of a busy system. During a mark the kernel
-reads the temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its
-sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90
-percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is
-lifted and the mark ends early, so its lines cover a shorter time. Until `kern.tb321fu_tour_size` is 1, scripts 2 to 5
-skip each touch and print `tb321fu tour: skipped` with `display size not set`, but for the last tap of the script that
-is at most 100 by 60 pixels from the top left corner. The Apple menu is there at any size that fills the panel, so a
-start in which the test script's job hangs still gets one touch. A touch whose place counts from a window prints `not in
-the window` until `kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts
-outside the window, or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls,
-which any user may write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before
-each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the
-touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+Apple menu from 545 s on, after that job's notes. It types nothing. `load.txt` takes a picture before the load of stage
+7y-load, in its first and its second part and after it, and taps Restart in the Apple menu at 1900 s. A script with an
+unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before
+one is refused with its line number. The touch thread adds the scripted finger to the controller's own contacts as
+contact 10, at each turn of its loop that comes at least that time after the last report, so the rest of the path is
+that of a finger. A mark prints twelve `tb321fu mark:` lines at its end: its measured length with the frames, rows and
+times of the copier, WindowServer and the GPU, then the gaps between accepted frames with the cores of WindowServer's
+swap thread, then how many of those swaps ran on the core the scheduler chose, that thread's time from wake to run and
+the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or
+more periods of 60 Hz after the last one, rounded, and for each of the four the swap thread's CPU time and the GPU
+submits a frame, the frames whose submits could not be read, which go to the next one, and the touch reports sent. The
+`top` line names the 8 processes still running at the mark's end that used the most CPU time from a second before the
+mark, or from its start when another mark ends there, and the `crowd` line those that ran on a preferred core each time
+a foreground thread went to a core to avoid because no preferred one was free: 8 of them by name, `gone` for a process
+that ended, `coming` for the cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier
+began to keep, used again and dropped during the mark. The `copies` line gives the copies, the frames' rows and the
+converted ones, and the summed times of the whole copies, of their flush, hashes, conversion and second hashes, and of
+the mapping. The `hottest` line gives the hottest of the 24 sensors at the mark's start and at its end, each as group,
+TSENS block, sensor and tenths of a degree, then the hottest CPU and GPU reading of the mark, the reads and those at 90
+degrees or more. The two `waits` lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to
+25 ms after the last one and those 25 to 100 ms after it: the frames, the time the thread did not run, the time it
+slept, and the six threads that ended most of it, each as name, process, thread and kind of wait, then the number and
+the time of the sleeps in ms. Process -1 stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a
+kind of wait were seen between two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6
+a semaphore, 8 a kernel lock. The log's slots repeat the `maps`, `copies`, `hottest` and `waits` lines and the row on
+touch reports (below) in turn as `[mark]` rows until the end, since the message buffer loses them within half a minute
+of a busy system. During a mark the kernel reads the temperatures and the clocks once a second: the fourth line also
+gives the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of
+each domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut`
+line names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Until
+`kern.tb321fu_tour_size` is 1, scripts 2 to 6 skip each touch and print `tb321fu tour: skipped` with `display size not
+set`, but for the last tap of the script that is at most 100 by 60 pixels from the top left corner. The Apple menu is
+there at any size that fills the panel, so a start in which the test script's job hangs still gets one touch. A touch
+whose place counts from a window prints `not in the window` until `kern.tb321fu_tour_window` holds that window's left,
+top, width and height in points, when it starts outside the window, or when it leaves the display.
+`patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may write while such a script runs
+and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel reads the temperature, and at
+90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch
+that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -994,7 +1002,7 @@ of these three ways prints a `tb321fu touch: reset test, way` line. A load is go
 stands still for 3 s, and the thread sends the pen mode command of MicroOS's driver: the running firmware clears the
 command once it has taken it. The `reset test done` line and `test` and `command` of the `[touch]` row give the way that
 led to the load, 3 when only the thread's own request did, and 0 for a command that was taken. That proves a running
-firmware, not that the panel senses a finger. Stages 7y-first to 7y-off may carry the argument.
+firmware, not that the panel senses a finger. Stages 7y-first to 7y-load may carry the argument.
 
 Every report costs WindowServer's swap thread a pass of its own, about 1.2 ms, and a finger brings two of them a frame
 (2026-12-28). With `tb321fu-touch-frame=1` a finger that only moves waits: the thread keeps its newest place and reports
@@ -1180,7 +1188,7 @@ payload's kernel arguments, then the LZMA pack. The script refuses anything but 
 that fails stops it. `unixnu build payload` then takes its output with the same `--kernel-arg` list, and
 `check-tb321fu-payload.py --prepared` takes its report (`kernel-probe.lzma.json`) and refuses a payload whose arguments
 or kernel differ from what was sealed. Stages 3 to 7x need the report, and the check refuses a kernel probed with
-anything but the bars alone (`--no-reset`). Stages 7y-first to 7y-off and `routine` take a kernel with no bars, made
+anything but the bars alone (`--no-reset`). Stages 7y-first to 7y-load and `routine` take a kernel with no bars, made
 with `--no-bars`, which leaves the probe out. Stage 4:
 
 ```
@@ -1224,8 +1232,8 @@ package workflow checks that `check-tb321fu-payload.py` takes a `/defaults` node
 `partially-occluded-display` are taken out (`[os_overrides]` `remove`). The profile's Mac17,11 is a MacBook Pro with a
 camera cutout and round corners. With its values macOS draws a black pill at the top centre and keeps menu titles out of
 its way, and this panel has neither cutout nor round corners. `oled-display` and `supports-burnin-mitigation` are taken
-out the same way, since the panel is an LCD. The product type stays Mac17,11. At stages 7y-first to 7y-off and `routine`
-the payload check wants it so.
+out the same way, since the panel is an LCD. The product type stays Mac17,11. At stages 7y-first to 7y-load and
+`routine` the payload check wants it so.
 
 The payload carries the root policies as `kernel.macho.vroot` (`root_policies` in `board.toml`). Every payload build
 takes `root-policies.bin` of the kernel artifact from `build/tb321fu-source-storage` in the UniXNU tree. From stage 6a
@@ -1241,14 +1249,16 @@ to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x 
 artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, and at 7q-first
 to 7x the touch controller's firmware, with UniXNU's `scripts/addon-add-dir.py`; the CI addon carries no firmware, no
 bundle and no test script, and of the launchd jobs the log stream and the awake job alone. At 7y-first to `routine` the
-same machine also adds the login jobs, and at 7y-first to 7y-off the job of a kept store and its five test scripts, from
-`package`, and the stress program of the trustcache artifact as `stress/stress`. DarwinBoot hands the addon to the
-kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check refuses a payload whose addon is no
-NGPUADD2 file of the size its header gives, or holds another set of files than these: `bootshim/apfs_boot_util` with
-mode 755, alone or with the log stream job, `Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and
-`logstream/logstream.sh`, which stages 7g-first, 7g and 7m-first to 7x require; either of them with or without the awake
-job, `Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with
-mode 644 and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
+same machine also adds the login jobs, and at 7y-first to 7y-load the job of a kept store and its five test scripts,
+from `package`, and the stress program of the trustcache artifact as `stress/stress`. At 7y-load it adds
+`package/tour/load.txt`, `package/load/sums.txt` and the artifact's `load`, `built` and `built-arm64e` in `load/`.
+DarwinBoot hands the addon to the kernel. `check-tb321fu-payload.py` takes the same file with `--gpu-addon`. The check
+refuses a payload whose addon is no NGPUADD2 file of the size its header gives, or holds another set of files than
+these: `bootshim/apfs_boot_util` with mode 755, alone or with the log stream job,
+`Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist` and `logstream/logstream.sh`, which stages 7g-first, 7g and
+7m-first to 7x require; either of them with or without the awake job,
+`Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which stages 7p-first to 7x require, each job file with mode 644
+and the bytes of the file in `package`; at stages 7i-first and 7i, which require it, any of those with
 `firmware/gmu_gen70900.bin` with mode 644 at the size and sha256 the check pins; at stages 7j-first and 7j, which
 require both, any of those with that file and `firmware/gen70900_sqe.fw`, also mode 644 at its pinned size and sha256;
 at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`, also
@@ -1261,13 +1271,15 @@ require `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` tha
 `Contents/MacOS/NativeAdrenoMetal` whose one SHA-256 CodeDirectory the trust cache holds, and
 `GPUBundles/NativeAdrenoMetal.publish`, empty, with mode 644. A stage refuses a pinned file it does not take, every
 other stage from 6a refuses an addon with a `firmware/` entry, and every stage but 7l-first to 7x refuses one with a
-`GPUBundles/` entry. Stages 7y-first to 7y-off require `stress/stress` with mode 755 and a CDHash the trust cache holds,
-and every other stage refuses it. The check also refuses a device tree without the `GpuAddon` record, and a trust cache
-with no SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the first 20
-bytes of the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory beside it.
-The check reads the trust cache as DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past the offset
-table on 4 byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6a it needs `--gpu-addon` and
-`--trust-cache`, and compares the carried files with them.
+`GPUBundles/` entry. Stages 7y-first to 7y-load require `stress/stress` with mode 755 and a CDHash the trust cache
+holds, and every other stage refuses it. Stage 7y-load alone takes the files of `load/` and `tour/load.txt`, and
+requires them: `load/load` with a CDHash the trust cache holds, `load/built` and `load/built-arm64e` with CDHashes it
+does not hold, all three with mode 755. The check also refuses a device tree without the `GpuAddon` record, and a trust
+cache with no SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the
+first 20 bytes of the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory
+beside it. The check reads the trust cache as DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past
+the offset table on 4 byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6a it needs
+`--gpu-addon` and `--trust-cache`, and compares the carried files with them.
 
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
@@ -1308,7 +1320,7 @@ device tree, so the same firmware and kernel serve both.
 Each bring-up boot has a stage. Stage 1 boots the UEFI alone; from stage 2 `check-tb321fu-payload.py --stage` checks the
 payload against its stage. An xnu entry holds only `id`, `title`, `type`, `path`, `initrd`, `args` and `enabled`. No
 menu choice adds arguments at boot. The entry's arguments are `-v` and `vc-text=1`, or `-noprogress` in their place at
-7y-first to 7y-off and `routine`, the dead man arguments `uefi-watchdog=1` and `autoreset=` (1 to 2400 s, 0 at 7y-first
+7y-first to 7y-load and `routine`, the dead man arguments `uefi-watchdog=1` and `autoreset=` (1 to 2400 s, 0 at 7y-first
 and `routine`) on every stage, `uefi-watchdog-hang=` (1 to the autoreset less 10 s) on stage 3 only, `usb-console=1` on
 stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to 7x only, and the storage arguments of its stage, nothing else.
 The check refuses `smp=1` beside `native-ufs-probe`, `native-ufs-root`, `native-source-storage`, `sheng-log` or
@@ -1340,7 +1352,7 @@ other stage refuses, and their GPU addon carries the touch controller's firmware
 Stages 6a to 7x may also carry `exec-log=1`, and no other stage: the kernel then prints every program it starts and
 every exit with its wait status and reason (UniXNU's `macos-exec-log.patch`). The check refuses any other value. Stages
 7u-first to 7x also carry `fb-map=1`, `tb321fu-tour=1` and `tb321fu-cores`, 124 up to 7w-first and 380 at 7w to 7x, and
-may carry `fb-half-checks=1` (Kernel); no other stage takes them. Stages 7y-first to 7y-off and `routine` take
+may carry `fb-half-checks=1` (Kernel); no other stage takes them. Stages 7y-first to 7y-load and `routine` take
 `vsync=60` or `vsync=120`. With 120 the display tick and the published mode run at 120 Hz and WindowServer is offered
 refresh rates from 24 to 120 Hz, or 120 Hz alone with `vsync-fixed=1`, and `routine` takes 120 only with it. The copier
 still makes at most 60 copies a second. The other display stages take only `vsync=60`. Stages 7u and 7w-8bit alone carry
@@ -1355,24 +1367,27 @@ fresh seed with `data-reset=1`. The kernel keeps 1024 bytes of arguments, and th
 7x also carry `tb321fu-logstream=1`, which turns the log stream job on (USB console), and no other stage takes it; their
 GPU addon must carry the job beside the boot shim (Payload).
 
-Stages 7y-first to 7y-off and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
-stage of a rule, the rule holds for them too, `routine` without the console, the log stream, the trace arguments and
+Stages 7y-first to 7y-load and `routine` are for a system that stays on the tablet. Where this file names 7x as the last
+stage of a rule, the rule holds for them too, 7y-load without `exec-log=1` and `initproc-trace=1`, which would fill the
+log with its thousands of processes, and `routine` without the console, the log stream, the trace arguments and
 `fb-half-checks`. 7y-restart and `routine` may carry `fb-turn=1` or `fb-turn=3` (Kernel), and no other stage takes it.
 With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
-`tb321fu-wifi=1` or 2, and with 1 `tb321fu-wifi-hang=1` (Kernel). All five may carry `fb-half-keep=0` and
-`tb321fu-app-protect=0` (Kernel), the first four also `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB
-console) and `tb321fu-repeat-tlbi=0` (Kernel), and all five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot
-menu waits 5 s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only
-7y-first carries `data-reset=1`; the other three test stages start from the Data store it leaves, which takes an image
-with the same Data seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU
-refuses each sleep, which this port could not wake from; the payload check asks for it at these five. Their GPU addon
-also holds the two login jobs, and at 7y-first to 7y-off the job of a kept store, its stress program and
-`tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of
-`tour/tour.txt`. `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time
-from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`tb321fu-wifi=1` or 2, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-load alone carries `tb321fu-load=1`, with which the
+kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry
+`fb-half-keep=0` and `tb321fu-app-protect=0` (Kernel), the first five also `tb321fu-kick=1`, `tb321fu-dock=1` and
+`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` (Kernel), and all six carry `tb321fu-hold=1` and
+`cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
+`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
+store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
+`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
+for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
+its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
+in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
+`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1429,6 +1444,7 @@ from `[payload.system]` of `board.toml`, for a line that holds one of its `argum
 | `7y-heat` | the kept Data store, to the restart of the heat limit | those of `7y-first` without `data-reset` and the hang, with `autoreset=1200` and `tb321fu-heat-test=600` or `200` |
 | `7y-restart` | the kept Data store, to a restart from the desktop | those of `7y-heat` without the heat test, with `tb321fu-tour=3` |
 | `7y-off` | the kept Data store, to a shutdown from the desktop | those of `7y-restart`, with `tb321fu-tour=4` |
+| `7y-load` | the kept Data store, 25 minutes of load as of a compiler, to a restart from the desktop | those of `7y-restart` without the log stream, with `autoreset=2400`, `tb321fu-tour=6` and `tb321fu-load=1` |
 | `routine` | the installed system | those of `7y-restart` with `autoreset=0`, without the test script, the log stream, `usb-console` and the text on the panel |
 
 At stage 3 the kernel runs on the boot core through IOKit, the BSD start and APFS to `Waiting on` the root IOMedia
@@ -1485,7 +1501,7 @@ lines give the number of display modes macOS lists and up to 64 of them, each wi
 displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
 file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
 most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3, 4 or 5. With
+test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3 to 6. With
 `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s
 of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the
 two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
@@ -1493,13 +1509,13 @@ in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it
 worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 120 of them, 21 for the report
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of them, 21 for the report
 with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, one of the awake job, up to
-40 of the waits at 70 and 100 s (Kernel) and 57 of the kept store's job (below), 21 more with `tb321fu-dock=1` and up to
-29 more with `tb321fu-tour=5`, which the log window's slots repeat as `[note]` rows. Past 120 the last ones are lost.
-The job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192,
-65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
-printable ASCII only.
+40 of the waits at 70 and 100 s (Kernel) and 57 of the kept store's job (below), 21 more with `tb321fu-dock=1`, up to 29
+more with `tb321fu-tour=5` and up to 55 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]`
+rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that
+copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
+this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1525,7 +1541,7 @@ for 15 s and back, for the session only. Last it sets 1598x998 for 10 s and back
 the driver shows in the middle of it (Kernel). While it stands, a second process of the job lays an almost clear window
 over the whole display and writes down where it was clicked, from the top left in points: the kernel's script taps the
 panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them to
-AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2 to 5 the job first looks at
+AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2 to 6 the job first looks at
 the display's size at 385 s and sets 800x1280 points, or 1280x800 with `fb-turn`, for the session when another one is
 saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
 `kern.tb321fu_tour_size` to 1. With 3 and `fb-turn` it opens the Desktop & Dock page at 418.2 s, or up to 7 s later once
@@ -1541,7 +1557,7 @@ goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The packag
 its runner, finds its own window in the window list, reads a click of its own at 399, 219, looks up that System Settings
 takes the address of the page, and runs the job there as at login, where it has to write `off` within 2 s.
 
-One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `5`. It adds a line with the
+One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `6`. It adds a line with the
 boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local snapshots
 and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. At 110 s of uptime it looks in
 `/Library/Logs/DiagnosticReports` for macOS's reports of a shutdown that stalled (`shutdown_stall*`) and of a hang
@@ -1657,15 +1673,33 @@ was read. Last at this time it notes how many of `containermanagerd`'s messages 
 first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends after 32 s at the latest and the log
 queries after 42 and 110 s. At 430 s of uptime, before the long scroll of `wide.txt`, it notes the space on Data again,
 the pages stored in and occupied by the compressor, the pages swapped in and out, the files of `/private/var/vm` with
-their size, and the ten programs that used the most CPU time since they started, added up by name. Without `fb-turn` and
-`tb321fu-heat-test=` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were
-written in this boot, at background priority and for 22 s at most. It notes their number, the result of `find`, which is
-not 0 when the search was stopped or could not read everything, and the space they take for each folder, down to the
-fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The notes are written at
-most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data
-over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a
-sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s when the menu of the test script did not. The
-package run checks that the job does nothing without one of those arguments.
+their size, and the ten programs that used the most CPU time since they started, added up by name. Without `fb-turn`,
+`tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on
+Data that were written in this boot, at background priority and for 22 s at most. It notes their number, the result of
+`find`, which is not 0 when the search was stopped or could not read everything, and the space they take for each
+folder, down to the fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The
+notes are written at most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it
+writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with
+`tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it
+restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing without
+one of those arguments.
+
+With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
+a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight
+threads start one process after another. Each process maps 300 of the files, 60 in the last part, fills memory with
+records, sorts and links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is
+renamed at the end. The first 10 minutes take 304 MiB of memory a process, the next 10 minutes 1632 MiB, more than the 8
+GiB window for all eight, and the last 5 minutes 32 MiB with a sync of each file. After each of these processes come
+four that read three files and write one, and after every 96 of them, 480 in the last part, one that joins the last 96
+files to one of 500 MiB, syncs it and reads it again from the disk. A process that takes over 400 s is ended and counts
+as an error. Each result has to be the one in `package/load/sums.txt`, which comes from the same program on a PC. At the
+end one more file of 500 MiB is made, and all files are read again and deleted. A `load:` note a minute gives the right
+results of all, the errors by kind if there are any, the results a minute, the page faults, the largest process and the
+memory: free, files, wired, held by the compressor and for how much, swapped in and out, and the used and whole size of
+the swap files. The first six errors have a note each with the time and the exit code or signal, and the last note says
+`all right`, or `errors` and then the exit code. Every 15 s the job counts the lines about processes the kernel killed
+for memory, in at most one note a minute and twelve in all. Before the load it starts `built` and `built-arm64e` once
+each, two programs in no trust cache, and notes the result: a compiler's own programs are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

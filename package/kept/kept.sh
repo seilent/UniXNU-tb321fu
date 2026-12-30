@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) "
+last=780
 case $arguments in
 *" tb321fu-tour=2 "*) ends= ;;
 *" tb321fu-tour=3 "* | *" tb321fu-tour=5 "*) ends=-r ;;
 *" tb321fu-tour=4 "*) ends=-h ;;
+*" tb321fu-tour=6 "*) ends=-r last=2010 ;;
 *) exit 0 ;;
 esac
 file=/Users/Shared/tb321fu-kept load=/Users/Shared/tb321fu-load
@@ -656,6 +658,41 @@ stress_notes() {
         while IFS= read -r line; do note "stress: $line"; done
 }
 
+load_notes() {
+    own=/private/var/ngpu/load said=/private/var/db/tb321fu-built
+    wait_until 270
+    for name in built built-arm64e; do
+        /bin/rm -f "$said"
+        (umask 077 && exec "$own/$name" >"$said" 2>&1) &
+        bounded "$!" 20
+        rc=$?
+        note "load: $name, not in the trust cache, rc $rc, $(/usr/bin/sed -n 1p "$said")"
+    done
+    /bin/rm -f "$said"
+    wait_until 300
+    { "$own/load" run /private/var/tb321fu-load "$own/sums.txt" 600 600 300 2>&1 || echo "result: rc $?"; } |
+        /usr/bin/awk '/^(at )?[0-9]+ s[,:]|^done |^last look|^result/ || ++other < 7 { print; fflush() }' |
+        while IFS= read -r line; do note "load: $line"; done
+}
+
+killed_notes() {
+    killed=0 noted=0 told=0 waits=0 latest=
+    while [ "$(($(/bin/date +%s) - boot))" -lt 1900 ] && [ "$told" -lt 12 ]; do
+        waits=$((waits - 1))
+        fresh=$(/sbin/dmesg | LC_ALL=C /usr/bin/awk -v seen="$latest" '
+            /memorystatus: killing/ { count++; newest = $0 }
+            seen != "" && $0 == seen { count = 0 }
+            END { print count + 0, newest }')
+        killed=$((killed + ${fresh%% *}))
+        [ -z "${fresh#* }" ] || latest=${fresh#* }
+        if [ "$waits" -le 0 ] && [ "$killed" -gt "$noted" ]; then
+            noted=$killed told=$((told + 1)) waits=4
+            note "load: $killed kill lines in the kernel log at $(($(/bin/date +%s) - boot)) s, the last: $latest"
+        fi
+        /bin/sleep 15
+    done
+}
+
 stall_read() {
     said=/private/var/db/tb321fu-stall report=$1 how='as saved'
     /bin/rm -f "$said" "$said.text"
@@ -948,6 +985,7 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
+    case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
     {
         wait_until 110
@@ -967,7 +1005,7 @@ if [ -z "$noted" ]; then
         wait_until 430
         memory_notes
         case $arguments in
-        *" fb-turn="* | *" tb321fu-heat-test="*) ;;
+        *" fb-turn="* | *" tb321fu-heat-test="* | *" tb321fu-load=1 "*) ;;
         *)
             wait_until 454
             file_note
@@ -1000,7 +1038,7 @@ case $arguments in
     ;;
 esac
 if [ -n "$ends" ]; then
-    wait_until 780
+    wait_until "$last"
     say "still up at $(($(/bin/date +%s) - boot)) s, shutdown $ends now"
     /sbin/shutdown "$ends" now
 else

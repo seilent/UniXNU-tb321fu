@@ -38,14 +38,14 @@ volatile uint32_t native_tb321fu_mark_open;
 }
 
 static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/restart.txt", "tour/shutdown.txt",
-                                       "tour/safari.txt"};
+                                       "tour/safari.txt", "tour/load.txt"};
 static const char *const kWideScript = "tour/wide.txt";
 static const char *scriptName;
 static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const size_t kRowBytes = 480;
-static const uint32_t kRows = 64, kNotes = 120, kHeldEarlyMs = 70000, kHeldMs = 100000;
+static const uint32_t kRows = 64, kNotes = 180, kHeldEarlyMs = 70000, kHeldMs = 100000;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -443,7 +443,7 @@ bool native_tb321fu_tour_framed(void)
 void native_tb321fu_tour_start(void)
 {
     unsigned enabled = 0;
-    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled < 1 || enabled > 5) {
+    if (!PE_parse_boot_argn("tb321fu-tour", &enabled, sizeof(enabled)) || enabled < 1 || enabled > 6) {
         return;
     }
     if (enabled == 5 && !native_legacy_turn()) {

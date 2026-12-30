@@ -334,7 +334,7 @@ jobs:
             | grep -v '^== ' > "$out/members.txt"
           tr '\n' '\0' < "$out/members.txt" | xargs -0 python3 scripts/bundle-ipsw-trust.py "$out/ipsw-trustcache.bin"
           python3 - "$out" ../device/scripts/check-tb321fu-payload.py <<'PY'
-          import hashlib, importlib.util, json, re, struct, subprocess, sys
+          import hashlib, importlib.util, json, re, shutil, struct, subprocess, sys
           from pathlib import Path
           out = Path(sys.argv[1]).resolve()
           def module(name, path):
@@ -390,6 +390,10 @@ jobs:
               wrong.append({**given, 'tb321fu-hold': '1'} if held == given else held)
               whole = {key: given[key] for key in given if key != 'cs-lazy'}
               wrong.append({**given, 'cs-lazy': '1'} if whole == given else whole)
+              rested = {key: given[key] for key in given if key != 'tb321fu-load'}
+              wrong.append({**given, 'tb321fu-load': '1'} if rested == given else rested)
+              if stage in check.KEPT_STAGES:
+                  (wrong if stage == '7y-load' else right).extend({**given, name: '1'} for name in ('exec-log', 'initproc-trace'))
               logged = {key: given[key] for key in given if key != 'tb321fu-logstream'}
               wrong += [{**given, 'tb321fu-logstream': '1'} if logged == given else logged, {**given, 'tb321fu-logstream': '2'}]
               wrong += [{**given, 'autoreset': '2401'}, {**given, 'data-reset': '2'}]
@@ -649,6 +653,35 @@ jobs:
           runtime.run('codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier',
                       'org.unixnu.tb321fu.stress', stress)
           stress_hash = runtime.verified_cdhash(stress)
+          loads, runner, data = work / 'load', (work / 'load-runner').resolve(), '/private/tmp/tb321fu-load'
+          loads.mkdir()
+          for source, arch, system, program in (
+                  ('load', 'arm64e', '27.0', loads / 'load'), ('load', 'arm64', '15.0', runner),
+                  ('built', 'arm64', '15.0', loads / 'built'), ('built', 'arm64e', '27.0', loads / 'built-arm64e')):
+              runtime.run('xcrun', '--sdk', 'macosx', 'clang', '-target', f'{arch}-apple-macos{system}', '-isysroot', sdk,
+                          '-O2', '-Wall', '-Wextra', '-Werror', device / f'package/load/{source}.c', '-o', program)
+          runtime.run('codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier',
+                      'org.unixnu.tb321fu.load', loads / 'load')
+          load_hash = runtime.verified_cdhash(loads / 'load')
+          table = (device / 'package/load/sums.txt').read_text()
+          (loads / 'sums.txt').write_text(table)
+          (loads / 'sums.txt').chmod(0o644)
+          if subprocess.check_output([loads / 'built'], text=True) != 'runs\n':
+              raise SystemExit('the program signed by the linker alone does not run on this Mac')
+          def loaded(*arguments):
+              said = subprocess.run([runner, *arguments], capture_output=True, text=True)
+              print(f'load {arguments[0]}: rc {said.returncode}\n{said.stdout}{said.stderr}')
+              return said
+          first = [line for line in table.splitlines() if int(line.split()[1]) < 2]
+          if loaded('sums', data, '2').stdout.splitlines() != first or len(first) != 6:
+              raise SystemExit('the load program gives other sums on this Mac than package/load/sums.txt')
+          (work / 'wrong.txt').write_text(re.sub('^(0 [0-9]+) .*', r'\1 1', table, flags=re.M))
+          for sums, parts, code, text in (
+                  (loads / 'sums.txt', ('20', '0', '20'), 0, 'result: all right'),
+                  (work / 'wrong.txt', ('5', '0', '0'), 1, 'wrong sum of unit')):
+              said = loaded('run', data, sums, *parts)
+              if said.returncode != code or text not in said.stdout:
+                  raise SystemExit(f'the load program ends with {said.returncode} and no "{text}" with {sums.name}')
           def stressed(program, *arguments):
               said = subprocess.run([work / program, *arguments], capture_output=True, text=True)
               print(f'{program} {" ".join(arguments)}: rc {said.returncode}\n{said.stdout}{said.stderr}')
@@ -682,7 +715,7 @@ jobs:
               if stressed('stress-runner', '3', 'shut', pages).stdout != f'pages failed, {pages}\n':
                   raise SystemExit(f'the stress program takes {pages} pages at once, or gives no reason for its end')
           runtime.script('trust-append-module.py', out / 'ipsw-trustcache.bin', out / 'trustcache.bin', cdhash,
-                         metal['cdhash'], stress_hash)
+                         metal['cdhash'], stress_hash, load_hash)
           trust = (out / 'trustcache.bin').read_bytes()
           failures, found = check.shim_failures(addon.read_bytes(), trust, True, awake=True)
           if failures or found != cdhash:
@@ -690,6 +723,8 @@ jobs:
           if check.trust_entries(trust).get(bytes.fromhex(metal['cdhash'])) != check.SHA256:
               raise SystemExit(f'the trust cache holds no SHA-256 entry for the Metal bundle CDHash {metal["cdhash"]}')
           (out / 'stress').write_bytes(stress.read_bytes())
+          for name in ('load', 'built', 'built-arm64e'):
+              (out / name).write_bytes((loads / name).read_bytes())
           for why, text, pairs in (('without the plist', 'with the log stream job', logs),
                                    ('with the plist at mode 755', f'{stream} has mode 755',
                                     daemons('daemons-755', {stream: 0o755, awake: 0o644})),
@@ -727,22 +762,35 @@ jobs:
                    'kept with a stress program at mode 644': (*stays[:-3], still, *stays[-2:]),
                    'routine with the stress program': (*plain, 'stress', programs),
                    'routine without the login jobs': plain[:-2]}
+          test = (*stays[:-1], picked('tours-load', 'tour', {f'{name}.txt': 0o644 for name in (
+              'kept', 'restart', 'shutdown', 'wide', 'safari', 'load')}))
+          swapped = {}
+          for name, file, body in (('listed', 'built', loads / 'load'), ('unlisted', 'load', runner)):
+              swapped[name] = work / f'load-{name}'
+              shutil.copytree(loads, swapped[name])
+              (swapped[name] / file).write_bytes(body.read_bytes())
+          blobs.update({'load': (*test, 'load', loads), 'load without its programs': test,
+                        'load without its test script': (*stays, 'load', loads),
+                        'load with a built program the trust cache holds': (*test, 'load', swapped['listed']),
+                        'load with a program the trust cache lacks': (*test, 'load', swapped['unlisted'])})
           for name, pairs in blobs.items():
               runtime.script('addon-add-dir.py', shims, work / 'hold.bin', *pairs)
               blobs[name] = (work / 'hold.bin').read_bytes()
           for stage in check.HOLD_STAGES:
-              own = 'routine' if stage == 'routine' else 'kept'
+              own = {'routine': 'routine', '7y-load': 'load'}.get(stage, 'kept')
               for name, blob in {**blobs, 'test': tour}.items():
                   refused = check.shim_failures(blob, trust, stage in check.LOG_STAGES, awake=True,
                                                 hold=check.HOLD_FILES[stage])[0]
                   if (not refused) != (name == own):
                       raise SystemExit(f'stage {stage} with the addon "{name}": {refused}')
           if any(not check.shim_failures(blobs[name], trust, True, awake=True, tour=scripted)[0]
-                 for name in ('kept', 'routine') for scripted in (False, True)):
+                 for name in ('kept', 'load', 'routine') for scripted in (False, True)):
               raise SystemExit('the payload check takes the jobs of a kept store at another stage')
           digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
           report = {'cdhash': cdhash, 'metal_cdhash': metal['cdhash'], 'stress_cdhash': stress_hash,
-                    'stress_sha256': digest(stress), 'apfs_boot_util_sha256': digest(shim),
+                    'stress_sha256': digest(stress), 'load_cdhash': load_hash,
+                    **{f'{name}_sha256': digest(loads / name) for name in ('load', 'built', 'built-arm64e')},
+                    'apfs_boot_util_sha256': digest(shim),
                     'apfs_boot_util_bytes': shim.stat().st_size, 'boot_shims_sha256': digest(addon),
                     'trustcache_sha256': digest(out / 'trustcache.bin'),
                     'ipsw_trustcache_sha256': digest(out / 'ipsw-trustcache.bin')}
@@ -752,14 +800,14 @@ jobs:
           cp ../out/metal/metal-bundle.tar ../out/metal/metal-bundle.json "$out/"
           cd "$out"
           shasum -a 256 trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json metal-bundle.tar \
-            metal-bundle.json stress
+            metal-bundle.json stress load built built-arm64e
           cat ipsw-trustcache.bin.json
           for f in trustcache.bin ipsw-trustcache.bin.json boot-shims.bin boot-shims.json metal-bundle.tar \
-            metal-bundle.json stress; do
+            metal-bundle.json stress load built built-arm64e; do
             age -R "$GITHUB_WORKSPACE/device/.github/age-recipients" -o "$f.age" "$f"
           done
           shasum -a 256 trustcache.bin.age ipsw-trustcache.bin.json.age boot-shims.bin.age boot-shims.json.age \
-            metal-bundle.tar.age metal-bundle.json.age stress.age > SHA256SUMS
+            metal-bundle.tar.age metal-bundle.json.age stress.age load.age built.age built-arm64e.age > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -774,6 +822,9 @@ jobs:
             out/trustcache/metal-bundle.tar.age
             out/trustcache/metal-bundle.json.age
             out/trustcache/stress.age
+            out/trustcache/load.age
+            out/trustcache/built.age
+            out/trustcache/built-arm64e.age
             out/trustcache/SHA256SUMS
       - name: kernel
         working-directory: UniXNU

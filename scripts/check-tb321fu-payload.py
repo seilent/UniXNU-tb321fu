@@ -18,7 +18,7 @@ from tb321fu_maps import adt_child, adt_node, payload_efi
 
 PREPARED_PROBE, BARLESS = ['--no-reset'], ['--no-bars']
 TOUR_STAGES = ('7u-first', '7u', '7v', '7w-first', '7w', '7w-8bit', '7x')
-KEPT_STAGES = ('7y-first', '7y-heat', '7y-restart', '7y-off')
+KEPT_STAGES = ('7y-first', '7y-heat', '7y-restart', '7y-off', '7y-load')
 HOLD_STAGES = (*KEPT_STAGES, 'routine')
 TURN_STAGES = ('7y-restart', 'routine')
 DESK_STAGES = (*TOUR_STAGES, *HOLD_STAGES)
@@ -52,8 +52,8 @@ SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', 
 LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
-OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
-            'initproc-trace': (('1',), TRACE_STAGES),
+OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-1])),
+            'initproc-trace': (('1',), TRACE_STAGES[:-1]),
             'crash-trace': (('1',), TRACE_STAGES),
             'tb321fu-gpu': (('1', '2', '3'), ('7f-first', '7f', '7g-first', '7g')),
             'fb-half-rows': (('0',), ROW_STAGES),
@@ -83,7 +83,8 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'vsync': ((('60', '120'), HOLD_STAGES),),
             'tb321fu-cores': ((('124',), TOUR_STAGES[:4]), (('380',), DESK_STAGES[4:])),
             'tb321fu-tour': ((('1',), TOUR_STAGES), (('2',), KEPT_STAGES[:2]), (('3', '5'), KEPT_STAGES[2:3]),
-                             (('4',), KEPT_STAGES[3:])),
+                             (('4',), KEPT_STAGES[3:4]), (('6',), KEPT_STAGES[4:])),
+            'tb321fu-load': ((('1',), KEPT_STAGES[4:]),),
             'tb321fu-hold': ((('1',), HOLD_STAGES),),
             'tb321fu-logstream': ((('1', '0'), KEPT_STAGES[2:3]),),
             'cs-lazy': ((('1',), HOLD_STAGES),),
@@ -96,7 +97,7 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'tb321fu-touch': ((('1',), TOUCH_STAGES),)}
 DISPLAY_STAGES = ('7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k', '7l-first',
                   '7l', *ROW_STAGES)
-DISPLAY_AUTORESET, ROW_AUTORESET, KEPT_AUTORESET = '480', '900', '1200'
+DISPLAY_AUTORESET, ROW_AUTORESET, KEPT_AUTORESET, LOAD_AUTORESET = '480', '900', '1200', '2400'
 LOG_STAGES = ('7g-first', '7g', *ROW_STAGES[:-1])
 GMU_FIRMWARE = ('firmware/gmu_gen70900.bin', 0o644, 78588,
                 '9685f62c42543befcaee68d25355e16bf55cdb0d573bddcc9f6633f59eec3f72')
@@ -137,7 +138,8 @@ MAXVNODES, CONFIG_VNODES = 32768, 1024
 CORES = 8
 SUBTYPE, TRAITS = 'artwork-device-subtype', ('has-round-cornered-mac-display', 'partially-occluded-display',
                                              'oled-display', 'supports-burnin-mitigation')
-SHIM, STRESS, SHIM_MODE = 'bootshim/apfs_boot_util', 'stress/stress', 0o755
+SHIM, STRESS, LOAD, SHIM_MODE = 'bootshim/apfs_boot_util', 'stress/stress', 'load/load', 0o755
+BUILT = ('load/built', 'load/built-arm64e')
 BUNDLES, BUNDLE = 'GPUBundles/', 'GPUBundles/NativeAdrenoMetal.bundle/'
 BUNDLE_PLIST, BUNDLE_EXECUTABLE = f'{BUNDLE}Contents/Info.plist', f'{BUNDLE}Contents/MacOS/NativeAdrenoMetal'
 BUNDLE_CLASS, MARKER, MARKER_MODE = 'NativeAdrenoMetalDevice', 'GPUBundles/NativeAdrenoMetal.publish', 0o644
@@ -149,10 +151,12 @@ TOUR = {'tour/tour.txt': 'package/tour/tour.txt'}
 TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown', 'wide', 'safari')}
 KEPT = {'Library/LaunchDaemons/org.unixnu.tb321fu.kept.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.kept.plist',
         'kept/kept.sh': 'package/kept/kept.sh'}
+LOADED = {'load/sums.txt': 'package/load/sums.txt', 'tour/load.txt': 'package/tour/load.txt'}
 AGENTS = {f'Library/LaunchAgents/org.unixnu.tb321fu.{name}': f'package/LaunchAgents/org.unixnu.tb321fu.{name}'
           for name in ('scale.plist', 'scale.js', 'tour.plist', 'tour.js')}
 TOUR_JOB = 'package/LaunchAgents/org.unixnu.tb321fu.tour.js'
-HOLD_FILES = {stage: {**AGENTS, **({**KEPT, **TOURS} if stage in KEPT_STAGES else {})} for stage in HOLD_STAGES}
+HOLD_FILES = {stage: {**AGENTS, **({**KEPT, **TOURS} if stage in KEPT_STAGES else {}),
+                      **(LOADED if stage in KEPT_STAGES[4:] else {})} for stage in HOLD_STAGES}
 LC_CODE_SIGNATURE, SUPERBLOB, CODEDIRECTORY, SHA256, SHA384 = 0x1d, 0xfade0cc0, 0xfade0c02, 2, 4
 
 
@@ -185,8 +189,9 @@ def expected(stage):
         wanted.update(DISPLAY, autoreset=ROW_AUTORESET if stage in ROW_STAGES else DISPLAY_AUTORESET)
     if stage in HOLD_STAGES:
         del wanted['vsync']
-        wanted['autoreset'] = '0' if stage in ('7y-first', 'routine') else KEPT_AUTORESET
-    if stage in LOG_STAGES and stage != '7y-restart':
+        wanted['autoreset'] = ('0' if stage in ('7y-first', 'routine') else LOAD_AUTORESET if stage in KEPT_STAGES[4:]
+                               else KEPT_AUTORESET)
+    if stage in LOG_STAGES and stage not in ('7y-restart', '7y-load'):
         wanted['tb321fu-logstream'] = '1'
     return wanted
 
@@ -485,10 +490,13 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
         return [f'the GPU addon holds {bundled}, which only stages {METAL_NAMED} take'], None
     scripted = sorted(name for name in files if name.startswith('tour/'))
     hold = hold or {}
-    programs = (SHIM, STRESS) if KEPT.items() <= hold.items() else (SHIM,)
+    programs = (SHIM, *([STRESS] if KEPT.items() <= hold.items() else []),
+                *([LOAD] if LOADED.items() <= hold.items() else []))
+    built = BUILT if LOAD in programs else ()
     if hold:
-        wanted = {*hold, *programs[1:]}
-        missing, extra = sorted(wanted - set(files)), sorted({*scripted, *({STRESS} & set(files))} - wanted)
+        wanted = {*hold, *programs[1:], *built}
+        missing, extra = sorted(wanted - set(files)), sorted(
+            {*scripted, *({STRESS, LOAD, *BUILT, *LOADED} & set(files))} - wanted)
         if missing or extra:
             return [f'the GPU addon lacks {missing} and holds {extra} beside them'], None
     elif scripted != (sorted(TOUR) if tour else []):
@@ -497,7 +505,7 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
     entries = trust_entries(trust)
     failures = bundle_failures(files, entries) if metal else []
     others = sorted(name for name in files if not name.startswith(BUNDLES) and name not in TOUR and name not in hold and
-                    name not in programs[1:])
+                    name not in programs[1:] and name not in built)
     taken = [sorted([SHIM, *pinned, *held, *woken]) for held in ([*LOGS], *([] if logs else [[]]))
              for woken in ([*AWAKE], *([] if awake else [[]]))]
     if others not in taken:
@@ -505,7 +513,7 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
         wanted = f'{shim} with the log stream job' if logs else f'{shim} alone or with the log stream job'
         wanted += ' and the awake job' if awake else ', with or without the awake job'
         return failures + [f'the GPU addon holds {others}, not {wanted}'], None
-    for name in programs:
+    for name in (*programs, *built):
         mode = files[name][0]
         failures += [] if mode == SHIM_MODE else [f'{name} has mode {mode:o}, not {SHIM_MODE:o}']
     for name, want_mode, size, digest in firmware:
@@ -530,6 +538,13 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
             failures.append(f'{name} has no one SHA-256 CodeDirectory')
         elif entries is not None and entries.get(digest) != SHA256:
             failures.append(f'the trust cache holds no SHA-256 entry for CDHash {digest.hex()} of {name}')
+    for name in built:
+        digest = cdhash(files[name][1])
+        if digest is None:
+            failures.append(f'{name} has no one SHA-256 CodeDirectory')
+        elif entries is not None and digest in entries:
+            failures.append(f'the trust cache holds CDHash {digest.hex()} of {name}, which stands for a program '
+                            'built on the tablet')
     return failures, digests[SHIM].hex() if digests[SHIM] else None
 
 
