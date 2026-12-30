@@ -30,6 +30,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_sysctl__kern_tb321fu_bind', '_sysctl__kern_tb321fu_repeat_tlbi',
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_touch_swap', '_native_tb321fu_key_start', '_tb321fu_power_restart',
+           '_qwzk_qwz_attach', '_qwzk_qwz_init', '_qwzk_ieee80211_ifattach', '_qwzk_ieee80211_input',
            '_native_tb321fu_wifi_start', '_native_touch_settled', '_tb321fu_access_open', '_tb321fu_access_close',
            '_tb321fu_watchdog_ping', '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
            '_tb321fu_wake_watched',

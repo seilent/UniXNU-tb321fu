@@ -177,19 +177,20 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `_native_tb321fu_wifi_start`, `_native_touch_settled`, `_tb321fu_access_open` and `_tb321fu_access_close` are defined,
   `native_legacy_display_late_probe` calls the first, and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang`
   strings, the 13 `tb321fu wifi:` line formats of `Wifi.cpp` and the texts of `Pcie.cpp`, `Window.cpp` and `Msi.cpp`, so
-  the Wi-Fi reads, the link, its memory window and its interrupt are compiled in. `ArmSmmu4KBuild`,
-  `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references
-  the storage build finds in `NativeUfs.o`. The kernel holds the name and the sha256 of the touch firmware that
-  `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's
-  performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and
-  refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`,
-  `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily,
-  IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds
-  IOGraphicsFamily. The check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice,
-  IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a
-  collection without IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward
-  branch loops over, `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py`
-  expands the stream again and compares it with `kernel.macho` before it writes it.
+  the Wi-Fi reads, the link, its memory window and its interrupt are compiled in. `_qwzk_qwz_attach`, `_qwzk_qwz_init`,
+  `_qwzk_ieee80211_ifattach` and `_qwzk_ieee80211_input` are defined, so OpenBSD's driver is compiled in.
+  `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves
+  the kit references the storage build finds in `NativeUfs.o`. The kernel holds the name and the sha256 of the touch
+  firmware that `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also
+  reads the GPU's performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as
+  Linux does, and refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give
+  `097f0101`, `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface,
+  IOCryptoAcceleratorFamily, IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check
+  prints whether it holds IOGraphicsFamily. The check prints which fileset entry's defined symbols hold the metaclass of
+  IOHIDDevice, IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and
+  refuses a collection without IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a
+  backward branch loops over, `civac`, `cvac` or `none`, following its calls and tail branches.
+  `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
   to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the
@@ -834,8 +835,8 @@ primary interface with the fixed address 02:00:00:00:00:01, reports the link up,
 The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds it to macOS 27.3's
 IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
-Wi-Fi is a WCN7850 behind the first PCIe controller, and the port has no driver for it. With `tb321fu-wifi=1`, 2 or 3
-the late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only reads what the ABL and the port
+Wi-Fi is a WCN7850 behind the first PCIe controller, and no driver of the port runs it yet. With `tb321fu-wifi=1`, 2 or
+3 the late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only reads what the ABL and the port
 left. With 1 it ends there. Without the argument nothing of it runs. The thread waits up to 180 s for the GPU ladder and
 for touch to be up or refused, since all three send through TCS 0. It refuses unless the ladder passed level 3 and touch
 came up or was refused by then, so it needs `tb321fu-touch=1`. It reads the chip's enable pins, its two clock switch
@@ -891,6 +892,19 @@ there to the thread. Whether a message of the chip arrives is not proven: Linux 
 this receiver. `tb321fu wifi: sid table ok, msi armed, test interrupts 1 after 0, status 00000000` is the result of a
 good start. The number after `after` counts interrupts that came before the test. `package/wifi/DmaWords.h` holds the
 words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build. No start with 3 is recorded yet.
+
+The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack, and nothing calls it yet. `scripts/wifi_bsd.py`
+fetches the 84 files `package/wifi/bsd/pins.txt` lists from the OpenBSD commit in `upstream.toml`, and refuses a file
+with another sha256 or license or with an advertising clause. The kernel build compiles them unchanged with the kernel's
+C flags, less its overflow checks, headers and definitions. `package/wifi/bsd/include` holds the OpenBSD kernel headers
+the files include that are not among the 84, with only the declarations they use.
+
+`include/shim/prefix.h` renames the functions and variables of these files to start with `qwzk_`, and `kern.h` gives
+`bsearch` that name in the object, since names like `malloc` and `m_freem` are XNU's as well. The build refuses a name
+without the prefix, an import other than `memcpy`, `memmove`, `memset`, `memcmp`, `bzero` and the two names of the stack
+protector, a stack frame over 2 KiB and one of no fixed size. `Dma.c`, `Pci.c`, `Run.c`, `Mbuf.c`, `Net.c` and `Base.c`
+define the 141 functions and variables of the OpenBSD kernel the driver uses and 7 more. The functions are empty in this
+version.
 
 The Adreno 750 GPU has no chip id register: its identity comes from the device tree. With `tb321fu-gpu=<n>` the late
 probe also starts `package/gpu/Gpu.cpp` on a thread of its own. The thread climbs the GPU's power ladder to level `<n>`,
@@ -1960,6 +1974,15 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
 - Apache-2.0 with the LLVM exception: Rust 1.98.0's compiler_builtins in the Metal bundle, MIT AND Apache-2.0 WITH
   LLVM-exception AND (MIT OR Apache-2.0), and libc++'s `std::atomic` wait and notify, which the bundle takes inline from
   the SDK's headers, with the texts in `LICENSES/Apache-2.0.txt` and `LLVM-exception.txt`.
+- BSD-3-Clause-Clear, BSD-3-Clause, BSD-2-Clause, ISC, MIT and public domain: the 84 files of openbsd/src@1c14508b that
+  `package/wifi/bsd/pins.txt` lists with the license each names. The kernel build fetches and links them, and each keeps
+  its notice. BSD-3-Clause-Clear are `qwz.c`, `qwzreg.h`, `qwzvar.h` and `if_qwz_pci.c`, Copyright (c) 2018-2021 The
+  Linux Foundation and (c) 2021-2022 Qualcomm Innovation Center, Inc., two of them also with the ISC notice of Stefan
+  Sperling. The BSD files are Copyright (c) Atsushi Onoe, Sam Leffler (Errno Consulting), David Young, Aaron D. Gifford,
+  Artur Grabowski, Niels Provos, Damien Bergamini, the WIDE Project and The Regents of the University of California. The
+  ISC files are Copyright (c) Damien Bergamini, Stefan Sperling, Christian Ehrhardt, Reyk Floeter, David Gwynne, Theo
+  Buehler and Markus Friedl, the MIT files Copyright (c) Thomas Pornin and Mike Belopuhov. The files in
+  `package/wifi/bsd` itself are MIT and written for this port.
 - BSL-1.0: `impl/threads_posix.c` and `threads_win32.c` of Mesa@85fda3b3's `src/c11`, Copyright yohhoy 2012, in the
   Metal bundle.
 - CC0-1.0: BLAKE3 1.8.2 in Mesa@85fda3b3's `src/util/blake3`, in the Metal bundle.

@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+import concurrent.futures
+import hashlib
+import http.client
+import re
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+RAW = 'https://raw.githubusercontent.com'
+PREFIX, FRAME_MOST = '_qwzk_', 2048
+ALLOWED = {'___stack_chk_fail', '___stack_chk_guard', '_bzero', '_memcmp', '_memcpy', '_memmove', '_memset'}
+PAIRED = ('-I', '-D', '-U', '-isystem', '-idirafter', '-iquote', '-include', '-imacros', '-o', '-MF', '-MT', '-MQ',
+          '-MJ')
+JOINED = ('-I', '-D', '-U', '-W', '-std=', '-isystem', '-idirafter', '-iquote', '-fsanitize', '-fno-sanitize')
+PLAIN = ('-MD', '-MMD', '-MP', '-nostdinc', '-nostdlibinc')
+FLAGS = ('-std=gnu11', '-nostdinc', '-ffreestanding', '-fno-builtin', '-fno-common', '-fno-strict-aliasing',
+         '-fsigned-bitfields', '-fmerge-all-constants', '-ftrivial-auto-var-init=zero', '-mgeneral-regs-only',
+         '-fstack-usage', '-D_KERNEL', '-DINET6', '-DWIFI_BSD_SIDE', '-Wall', '-Wno-unused', '-Wno-unknown-attributes',
+         '-Wno-ignored-attributes', '-Werror=implicit-function-declaration', '-Werror=int-conversion',
+         '-Werror=incompatible-pointer-types', '-Werror=return-type', '-Werror=implicit-int')
+
+
+def licenses(text):
+    flat = re.sub(r'[\s*]+', ' ', text.lower())
+    found = []
+    if 'subject to the limitations in the disclaimer' in flat:
+        found.append('BSD-3-Clause-Clear')
+    elif 'redistribution and use in source and binary forms' in flat:
+        found.append('BSD')
+    if 'permission to use, copy, modify, and' in flat:
+        found.append('ISC')
+    if 'permission is hereby granted, free of charge' in flat:
+        found.append('MIT')
+    if 'public domain' in flat:
+        found.append('PublicDomain')
+    return '+'.join(found)
+
+
+def refusal(data, sha256, license):
+    text = data.decode('utf-8', 'replace')
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return 'sha256 differs from the pin'
+    if 'advertising materials' in re.sub(r'[\s*]+', ' ', text.lower()):
+        return 'carries the advertising clause'
+    found = licenses(text)
+    return None if found and found == license else f'names {found or "no license"}, the pin says {license}'
+
+
+def download(url):
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as reply:
+                return reply.read()
+        except (OSError, http.client.HTTPException) as error:
+            last = error
+            time.sleep(5 * attempt + 1)
+    raise SystemExit(f'{url}: {last}')
+
+
+def fetch(pin, rows, target):
+    base = f'{RAW}/{pin["git"].removeprefix("https://github.com/").removesuffix(".git")}/{pin["commit"]}/{pin["root"]}'
+
+    def one(row):
+        name, sha256, license = row
+        path = target / name
+        data = path.read_bytes() if path.is_file() else b''
+        if hashlib.sha256(data).hexdigest() != sha256:
+            data = download(f'{base}/{name}')
+        why = refusal(data, sha256, license)
+        if why:
+            path.unlink(missing_ok=True)
+            return f'{name}: {why}'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        failures = [why for why in pool.map(one, rows) if why]
+    if failures:
+        raise SystemExit('OpenBSD files refused:\n' + '\n'.join(failures))
+
+
+def recipe(record):
+    kept, arguments, index = [], record['arguments'], 0
+    while index < len(arguments):
+        value = arguments[index]
+        if value in PAIRED:
+            index += 1
+        elif value == '-Xclang' and arguments[index + 1].startswith('-W'):
+            index += 1
+        elif value not in (record['file'], '-c', *PLAIN) and not value.startswith(JOINED):
+            kept.append(value)
+        index += 1
+    return kept
+
+
+def name_failures(defined, imports):
+    found = [f'{name} is defined without the prefix {PREFIX}' for name in sorted(defined)
+             if not name.startswith(PREFIX)]
+    return found + [f'{name} is imported and neither defined here nor allowed'
+                    for name in sorted(imports - defined - ALLOWED)]
+
+
+def frame_failures(text):
+    rows = [line.rsplit('\t', 2) for line in text.splitlines()]
+    return [f'{where.rsplit(":", 1)[-1]} has a frame of {size} bytes, {kind}' for where, size, kind in rows
+            if kind != 'static' or int(size) > FRAME_MOST]
+
+
+def self_test():
+    good = b'/* Permission to use, copy, modify, and distribute this software */'
+    clause, plain = good + b'\n/* All advertising\n * materials mentioning features */', b'int x;'
+    sha = [hashlib.sha256(data).hexdigest() for data in (good, clause, plain)]
+    cases = [(refusal(good, sha[0], 'ISC'), None), (refusal(good, sha[1], 'ISC'), 'sha256 differs from the pin'),
+             (refusal(clause, sha[1], 'ISC'), 'carries the advertising clause'),
+             (refusal(plain, sha[2], 'ISC'), 'names no license, the pin says ISC'),
+             (refusal(good, sha[0], 'MIT'), 'names ISC, the pin says MIT')]
+    record = {'file': 'a.c', 'arguments': ['clang', '-I.', '-I', 'x', '-DA=1', '-include', 'b.h', '-isysroot', 'sdk',
+                                           '-target', 't', '-Xclang', '-Wx', '-Xclang', '-y', '-Wall', '-std=gnu99',
+                                           '-fsanitize-minimal-runtime', '-fsanitize-ignorelist=l',
+                                           '-fsanitize=signed-integer-overflow', '-fno-sanitize=vptr', '-mkernel',
+                                           '-c', 'a.c', '-MD', '-MF', 'a.d', '-o', 'a.o']}
+    cases += [(recipe(record), ['clang', '-isysroot', 'sdk', '-target', 't', '-Xclang', '-y', '-mkernel']),
+              (name_failures({'_qwzk_a'}, {'_memcpy', '_qwzk_a'}), []), (len(name_failures({'_m_free'}, set())), 1),
+              (len(name_failures({'_qwzk_a'}, {'_tsleep', '_qwzk_b'})), 2),
+              (frame_failures('a.c:1:2:f\t2048\tstatic\n'), []), (len(frame_failures('a.c:1:2:f\t2064\tstatic\n')), 1),
+              (len(frame_failures('a.c:1:2:f\t16\tdynamic\n')), 1)]
+    for got, wanted in cases:
+        if got != wanted:
+            raise SystemExit(f'wifi_bsd: self test: got {got!r}, wanted {wanted!r}')
+    return len(cases)
+
+
+def names(nm, path):
+    defined, imports = set(), set()
+    for line in subprocess.check_output([str(nm), '-g', '-P', str(path)], text=True).splitlines():
+        words = line.split()
+        if len(words) > 1:
+            (imports if words[1] in 'Uu' else defined).add(words[0])
+    return defined, imports
+
+
+def build(record, target, nm, pin, bsd, source, out):
+    cases = self_test()
+    rows = [line.split() for line in (bsd / 'pins.txt').read_text().splitlines()]
+    fetch(pin, rows, source)
+    out.mkdir(parents=True)
+    units = {f'wifi-{name[:-2].replace("/", "-")}': source / name for name, *_ in rows if name.endswith('.c')}
+    units |= {f'wifi-shim-{path.stem}': path for path in sorted(bsd.glob('*.c'))}
+    kept = recipe(record)
+    tail = [*FLAGS, '-I', str(bsd), '-I', str(bsd / 'include'), '-I', str(source), '-include',
+            str(bsd / 'include/shim/prefix.h')]
+
+    def one(item):
+        name, path = item
+        output = out / f'{name}.o'
+        result = subprocess.run([*kept, *tail, '-c', str(path), '-o', str(output)], cwd=record['directory'], text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        output.with_suffix('.log').write_text(result.stdout)
+        return output, result
+
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(one, units.items()))
+    failed = [f'{output.stem}:\n{result.stdout[-2000:]}' for output, result in results if result.returncode]
+    if failed:
+        raise SystemExit(f'{len(failed)} of {len(units)} Wi-Fi files do not compile:\n' + '\n'.join(failed[:6]))
+    defined, imports, failures, largest = set(), set(), [], 0
+    for output, _ in results:
+        target.check_object(output.read_bytes(), output.name)
+        mine, wanted = names(nm, output)
+        failures += [f'{name} is defined twice' for name in sorted(mine & defined)]
+        defined |= mine
+        imports |= wanted
+        usage = output.with_suffix('.su').read_text()
+        failures += frame_failures(usage)
+        largest = max([largest, *(int(line.rsplit('\t', 2)[1]) for line in usage.splitlines())])
+    failures += name_failures(defined, imports)
+    if failures:
+        raise SystemExit('the Wi-Fi objects:\n' + '\n'.join(failures))
+    text = (f'wifi: {len(rows)} files of {pin["git"]} at {pin["commit"][:8]}, each with its sha256 and license, '
+            f'{len(units)} units with the kernel C recipe less its headers and definitions, {len(defined)} names all '
+            f'with the prefix {PREFIX}, imports {", ".join(sorted(imports - defined))}, largest frame {largest} bytes, '
+            f'{cases} self tests')
+    return [output for output, _ in results], imports - defined, text
