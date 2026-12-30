@@ -297,9 +297,7 @@ WIFI = (b'tb321fu-wifi\0', b'tb321fu-wifi-hang\0', b'tb321fu wifi: not started (
         b'tb321fu wifi: rails, %u of %u read, %u at their voltage or more, status %08x %08x, %.40s\n',
         b'wifi rails %.8s, %.40s, mV on mode%s\0', b'tb321fu wifi: level 1 ended, nothing changed\n',
         b'tb321fu wifi: level 2 ended\n')
-PCIE_WORDS = Path(__file__).resolve().parents[1] / 'package/wifi/PcieWords.h'
-PCIE_OPEN = 'static const RailReads kRailReads = RailReads::kOpen;' in PCIE_WORDS.read_text().splitlines()
-WIFI += (b'rail reads undecided\0',) if PCIE_OPEN else (
+WIFI += (
     b'tb321fu wifi: vote %.8s word %u, %u to %u\n', b'tb321fu wifi: votes, no rail reads low\n',
     b'tb321fu wifi: votes %u, status %08x %08x, %.40s\n',
     b'tb321fu wifi: bus %.4s at %05x word %08x status %08x, %.40s\n',
@@ -951,9 +949,6 @@ def main():
     print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')
     print('touch: ' + ', '.join(repr(text) for text in TOUCH) + ' in the kernel; each with a changed byte refused')
     print('wifi: ' + ', '.join(repr(text) for text in WIFI) + ' in the kernel; each with a changed byte refused')
-    if PCIE_OPEN:
-        print(f'wifi: {PCIE_WORDS.name} leaves the rails undecided, so the link never starts and its lines are not '
-              'asked for')
     for pin, _ in PINS:
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')

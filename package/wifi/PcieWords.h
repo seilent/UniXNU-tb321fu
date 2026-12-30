@@ -51,7 +51,7 @@ struct Chip {
 
 enum class RailReads { kOpen, kWholeRail, kOwnVote };
 
-static const RailReads kRailReads = RailReads::kOpen;
+static const RailReads kRailReads = RailReads::kOwnVote;
 static const uint32_t kLowRails = 0;
 
 static const uint32_t kAllRails = (1u << kRails) - 1, kRailVotes = 3 * kRails, kHighMode = 7, kWhole = UINT32_MAX;
@@ -178,7 +178,7 @@ static inline uint32_t railsAllowed(RailReads reads, uint32_t low)
 static inline const char *railPlan(const Rails &rails, RailReads reads, uint32_t low, RailVote (&votes)[kRailVotes],
                                    unsigned &count)
 {
-    static const uint32_t kOrder[] = {2, 0, 1};
+    static const uint32_t kOrder[][2] = {{2, 3}, {0, 2}};
     count = 0;
     if (reads == RailReads::kOpen) {
         return "rail reads undecided";
@@ -187,18 +187,18 @@ static inline const char *railPlan(const Rails &rails, RailReads reads, uint32_t
         return "rails unproven";
     }
     for (unsigned index = 0; index < kRails; index++) {
-        const Rail &rail = kRail[index];
-        if (!railLow(rail, rails.read[index])) {
-            continue;
-        }
-        if (!(railsAllowed(reads, low) & 1u << index)) {
-            count = 0;
+        if (railLow(kRail[index], rails.read[index]) && !(railsAllowed(reads, low) & 1u << index)) {
             return "a rail reads low";
         }
-        for (const uint32_t word : kOrder) {
-            const RailVote vote = {rail.name, word, railWord(rails.read[index], word), railTarget(rail, word)};
-            if (vote.value > vote.read) {
-                votes[count++] = vote;
+    }
+    for (const uint32_t (&words)[2] : kOrder) {
+        for (unsigned index = 0; index < kRails; index++) {
+            const Rail &rail = kRail[index];
+            for (uint32_t word = words[0]; word < words[1]; word++) {
+                const RailVote vote = {rail.name, word, railWord(rails.read[index], word), railTarget(rail, word)};
+                if (vote.value > vote.read) {
+                    votes[count++] = vote;
+                }
             }
         }
     }

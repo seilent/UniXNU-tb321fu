@@ -2719,6 +2719,9 @@ const char *tb321fu::vrmRead(VrmRead *rows, unsigned count, uint32_t status[2])
             verdict = tcsSend(ladder, rsc, &command, 1, irq, &told, &row.words[word]);
             status[0] &= told;
             status[1] |= told;
+            if (!verdict && !commandDone(command, told)) {
+                verdict = "refused (read not completed)";
+            }
         }
         row.done = row.address && !verdict;
     }

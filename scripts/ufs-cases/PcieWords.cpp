@@ -45,6 +45,22 @@ static void railCases ()
     read = {};
   }
   assert (!wifi::railPlan (rails, RailReads::kOwnVote, 0, votes, count) && count == 28);
+  rails.read[7] = {880, 1, 7};
+  rails.read[8] = {1200, 1, 7};
+  rails.proven = 2;
+  assert (!wifi::railPlan (rails, wifi::kRailReads, wifi::kLowRails, votes, count) && count == 22);
+  static const struct {
+    const char *name;
+    uint32_t millivolts;
+  } kSent[] = {{"smpi4", 852}, {"smpc2", 852}, {"smpc3", 976}, {"smpc1", 1256}, {"smpc6", 1856}, {"ldob15", 1800},
+               {"ldoc3", 1200}};
+  for (unsigned rail = 0; rail < 7; rail++) {
+    const wifi::RailVote mode = votes[rail], volts = votes[7 + 2 * rail], on = votes[8 + 2 * rail];
+    assert (!strcmp (mode.name, kSent[rail].name) && mode.word == 2 && mode.value == 7 && !mode.read);
+    assert (!strcmp (volts.name, kSent[rail].name) && volts.word == 0 && volts.value == kSent[rail].millivolts);
+    assert (!strcmp (on.name, kSent[rail].name) && on.word == 1 && on.value == 1 && !on.read);
+  }
+  assert (!strcmp (votes[21].name, "clka1") && votes[21].word == 1 && votes[21].value == 1);
   rails.proven = 0;
   assert (wifi::railPlan (rails, RailReads::kOwnVote, 0, votes, count) && !count);
   rails = good ();
@@ -156,7 +172,7 @@ int main ()
   fieldCases ();
   linkCases ();
   chipCases ();
-  puts ("PASS: pcie words: no rail vote while the reads are undecided, a named low rail alone raised, mode before "
-        "voltage before enable, no vote for less or off, 109 PHY words inside their block, the link, window and chip "
-        "words");
+  puts ("PASS: pcie words: no rail vote while the reads are undecided, a named low rail alone raised, every mode "
+        "first and then voltage and enable rail by rail as Linux sends them, no vote for less or off, 109 PHY words "
+        "inside their block, the link, window and chip words");
 }

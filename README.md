@@ -168,20 +168,20 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the
   touch banks, so ShengUfs's two touch streams are compiled in. `_native_tb321fu_wifi_start`, `_native_touch_settled`,
   `_tb321fu_access_open` and `_tb321fu_access_close` are defined, `native_legacy_display_late_probe` calls the first,
-  and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang` strings and the 13 `tb321fu wifi:` line formats of
-  `Wifi.cpp`, so the Wi-Fi reads are compiled in. `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and
-  `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references the storage build finds in
-  `NativeUfs.o`. The kernel holds the name and the sha256 of the touch firmware that `check-tb321fu-payload.py` pins,
-  and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's performance levels and the
-  bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and refuses a level whose peak
-  bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`, `37550105` and `3fff0106`. The
-  kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily,
-  IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds IOGraphicsFamily. The
-  check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice, IOHIDEventService,
-  IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a collection without
-  IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward branch loops over,
-  `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py` expands the stream
-  again and compares it with `kernel.macho` before it writes it.
+  and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang` strings, the 13 `tb321fu wifi:` line formats of
+  `Wifi.cpp` and the texts of `Pcie.cpp`, so the Wi-Fi reads and the link are compiled in. `ArmSmmu4KBuild`,
+  `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references
+  the storage build finds in `NativeUfs.o`. The kernel holds the name and the sha256 of the touch firmware that
+  `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's
+  performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and
+  refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`,
+  `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily,
+  IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds
+  IOGraphicsFamily. The check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice,
+  IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a
+  collection without IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward
+  branch loops over, `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py`
+  expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
   to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps
@@ -818,8 +818,10 @@ turns on for the chip and the PHY and for the enable of its RF clock, `clka1`: t
 bit, one resource a send, with the answer in the TCS's response word, as Linux's `rpmh_read` does. Up to there nothing
 is voted, and no register of the PCIe controller or its PHY is touched. A `tb321fu wifi: rail` line gives each rail, and
 a note repeats them in the log's slots. The rails count as read when one of the nine gives its MicroOS voltage or more:
-whether RPMh answers with a rail's state or only with the port's own vote is not known, so a 0 beside such a rail says
-only that the port votes nothing for it.
+RPMh answers with the vote of the application processor and not with the rail's state, so a 0 says only that neither the
+port nor the firmware before it votes for the rail. On 2026-12-30 S1C and S3C read 0 while L3I and L1I, which they feed,
+gave 1200 and 880 mV. Linux starts from the same state: MicroOS's boot sets the voltage of the seven rails that read 0
+here and not of L1I and L3I.
 
 Every register access of the thread but the RPMh ones runs under the access mark of the hold rules above. The RPMh reads
 and votes take the path of the GPU ladder's votes, whose wait ends after 1 s. Before each block's first read the thread
@@ -830,21 +832,22 @@ stays open` shows that the rule ended the pings. `scripts/ufs-cases/WifiWords.cp
 `package/wifi/Wifi.h` at every build.
 
 With `tb321fu-wifi=2` the thread goes on to `package/wifi/Pcie.cpp`, which turns the PCIe controller and the chip on,
-trains the link, reads the chip and turns all of it off again. It raises the rails that read low, each word on its own
-and never to less than was read, sends the smallest vote for the bus clocks SN4, SH1 and CN0, holds the chip's enable
-pin and the controller's reset pin low, turns on the two supply switches, GPLL0's vote, the clocks and the PHY's
-reference clock, resets and sets up the controller and its PHY with Linux's words, opens one window for the chip's
-configuration and one for its memory, enables the chip and waits up to 1 s for the link. Then it reads the chip's ids,
-the size of its memory window and the version word of its firmware interface, and wants a WCN7850 of revision 1. Bus
-mastering stays off at the port and at the chip, so nothing of theirs reaches memory. A step that fails names itself in
-`tb321fu wifi: not started (<step>)`, and the steps before it are taken back. The votes for the rails, the buses and
-GPLL0 stay until the reset. `tb321fu wifi: link gen` and a note give the result, and `off again` the supply switches
-after it.
+trains the link, reads the chip and turns all of it off again. It votes for the rails that read low as Linux does, first
+the mode of each, then rail by rail the voltage and the enable, each word on its own and never less than was read, sends
+the smallest vote for the bus clocks SN4, SH1 and CN0, holds the chip's enable pin and the controller's reset pin low,
+turns on the two supply switches, GPLL0's vote, the clocks and the PHY's reference clock, resets and sets up the
+controller and its PHY with Linux's words, opens one window for the chip's configuration and one for its memory, enables
+the chip and waits up to 1 s for the link. Then it reads the chip's ids, the size of its memory window and the version
+word of its firmware interface, and wants a WCN7850 of revision 1. Bus mastering stays off at the port and at the chip,
+so nothing of theirs reaches memory. A step that fails names itself in `tb321fu wifi: not started (<step>)`, and the
+steps before it are taken back. The votes for the rails, the buses and GPLL0 stay until the reset. `tb321fu wifi: link
+gen` and a note give the result, and `off again` the supply switches after it.
 
 `package/wifi/PcieWords.h` holds the words and rules with no hardware access, and `scripts/ufs-cases/PcieWords.cpp` runs
-them at every build. Which rails may be raised depends on what a read of a rail means (above), so `kRailReads` and
-`kLowRails` there are set from the first reads on the tablet. Until then the thread refuses with `rail reads undecided`
-before it changes anything, and the kernel check asks for that text in place of the link's lines.
+them at every build. `kRailReads` there says that a read gives the application processor's own vote, so each rail with a
+lower one than MicroOS's gets a vote. RPMh takes the highest vote of all processors, so a rail another one holds higher
+stays there. A rail that is up with nobody's vote goes to MicroOS's value. The read back proves only that a vote was
+taken, and the link that the chip's rails are up.
 
 The Adreno 750 GPU has no chip id register: its identity comes from the device tree. With `tb321fu-gpu=<n>` the late
 probe also starts `package/gpu/Gpu.cpp` on a thread of its own. The thread climbs the GPU's power ladder to level `<n>`,
