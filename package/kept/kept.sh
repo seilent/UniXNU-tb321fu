@@ -996,6 +996,34 @@ lease_note() {
     note "lease yes at $(($(/bin/date +%s) - boot)) s"
 }
 
+desk_note() {
+    note "desktop, $1, $(($(/bin/date +%s) - boot)) s: $(/bin/ps -axwwo pid=,etime=,comm= | /usr/bin/awk '
+        { name = $3; sub(/.*\//, "", name) }
+        name == "WindowServer" || name == "loginwindow" { print name, $1, $2 }' | /usr/bin/paste -s -d , -)"
+    said=/private/var/db/tb321fu-desk
+    for job in loginwindow WindowServer; do
+        /bin/rm -f "$said"
+        (umask 077 && exec /bin/launchctl print "system/com.apple.$job" >"$said" 2>&1) &
+        bounded "$!" 10
+        note "desktop, launchd on $job, rc $?: $(/usr/bin/awk '
+            /^\t(state|runs|pid|properties|immediate reason|spawn type|last [a-z ]+|[a-z ]*(throttl|crash|penalt)[a-z ]*) = / ||
+                (NF && !/^\t|^}|= [{]$/) { sub(/^\t/, ""); print }' "$said" | /usr/bin/paste -s -d ';' -)"
+    done
+    /bin/rm -f "$said"
+}
+
+desk_end() {
+    wait_until 295
+    desk_note 'before its end'
+    wait_until 300
+    kill -KILL $(/usr/bin/pgrep -x WindowServer)
+    note "desktop, WindowServer killed, rc $?"
+    for at in 305 320 360 395; do
+        wait_until "$at"
+        desk_note 'after its end'
+    done
+}
+
 vnode_notes() {
     at=$1 rows=
     while [ "$at" -lt "$2" ]; do
@@ -1086,6 +1114,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
 if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
+    case $arguments in *" tb321fu-desk-end=1 "*) desk_end & ;; esac
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
@@ -1128,6 +1157,12 @@ if [ -z "$noted" ]; then
             file_note
             ;;
         esac
+    } &
+elif printf 'again %s\n' "$session" >>"$file" && [ "$(/usr/bin/grep -c "^again $session$" "$file")" -le 2 ]; then
+    {
+        desk_note 'this job started again'
+        /bin/sleep 60
+        desk_note 'a minute later'
     } &
 fi
 case $arguments in

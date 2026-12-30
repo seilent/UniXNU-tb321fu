@@ -116,7 +116,8 @@ FIXUP = (b'text-fixup0\0', b'text-fixup: %s+0x%llx (%u bytes) applied\n',
          b'text-fixup: %s+0x%llx skipped, found %02x%02x%02x%02x\n')
 TRACE = (b'initproc-trace\0', b'crash-trace\0', b'%s: pid %d pc %#llx lr %#llx fp %#llx sp %#llx\n',
          b'call-trace: pid %d call %u error %d, %#llx %#llx %#llx\n', b'call-trace: pid %d lookup error %d %s\n',
-         b'tb321fu corpse: %s[%d] exception %d code %#llx %#llx, %.160s\n')
+         b'tb321fu corpse: %s[%d] exception %d code %#llx %#llx, %.160s\n',
+         b'ended at %llu s: %s %d, status %#x, reason %u code %llu, band %d\0')
 DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-unit-scale\0',
            b'tb321fu display: cpu %u idle %u user %u system %u, idle thread %u ms visits %llu, now %u ms, '
            b'last swap %u ms, copy %u ms longest %u ms\n',
@@ -366,6 +367,7 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'),
          ('_key_restart', '_reboot_kernel'), ('_key_restart', '_sync_internal'),
          ('_proc_prepareexit', '_native_initproc_trace'), ('_proc_prepareexit', '_native_crash_exit_trace'),
          ('_proc_prepareexit', '_native_failed_calls_print'), ('_unix_syscall', '_native_failed_call'),
+         ('_proc_prepareexit', '_native_exit_note'), ('_native_exit_note', '_native_tb321fu_note'),
          ('_namei', '_native_failed_lookup'),
          (('_native_mobile_graphics_load_probe', '_bsd_init'), '_native_legacy_display_probe'),
          ('_bsd_autoconf', '_native_legacy_display_late_probe'),
