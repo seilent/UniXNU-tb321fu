@@ -31,7 +31,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_touch_swap', '_native_tb321fu_key_start', '_tb321fu_power_restart',
            '_qwzk_qwz_attach', '_qwzk_qwz_init', '_qwzk_ieee80211_ifattach', '_qwzk_ieee80211_input',
-           '_wifiStart', '_wifiStop', '_wifiInterrupt', '_wifiLock', '_wifiEnd',
+           '_wifiStart', '_wifiStop', '_wifiInterrupt', '_wifiLock', '_wifiEnd', '_wifiFirmwareRead', '_wifiHostSay',
            '_native_tb321fu_wifi_start', '_native_touch_settled', '_tb321fu_access_open', '_tb321fu_access_close',
            '_tb321fu_watchdog_ping', '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
            '_tb321fu_wake_watched',
@@ -199,12 +199,14 @@ def firmware_pin():
     payload = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(payload)
     return (((payload.GMU_FIRMWARE, 'kFirmware'), (payload.SQE_FIRMWARE, 'kSqe'), (payload.ZAP_FIRMWARE, 'kZap')),
-            ((payload.TOUCH_FIRMWARE, 'kTouchFirmware'),))
+            ((payload.TOUCH_FIRMWARE, 'kTouchFirmware'),),
+            ((payload.AMSS_FIRMWARE, 'kAmss'), (payload.M3_FIRMWARE, 'kM3'), (payload.BOARD_FIRMWARE, 'kBoards')))
 
 
-PINS, TOUCH_PIN = firmware_pin()
+PINS, TOUCH_PIN, WIFI_PINS = firmware_pin()
 GPU_SOURCE = Path(__file__).resolve().parents[1] / 'package/gpu/Gpu.cpp'
 TOUCH_SOURCE = Path(__file__).resolve().parents[1] / 'package/touch/Touch.cpp'
+WIFI_SOURCE = Path(__file__).resolve().parents[1] / 'package/wifi/bsd/Host.cpp'
 TOUCH_STEPS = ('hid family', 'gpu ladder', 'gpi stream', 'window map', 'dfs off', 'reset held', 'se4 irq enabled',
                'gpi irq enabled', 'smmu irq enabled', 'qup1 absent', 'qup1 vote', 'paths', 'se4 clocks off', 'pins set',
                'se4 protocol', 'fifo enabled', 'gpii busy', 'gpi ev alloc', 'gpi ch alloc', 'gpi ch start', 'gpi mode',
@@ -336,6 +338,8 @@ WIFI += (
     b'tb321fu wifi: smmu %08x, %08x %08x %08x %08x %08x, irqs %u status %08x, window %u KiB peak %u full %u\n',
     b'tb321fu wifi: no interrupt came, message word %08x\n',
     b'tb321fu wifi: driver off, %.60s, stop %.8s, threads %u\n',
+    b'tb321fu wifi: firmware %.32s, %u bytes, %.24s\n',
+    *(text.encode() + b'\0' for pin, _ in WIFI_PINS for text in (pin[0], pin[3])),
     b'%s: ring %d: position %u of %u, entry size %u\n', b'%s: mhi ring: position %lld of %llu\n',
     b'%s: rx ce pipe %d: more buffers than posted\n', b'%s: mhi channel %u: more transfers than sent\n')
 LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
@@ -836,20 +840,22 @@ def main():
     data = bytearray(args.kernel.read_bytes())
     table = symbols(args.kernel)
     key, headers = policies(args.policies)
-    source, touch = GPU_SOURCE.read_text(), TOUCH_SOURCE.read_text()
+    source, touch, wifi = (path.read_text() for path in (GPU_SOURCE, TOUCH_SOURCE, WIFI_SOURCE))
     levels, rows, bandwidth_words = level_words(source)
     classes, bare = class_entries(data)
     found = (failures(data, table, key, headers) + pin_failures(source) + levels +
-             pin_failures(touch, TOUCH_PIN, TOUCH_SOURCE.name) + class_failures(data, classes))
+             pin_failures(touch, TOUCH_PIN, TOUCH_SOURCE.name) + pin_failures(wifi, WIFI_PINS, WIFI_SOURCE.name) +
+             class_failures(data, classes))
     if found:
         raise SystemExit(f'{args.kernel}:\n' + '\n'.join(found))
     for pin, prefix in PINS:
         if not pin_failures(source.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')):
             raise SystemExit(f'the check takes a {GPU_SOURCE.name} with another size of {pin[0]} than the pin')
-    for pin, prefix in TOUCH_PIN:
-        changed = touch.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')
-        if not pin_failures(changed, TOUCH_PIN, TOUCH_SOURCE.name):
-            raise SystemExit(f'the check takes a {TOUCH_SOURCE.name} with another size of {pin[0]} than the pin')
+    for pins, text, path in ((TOUCH_PIN, touch, TOUCH_SOURCE), (WIFI_PINS, wifi, WIFI_SOURCE)):
+        for pin, prefix in pins:
+            changed = text.replace(f'{prefix}Bytes = {pin[2]};', f'{prefix}Bytes = {pin[2] + 1};')
+            if not pin_failures(changed, pins, path.name):
+                raise SystemExit(f'the check takes a {path.name} with another size of {pin[0]} than the pin')
     rooms = native_rooms(data)
     free, section = rooms['__DATA']
     size = struct.unpack_from('<Q', data, section + 40)[0]
@@ -1027,10 +1033,10 @@ def main():
     for pin, _ in PINS:
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')
-    for pin, _ in TOUCH_PIN:
-        print(f'touch pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in '
-              f'check-tb321fu-payload.py, {TOUCH_SOURCE.name} and the kernel; another size in {TOUCH_SOURCE.name} '
-              'refused')
+    for part, pins, path in (('touch', TOUCH_PIN, TOUCH_SOURCE), ('wifi', WIFI_PINS, WIFI_SOURCE)):
+        for pin, _ in pins:
+            print(f'{part} pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in '
+                  f'check-tb321fu-payload.py, {path.name} and the kernel; another size in {path.name} refused')
     print(f'gpu levels: {GPU_SOURCE.name} rows 1 to {GPU_ROWS} give the bandwidth words ' +
           ' '.join(f'{bandwidth_words[row]:08x}' for row in sorted(bandwidth_words)) + '; rows ' +
           ', '.join(str(row) for row in LEVEL_WORDS) + ' as pinned; each row with another peak refused')

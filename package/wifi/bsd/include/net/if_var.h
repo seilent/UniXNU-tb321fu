@@ -16,7 +16,7 @@ struct rtentry;
 
 struct ifqueue {
 	struct mbuf_list ifq_ml;
-	unsigned int ifq_maxlen, ifq_oactive;
+	unsigned int ifq_maxlen, ifq_oactive, ifq_asked, ifq_serving;
 };
 
 struct ifnet {
@@ -36,6 +36,7 @@ struct ifnet {
 	void (*if_start)(struct ifnet *);
 	int (*if_ioctl)(struct ifnet *, u_long, caddr_t);
 	void (*if_watchdog)(struct ifnet *);
+	struct timeout if_second;
 };
 
 int ifq_enqueue(struct ifqueue *, struct mbuf *);

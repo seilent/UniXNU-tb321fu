@@ -10,6 +10,7 @@
 #include <IOKit/network/IOEthernetController.h>
 #include <IOKit/network/IOEthernetInterface.h>
 #include <IOKit/network/IONetworkMedium.h>
+#include "Address.h"
 #pragma clang diagnostic pop
 
 static_assert(sizeof(IOEthernetController) == TB321FU_ETHERNET_CONTROLLER_SIZE,
@@ -21,7 +22,6 @@ extern "C" {
 volatile int native_ethernet_state;
 }
 
-static const uint8_t kAddress[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
 static const UInt64 kSpeed = 1000ULL * 1000 * 1000;
 
 class Tb321fuEthernet : public IOEthernetController {
@@ -44,7 +44,7 @@ public:
         if (!address) {
             return kIOReturnBadArgument;
         }
-        memcpy(address->bytes, kAddress, sizeof(kAddress));
+        memcpy(address->bytes, kStationAddress, sizeof(kStationAddress));
         return kIOReturnSuccess;
     }
     IOReturn enable(IONetworkInterface *) override
@@ -139,8 +139,9 @@ static void startController(void *, wait_result_t)
     controller->registerService();
     controller->release();
     native_ethernet_state = 1;
-    printf("tb321fu net: Ethernet controller started, hardware address %02x:%02x:%02x:%02x:%02x:%02x\n", kAddress[0],
-           kAddress[1], kAddress[2], kAddress[3], kAddress[4], kAddress[5]);
+    printf("tb321fu net: Ethernet controller started, hardware address %02x:%02x:%02x:%02x:%02x:%02x\n",
+           kStationAddress[0], kStationAddress[1], kStationAddress[2], kStationAddress[3], kStationAddress[4],
+           kStationAddress[5]);
     thread_terminate(current_thread());
 }
 

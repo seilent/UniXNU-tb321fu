@@ -243,8 +243,26 @@ def names(nm, path):
     return defined, imports
 
 
-def build(record, target, nm, objdump, pin, bsd, patches, cache, out):
-    cases = self_test()
+def host_case(cases, unit, includes, out):
+    out.mkdir()
+    checks = ['xcrun', 'clang', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
+    flags = [flag for flag in FLAGS if flag not in ('-mgeneral-regs-only', '-fstack-usage')]
+    objects = []
+    for source in (unit, cases / 'MbufCases.c'):
+        objects.append(out / f'{source.stem}.o')
+        subprocess.run([*checks, *flags, *includes, '-c', str(source), '-o', str(objects[-1])], check=True)
+    program = out / 'HostCases'
+    subprocess.run([*checks, '-std=c11', '-Wall', '-Wextra', '-Werror', str(cases / 'HostCases.c'), *map(str, objects),
+                    '-o', str(program)], check=True)
+    said = subprocess.run([str(program)], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+    passed = [line for line in said.stdout.splitlines() if line.startswith('PASS: ')]
+    if said.returncode or len(passed) != 1:
+        raise SystemExit(f'the buffer cases of the Wi-Fi files:\n{said.stdout[-4000:]}')
+    return passed[0]
+
+
+def build(record, target, nm, objdump, pin, bsd, patches, cache, out, cases):
+    tests = self_test()
     rows = [line.split() for line in (bsd / 'pins.txt').read_text().splitlines()]
     fetch(pin, rows, cache)
     out.mkdir(parents=True)
@@ -256,6 +274,10 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out):
     series = [line for line in (patches / 'series').read_text().split('\n') if line and not line.startswith('#')]
     for patch in series:
         subprocess.run(['git', '-C', str(source), 'apply', str(patches / patch)], check=True)
+    held = {str(path.relative_to(source)) for path in source.rglob('*') if path.is_file() and
+            '.git' not in path.relative_to(source).parts}
+    if held != {name for name, *_ in rows}:
+        raise SystemExit(f'patches/qwz adds or removes a file: {sorted(held ^ {name for name, *_ in rows})}')
     texts = {name: (source / name).read_text() for name, *_ in rows}
     told = [why for name, text in texts.items() for why in printed_failures(name, text)]
     texts |= {path.name: path.read_text() for path in sorted(bsd.rglob('*.[ch]'))}
@@ -266,14 +288,15 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out):
     units = {f'wifi-{name[:-2].replace("/", "-")}': source / name for name, *_ in rows if name.endswith('.c')}
     units |= {f'wifi-shim-{path.stem}': path for path in sorted(bsd.glob('*.c'))}
     kept = recipe(record)
-    tail = [*FLAGS, '-I', str(bsd), '-I', str(bsd / 'include'), '-I', str(source), '-include',
-            str(bsd / 'include/shim/prefix.h')]
+    includes = ['-I', str(bsd), '-I', str(bsd / 'include'), '-I', str(source), '-include',
+                str(bsd / 'include/shim/prefix.h')]
+    buffers = host_case(cases, bsd / 'Mbuf.c', includes, out / 'cases')
 
     def one(item):
         name, path = item
         output = out / f'{name}.o'
-        result = subprocess.run([*kept, *tail, '-c', str(path), '-o', str(output)], cwd=record['directory'], text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run([*kept, *FLAGS, *includes, '-c', str(path), '-o', str(output)],
+                                cwd=record['directory'], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output.with_suffix('.log').write_text(result.stdout)
         return output, result
 
@@ -311,5 +334,5 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out):
             ' and '.join(SILENT) + ' with a fixed answer or none, '
             f'{len(units)} units with the kernel C recipe less its headers and definitions, {len(defined)} names all '
             f'with a prefix of {", ".join(PREFIXES)}, imports {", ".join(sorted(imports - defined))}, largest frame '
-            f'{largest} bytes, {cases} self tests')
+            f'{largest} bytes, {tests} self tests\n  {buffers}')
     return [output for output, _ in results], imports - defined, text

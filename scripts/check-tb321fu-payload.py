@@ -52,6 +52,7 @@ SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', 
 LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
+DRIVER_LEVELS = ('4', '5', '6')
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-1])),
             'initproc-trace': (('1',), TRACE_STAGES[:-1]),
             'crash-trace': (('1',), TRACE_STAGES),
@@ -70,7 +71,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-dock': (('1',), KEPT_STAGES),
             'tb321fu-stress': (('1',), KEPT_STAGES),
             'tb321fu-touch-frame': (('1',), KEPT_STAGES[2:3]),
-            'tb321fu-wifi': (('1', '2', '3'), KEPT_STAGES[2:3]),
+            'tb321fu-wifi': (('1', '2', '3', *DRIVER_LEVELS), KEPT_STAGES[2:3]),
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
@@ -109,6 +110,13 @@ ZAP_FIRMWARE = ('firmware/gen70900_zap.mbn', 0o644, 12088,
                 '50d71a72a54155d5e8bd178151d333320b5b628fd17bc0da69691e2b5aeb227d')
 TOUCH_FIRMWARE = ('firmware/novatek_ts_boe_fw.bin', 0o644, 196608,
                   '9397719683cf6acd6cf4c16888f516ed0209e3d6866baeff9e3151deb9caa61d')
+AMSS_FIRMWARE = ('firmware/wcn7850_amss.bin', 0o644, 6090816,
+                 '43aadfd3df887f27de74020273aee484bac6a31dd53068f91baf2a9b094d6a68')
+M3_FIRMWARE = ('firmware/wcn7850_m3.bin', 0o644, 299660,
+               '0e72f44df7defc269fe92dcea25d4d409046c04b77d41c510c52879b3dfc1055')
+BOARD_FIRMWARE = ('firmware/wcn7850_board-2.bin', 0o644, 2431968,
+                  '6a98237c743d864773a547e81e23f0c6dc721dcd7331926bee7381e2152e00fd')
+WIFI_FIRMWARE = (AMSS_FIRMWARE, M3_FIRMWARE, BOARD_FIRMWARE)
 FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first': (GMU_FIRMWARE, SQE_FIRMWARE),
                    '7j': (GMU_FIRMWARE, SQE_FIRMWARE), '7k-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7k': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
@@ -485,11 +493,20 @@ def bundle_failures(files, entries):
     return failures
 
 
+def firmware_wanted(stage, lines):
+    levels = {f'tb321fu-wifi={level}' for level in DRIVER_LEVELS}
+    driven = any(levels & set(line.split()) for line in lines)
+    return (*FIRMWARE_STAGES.get(stage, ()), *(WIFI_FIRMWARE if driven else ()))
+
+
 def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False, tour=False, hold=None):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
     pinned = [pin[0] for pin in firmware]
+    if files.keys() & {pin[0] for pin in WIFI_FIRMWARE} - set(pinned):
+        return [f'the GPU addon holds the Wi-Fi firmware, which only levels {", ".join(DRIVER_LEVELS)} of tb321fu-wifi '
+                'take'], None
     foreign = sorted(name for name in files if name in PIN_STAGES and name not in pinned)
     if foreign:
         stages = sorted({stage for name in foreign for stage in PIN_STAGES[name]}, key=STAGES.index)
@@ -693,7 +710,7 @@ def main():
                 policies.append('the payload carries no trust cache for the apfs_boot_util shim')
             else:
                 found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES,
-                                            firmware=FIRMWARE_STAGES.get(args.stage, ()),
+                                            firmware=firmware_wanted(args.stage, [entry['args'] for entry in entries]),
                                             metal=args.stage in METAL_STAGES, awake=args.stage in AWAKE_STAGES,
                                             tour=args.stage in TOUR_STAGES, hold=HOLD_FILES.get(args.stage))
                 policies += found + (tour_failures() if args.stage in TOUR_STAGES else [])

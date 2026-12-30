@@ -1,0 +1,48 @@
+--- a/dev/ic/qwz.c
++++ b/dev/ic/qwz.c
+@@ -12050,7 +12050,7 @@
+ 		sc->qfullmsk &= ~(1U << QWZ_MGMT_QUEUE_ID);
+ 		if (sc->qfullmsk == 0 && ifq_is_oactive(&ifp->if_snd)) {
+ 			ifq_clr_oactive(&ifp->if_snd);
+-			(*ifp->if_start)(ifp);
++			if_start(ifp);
+ 		}
+ 	}
+ }
+@@ -14711,7 +14711,7 @@
+ 		sc->qfullmsk &= ~(1 << ring_id);
+ 		if (sc->qfullmsk == 0 && ifq_is_oactive(&ifp->if_snd)) {
+ 			ifq_clr_oactive(&ifp->if_snd);
+-			(*ifp->if_start)(ifp);
++			if_start(ifp);
+ 		}
+ 	}
+ 
+@@ -23806,8 +23806,10 @@
+ 
+ 	DNPRINTF(QWZ_D_MAC, "%s: tx mgmt frame, buf id %d\n", __func__, buf_id);
+ 
+-	if (txmgmt->queued >= nitems(txmgmt->data))
++	if (txmgmt->queued >= nitems(txmgmt->data)) {
++		m_freem(m);
+ 		return ENOSPC;
++	}
+ 
+ 	tx_data = &txmgmt->data[buf_id];
+ #if 0
+@@ -23825,6 +23827,7 @@
+ 	if (ret && ret != EFBIG) {
+ 		printf("%s: failed to map mgmt Tx buffer: %d\n",
+ 		    sc->sc_dev.dv_xname, ret);
++		m_freem(m);
+ 		return ret;
+ 	}
+ 	if (ret) {
+@@ -23861,6 +23864,7 @@
+ 
+ err_unmap_buf:
+ 	bus_dmamap_unload(sc->sc_dmat, tx_data->map);
++	m_freem(m);
+ 	return ret;
+ }
+ 

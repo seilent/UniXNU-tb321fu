@@ -382,6 +382,10 @@ jobs:
               for stage, right in (('7u', table is None), ('7v', takes), *((stage, takes) for stage in check.HOLD_STAGES)):
                   if bool(check.outside_failures(blob, stage)) == right:
                       raise SystemExit(f'the payload check {"refuses" if right else "takes"} {table} at stage {stage}')
+          wanted = [len(check.firmware_wanted('7y-restart', lines)) for lines in (
+              ['-v'], ['-v tb321fu-wifi=3'], ['-v tb321fu-wifi=4 smp=1'], ['-v', 'tb321fu-wifi=6'], ['xtb321fu-wifi=4'])]
+          if wanted != [4, 4, 7, 7, 4]:
+              raise SystemExit(f'the payload check asks for {wanted} firmware files with and without a Wi-Fi driver level')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
           for stage, cores, other, plain in (('7w-first', '124', '380', True), ('7w', '380', '124', True),
                                              ('7w-8bit', '380', '124', False), ('7x', '380', '124', True),
@@ -436,10 +440,10 @@ jobs:
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               wifi = {**given, 'tb321fu-wifi': '1'}
-              link, dma = ({**given, 'tb321fu-wifi': level} for level in ('2', '3'))
-              (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, link, dma])
-              wrong += [{**given, 'tb321fu-wifi': '4'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
-                        {**link, 'tb321fu-wifi-hang': '1'}, {**dma, 'tb321fu-wifi-hang': '1'}]
+              up = [{**given, 'tb321fu-wifi': level} for level in ('2', '3', '4', '5', '6')]
+              (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, *up])
+              wrong += [{**given, 'tb321fu-wifi': '7'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
+                        *({**line, 'tb321fu-wifi-hang': '1'} for line in up)]
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}
@@ -794,6 +798,11 @@ jobs:
                         'load without its test script': (*stays, 'load', loads),
                         'load with a built program the trust cache holds': (*test, 'load', swapped['listed']),
                         'load with a program the trust cache lacks': (*test, 'load', swapped['unlisted'])})
+          wireless = work / 'wifi-firmware'
+          wireless.mkdir()
+          for pin in check.WIFI_FIRMWARE:
+              (wireless / Path(pin[0]).name).write_bytes(b'other')
+          blobs['kept with Wi-Fi firmware'] = (*stays, 'firmware', wireless)
           for name, pairs in blobs.items():
               runtime.script('addon-add-dir.py', shims, work / 'hold.bin', *pairs)
               blobs[name] = (work / 'hold.bin').read_bytes()
@@ -804,6 +813,13 @@ jobs:
                                                 hold=check.HOLD_FILES[stage])[0]
                   if (not refused) != (name == own):
                       raise SystemExit(f'stage {stage} with the addon "{name}": {refused}')
+          others = tuple((*pin[:2], 5, hashlib.sha256(b'other').hexdigest()) for pin in check.WIFI_FIRMWARE)
+          for name, pins, takes in (('kept with Wi-Fi firmware', others, True),
+                                    ('kept with Wi-Fi firmware', check.WIFI_FIRMWARE, False), ('kept', others, False)):
+              refused = check.shim_failures(blobs[name], trust, True, firmware=pins, awake=True,
+                                            hold=check.HOLD_FILES['7y-restart'])[0]
+              if (not refused) != takes:
+                  raise SystemExit(f'the payload check with Wi-Fi firmware pins and the addon "{name}": {refused}')
           if any(not check.shim_failures(blobs[name], trust, True, awake=True, tour=scripted)[0]
                  for name in ('kept', 'load', 'routine') for scripted in (False, True)):
               raise SystemExit('the payload check takes the jobs of a kept store at another stage')

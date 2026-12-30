@@ -1021,26 +1021,29 @@ def main():
     wifi_bsd, openbsd = device / 'package/wifi/bsd', tomllib.loads((device / 'upstream.toml').read_text())['openbsd']
     wifi_script, wifi_cache = device / 'scripts/wifi_bsd.py', tree / '.cache' / f'openbsd-{openbsd["commit"][:8]}'
     wifi_objects, wifi_imports, wifi_text = helper('wifi_bsd', wifi_script).build(
-        c_record, target, nm, tool('llvm-objdump'), openbsd, wifi_bsd, device / 'patches/qwz', wifi_cache, out / 'wifi')
+        c_record, target, nm, tool('llvm-objdump'), openbsd, wifi_bsd, device / 'patches/qwz', wifi_cache, out / 'wifi',
+        device / 'scripts/wifi-cases')
     passed(wifi_text)
     driver_source, wifi_driver = wifi_bsd / 'Kernel.cpp', out / 'WifiDriver.o'
     compile_source(build, target, record, driver_source, wifi_driver, gpu_includes)
+    host_source, wifi_host = wifi_bsd / 'Host.cpp', out / 'WifiHost.o'
+    compile_source(build, target, record, host_source, wifi_host, gpu_includes)
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
     objects = [late, *originals, *aes_objects, *net_objects, *touch_objects, *kit_objects, pm4_object,
                *adreno_objects, *accelerator_objects, gop_late, gpu, metal, heat, tour, wifi, pcie,
-               window, messages, wifi_driver, *wifi_objects, tasks, picture, display]
+               window, messages, wifi_driver, wifi_host, *wifi_objects, tasks, picture, display]
     ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, heat, tour, wifi,
-          pcie, window, messages, wifi_driver, tasks, picture]
+          pcie, window, messages, wifi_driver, wifi_host, tasks, picture]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     kernel, builtins = kernel_symbols(tree, nm)
     linked = profile_archives(tree, catalog, target.ARCH)
     kernel |= symbols(nm, linked)[0]
-    wifi_missing = sorted(wifi_imports - kernel - symbols(nm, [wifi_driver])[0])
-    require(not wifi_missing, f'neither the kernel nor {driver_source.name} defines ' + ', '.join(wifi_missing) +
-            ', which the Wi-Fi objects import')
+    wifi_missing = sorted(wifi_imports - kernel - symbols(nm, [wifi_driver, wifi_host])[0])
+    require(not wifi_missing, f'neither the kernel, {driver_source.name} nor {host_source.name} defines ' +
+            ', '.join(wifi_missing) + ', which the Wi-Fi objects import')
     failures, resolved, signed = hook_failures(nm, objects, storage, kernel, ux, linked)
     red = hook_failures(nm, objects[:-1], storage, kernel, ux, linked)[0]
     publish = adreno_out / 'NativeAdrenoPublish.o'
@@ -1050,8 +1053,8 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
     passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
-           f'{len(ux) - 11} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Pcie.o, Window.o, Msi.o, '
-           f'WifiDriver.o, Tasks.o and Picture.o is defined in it, in {storage.name} (' +
+           f'{len(ux) - 12} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Pcie.o, Window.o, Msi.o, '
+           f'WifiDriver.o, WifiHost.o, Tasks.o and Picture.o is defined in it, in {storage.name} (' +
            (', '.join(resolved) or 'none') +
            ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
            ', '.join(path.name for path in linked) + ', with ' +
@@ -1070,7 +1073,8 @@ def main():
                 pcie_source.with_name('PcieWords.h'), pcie_source.with_name('DmaWords.h'), window_source,
                 messages_source, pcie_source.with_name('Driver.h'), wifi_script,
                 *sorted(path for path in wifi_bsd.rglob('*') if path.is_file()),
-                *sorted((device / 'patches/qwz').iterdir()),
+                *sorted((device / 'patches/qwz').iterdir()), *sorted((device / 'scripts/wifi-cases').iterdir()),
+                net_source.with_name('Address.h'),
                 *sorted(path for path in wifi_cache.rglob('*') if path.is_file()), tasks_source,
                 tasks_source.with_name('FrameReports.h'), tasks_source.with_name('Rows.h'), picture_source,
                 picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
