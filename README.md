@@ -533,6 +533,18 @@ whole boot, and `kern.tb321fu_repeat_tlbi` reads 1 or 0. With `tb321fu-stress=1`
 calling thread on one core by writing the core's number to `kern.tb321fu_bind` (`tb321fu-core-bind.patch`), for the
 stress and the load program of the kept store's job (USB console).
 
+`tb321fu-store-bypass.patch` lets programs read memory ahead of older stores whose address is not known yet. That is a
+setting of each thread, SSBS. XNU starts user threads with it only on machines whose header sets `HAS_ARM_FEAT_SSBS2`:
+H13, H14 and H15, the M1 to M3 families, and Apple's virtual machines. UniXNU's `BCM2837.h` does not set it, so all
+programs ran without, and in a loop that stores to an address it has just read, each cache miss could hold up the next.
+The patch gives the user threads of this machine the same start value, which Linux gives to programs too. The kernel's
+own value stays off, as in Linux: its start code writes fc54793d to `SCTLR_EL1`, and bit 44 there is the value each
+exception starts the kernel with. Arm's errata 3456091 of the Cortex-A720 and 3194386 of the X4 say that a write of 0 to
+the `SSBS` register can take effect late, and Linux puts a barrier behind its own writes (`ARM64_ERRATUM_3194386`). The
+patch adds no such write: a program gets its value by the return from an exception, and the kernel its own by the
+exception. A program can read and change its own value in the `SSBS` register. In MicroOS on this tablet the load
+program (USB console) made 130 of its large units a minute with the value on and 88 with it off (2026-12-31).
+
 `kqueue-wl-discover-only.patch` of UniXNU handles a request that macOS 27.3's libdispatch sends and XNU 12377 does not
 know. A thread that waits in `dispatch_sync` for a queue with a target queue tells the kernel which thread holds the
 first queue, with bit 9 of `fflags` set in an `EVFILT_WORKLOOP` event. XNU 12377 takes that for a wakeup. If the holder
@@ -2004,6 +2016,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
   `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
+  `tb321fu-store-bypass.patch`,
   the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
   `tb321fu-memory-outside.patch`, `tb321fu-no-jetsam.patch`, `tb321fu-app-cryptex-protected.patch` and the
   `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:

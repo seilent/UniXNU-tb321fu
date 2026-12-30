@@ -1,0 +1,22 @@
+diff --git a/osfmk/arm64/proc_reg.h b/osfmk/arm64/proc_reg.h
+--- a/osfmk/arm64/proc_reg.h
++++ b/osfmk/arm64/proc_reg.h
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-sheng on 2026-10-28 (b822327), carried by UniXNU-tb321fu on 2026-12-09: T0SZ_USER gives user pmaps a 47-bit TTBR0 range on the 4K arm64e BCM2837 kernel, and TCR_EL1_KVA_ENTRY is the TCR a CPU takes at kernel addresses. */
++/* Changed by UniXNU-tb321fu on 2026-12-31: user threads may read memory ahead of older stores, as on a Mac with SSBS. */
+ /*
+  * @OSF_COPYRIGHT@
+  */
+@@ -508,6 +509,10 @@
+ #define PSR64_SSBS_U32_DEFAULT  PSR64_SSBS_32
+ #define PSR64_SSBS_U64_DEFAULT  PSR64_SSBS_64
+ #define PSR64_SSBS_KRN_DEFAULT  PSR64_SSBS_64
++#elif defined (BCM2837)
++#define PSR64_SSBS_U32_DEFAULT  (0)
++#define PSR64_SSBS_U64_DEFAULT  PSR64_SSBS_64
++#define PSR64_SSBS_KRN_DEFAULT  (0)
+ #else
+ #define PSR64_SSBS_U32_DEFAULT  (0)
+ #define PSR64_SSBS_U64_DEFAULT  (0)
