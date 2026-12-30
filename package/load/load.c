@@ -26,7 +26,8 @@
 
 #define WORKERS 8
 #define KINDS 3
-#define PARTS 4
+#define PARTS 5
+#define TIMES 4
 #define FILES 6000
 #define FOLDER 100
 #define FILE_LEAST 1024
@@ -45,11 +46,18 @@
 #define TINY_FILES 3
 #define UNIT_SECONDS 400
 #define TOLD 6
+#define CORES 8
+#define WALK_BYTES (64ULL << 20)
+#define LINE_WORDS 8
+#define ADDS 1024
+#define TEXT_OF(number) #number
+#define TEXT(number) TEXT_OF(number)
 
 extern char **environ;
 
 enum { FINE, BAD_FILE = 3, BAD_MEMORY, BAD_OBJECT, BAD_READBACK, NO_CALL, NOT_THERE };
 enum { UNITS, RIGHT, WRONG, DAMAGED, FAILED, KILLED, TINY, TINY_BAD, LINKS, LINKS_BAD, MINOR, MAJOR, COUNTS };
+enum { AS_GIVEN = -1, OFF, ON };
 
 struct node {
 	uint64_t key, value;
@@ -65,17 +73,23 @@ struct kind {
 struct part {
 	unsigned kind, workers;
 	bool bound;
-	const char *says;
+	int bypass;
+	unsigned time, share;
+	const char *name, *says;
 };
 
 static const struct kind kinds[KINDS] = {{19, 300, 32, LINK_EACH, false}, {102, 300, 12, LINK_EACH, false},
 	{2, 60, 64, 5 * LINK_EACH, true}};
-static const struct part parts[PARTS] = {{0, WORKERS, false, "on all cores"},
-	{0, WORKERS - 1, true, "each kept on one of cores 0 to 6"}, {1, WORKERS, false, "on all cores"},
-	{2, WORKERS, false, "on all cores"}};
+static const struct part parts[PARTS] = {{0, WORKERS, false, AS_GIVEN, 0, 1, "1", "on all cores"},
+	{0, WORKERS - 1, true, OFF, 1, 2, "2a", "each kept on one of cores 0 to 6"},
+	{0, WORKERS - 1, true, ON, 1, 2, "2b", "each kept on one of cores 0 to 6"},
+	{1, WORKERS, false, AS_GIVEN, 2, 1, "3", "on all cores"},
+	{2, WORKERS, false, AS_GIVEN, 3, 1, "4", "on all cores"}};
 static uint64_t wanted[KINDS][64];
 static const char *place, *self;
 static atomic_ullong counts[COUNTS], largest, sequence;
+static atomic_ullong ended[CORES + 1], user_time[CORES + 1], system_time[CORES + 1];
+static atomic_int bypass = AS_GIVEN;
 static atomic_int told;
 static atomic_bool taken[SLOTS], over;
 static double began;
@@ -94,6 +108,40 @@ drawn(uint64_t seed, uint64_t index)
 	word = (word ^ word >> 30) * 0xbf58476d1ce4e5b9ULL;
 	word = (word ^ word >> 27) * 0x94d049bb133111ebULL;
 	return word ^ word >> 31;
+}
+
+static int
+bypassing(void)
+{
+#ifdef __aarch64__
+	uint64_t state = 0;
+#ifdef __APPLE__
+	int there = 0;
+	size_t bytes = sizeof(there);
+	if (sysctlbyname("hw.optional.arm.FEAT_SSBS", &there, &bytes, NULL, 0) != 0 || !there) {
+		return AS_GIVEN;
+	}
+#endif
+	__asm__ volatile("mrs %0, S3_3_C4_C2_6" : "=r"(state));
+	return state >> 12 & 1 ? ON : OFF;
+#else
+	return AS_GIVEN;
+#endif
+}
+
+static bool
+bypass_set(int wish)
+{
+	if (wish == AS_GIVEN) {
+		return true;
+	}
+	if ((wish != OFF && wish != ON) || bypassing() == AS_GIVEN) {
+		return false;
+	}
+#ifdef __aarch64__
+	__asm__ volatile("msr S3_3_C4_C2_6, %0\n\tdsb nsh\n\tisb" :: "r"((uint64_t)wish << 12) : "memory");
+#endif
+	return bypassing() == wish;
 }
 
 static double
@@ -234,6 +282,21 @@ header_read(unsigned file)
 	return sum;
 }
 
+static inline __attribute__((always_inline)) void
+sorted_pass(const struct node *nodes, const uint32_t *order, uint32_t *spare, uint32_t *starts, unsigned shift)
+{
+	memset(starts, 0, (RADIX + 1) * sizeof(*starts));
+	for (uint32_t i = 0; i < CHUNK_NODES; i++) {
+		starts[(nodes[order[i]].key >> shift & (RADIX - 1)) + 1]++;
+	}
+	for (uint32_t i = 0; i < RADIX; i++) {
+		starts[i + 1] += starts[i];
+	}
+	for (uint32_t i = 0; i < CHUNK_NODES; i++) {
+		spare[starts[nodes[order[i]].key >> shift & (RADIX - 1)]++] = order[i];
+	}
+}
+
 static uint64_t
 chunk_work(struct node *nodes, uint32_t *order, uint32_t *spare, uint64_t seed)
 {
@@ -244,16 +307,7 @@ chunk_work(struct node *nodes, uint32_t *order, uint32_t *spare, uint64_t seed)
 		order[i] = i;
 	}
 	for (unsigned shift = 0; shift < 32; shift += 16) {
-		memset(starts, 0, sizeof(starts));
-		for (uint32_t i = 0; i < CHUNK_NODES; i++) {
-			starts[(nodes[order[i]].key >> shift & (RADIX - 1)) + 1]++;
-		}
-		for (uint32_t i = 0; i < RADIX; i++) {
-			starts[i + 1] += starts[i];
-		}
-		for (uint32_t i = 0; i < CHUNK_NODES; i++) {
-			spare[starts[nodes[order[i]].key >> shift & (RADIX - 1)]++] = order[i];
-		}
+		sorted_pass(nodes, order, spare, starts, shift);
 		uint32_t *const last = order;
 		order = spare;
 		spare = last;
@@ -485,15 +539,16 @@ settled(int core)
 static int
 ran(const char *mode, unsigned long long first, unsigned long long second, int core, const char *last, bool *signaled)
 {
-	char one[24], two[24], three[24];
+	char one[24], two[24], three[24], four[24];
 	char *const arguments[] = {(char *)(uintptr_t)self, (char *)(uintptr_t)mode, (char *)(uintptr_t)place, one, two,
-		three, (char *)(uintptr_t)last, NULL};
+		three, four, (char *)(uintptr_t)last, NULL};
 	struct rusage used = {0};
 	pid_t pid = 0;
 	int status = 0;
 	snprintf(one, sizeof(one), "%llu", first);
 	snprintf(two, sizeof(two), "%llu", second);
 	snprintf(three, sizeof(three), "%d", core);
+	snprintf(four, sizeof(four), "%d", atomic_load(&bypass));
 	*signaled = false;
 	if (posix_spawn(&pid, self, NULL, NULL, arguments, environ) != 0) {
 		return NO_CALL;
@@ -505,6 +560,13 @@ ran(const char *mode, unsigned long long first, unsigned long long second, int c
 	}
 	atomic_fetch_add(&counts[MINOR], (unsigned long long)used.ru_minflt);
 	atomic_fetch_add(&counts[MAJOR], (unsigned long long)used.ru_majflt);
+	if (strcmp(mode, "unit") == 0) {
+		const unsigned at = core < 0 ? CORES : (unsigned)core;
+		atomic_fetch_add(&ended[at], 1);
+		atomic_fetch_add(&user_time[at], (unsigned long long)(used.ru_utime.tv_sec * 1000000LL + used.ru_utime.tv_usec));
+		atomic_fetch_add(&system_time[at],
+		    (unsigned long long)(used.ru_stime.tv_sec * 1000000LL + used.ru_stime.tv_usec));
+	}
 #ifdef __APPLE__
 	const unsigned long long most = (unsigned long long)used.ru_maxrss >> 20;
 #else
@@ -637,6 +699,185 @@ count_line(const char *when, unsigned long long units, double over)
 }
 
 static void
+part_line(const struct part *part, double from, unsigned long long units)
+{
+	const double now = seconds();
+	const unsigned long long right = atomic_load(&counts[UNITS]) - units;
+	char times[300] = "", core[16];
+	for (unsigned i = 0; i <= CORES; i++) {
+		const double count = (double)atomic_load(&ended[i]);
+		const size_t used = strlen(times);
+		if (count > 0) {
+			snprintf(core, sizeof(core), "core %u", i);
+			snprintf(times + used, sizeof(times) - used, ", %s %.2f+%.2f", i < CORES ? core : "any core",
+			    (double)atomic_load(&user_time[i]) / 1e6 / count, (double)atomic_load(&system_time[i]) / 1e6 / count);
+		}
+	}
+	printf("%.0f s, part %s ends: %.1f a minute in %.0f s; user+system s a unit%s\n", now - began, part->name,
+	    (double)right * 60 / (now - from), now - from, times);
+}
+
+struct probe {
+	int core;
+	bool kept;
+	const uint64_t *walk;
+	const struct node *nodes;
+	const uint32_t *order;
+	uint32_t *spare, *starts;
+	uint64_t *own;
+	double mhz, walk_ns, pass_ns[2], read_bytes, read_time;
+	uint64_t sum;
+};
+
+static uint64_t
+added(uint64_t from, uint64_t step)
+{
+#ifdef __aarch64__
+	__asm__ volatile(".rept " TEXT(ADDS) "\n\tadd %0, %0, %1\n\t.endr" : "+r"(from) : "r"(step));
+#elif defined(__x86_64__)
+	__asm__ volatile(".rept " TEXT(ADDS) "\n\tadd %1, %0\n\t.endr" : "+r"(from) : "r"(step) : "cc");
+#else
+#error "no chain of additions for this machine"
+#endif
+	return from;
+}
+
+static void *
+probe_core(void *given)
+{
+	struct probe *const probe = given;
+	probe->kept = settled(probe->core);
+	if (!probe->kept) {
+		return NULL;
+	}
+	unsigned long long steps = 0;
+	double from = seconds(), now = from;
+	for (; now - from < 1; now = seconds()) {
+		for (unsigned i = 0; i < 4096; i++, steps += ADDS) {
+			probe->sum = added(probe->sum, 3);
+		}
+	}
+	probe->mhz = (double)steps / (now - from) / 1e6;
+	uint64_t at = 0;
+	for (steps = 0, from = now = seconds(); now - from < 1; now = seconds()) {
+		for (unsigned i = 0; i < 65536; i++, steps++) {
+			at = probe->walk[at];
+		}
+	}
+	probe->walk_ns = (now - from) * 1e9 / (double)steps;
+	probe->sum += at;
+	for (int state = OFF; state <= ON; state++) {
+		if (!bypass_set(state) && (state == ON || bypassing() != AS_GIVEN)) {
+			continue;
+		}
+		for (steps = 0, from = now = seconds(); now - from < 0.5; now = seconds()) {
+			sorted_pass(probe->nodes, probe->order, probe->spare, probe->starts, 0);
+			steps += 2 * CHUNK_NODES;
+			probe->sum += probe->spare[CHUNK_NODES / 2];
+		}
+		probe->pass_ns[state] = (now - from) * 1e9 / (double)steps;
+	}
+	return NULL;
+}
+
+static atomic_int reading;
+
+static void *
+probe_read(void *given)
+{
+	struct probe *const probe = given;
+	uint64_t *const own = probe->own, sum = 0;
+	const bool kept = settled(probe->core);
+	if (kept) {
+		memset(own, 1, WALK_BYTES);
+	}
+	atomic_fetch_sub(&reading, 1);
+	while (atomic_load(&reading) > 0) {
+	}
+	const double from = seconds();
+	double now = from;
+	for (; kept && now - from < 1; now = seconds(), probe->read_bytes += (double)WALK_BYTES) {
+		for (size_t i = 0; i < WALK_BYTES / sizeof(uint64_t); i += 4) {
+			sum += own[i] + own[i + 1] + own[i + 2] + own[i + 3];
+		}
+	}
+	probe->read_time = now - from;
+	probe->sum += sum;
+	return NULL;
+}
+
+static void
+probes(void)
+{
+	static struct probe cores[CORES];
+	static uint32_t starts[RADIX + 1];
+	const size_t lines = WALK_BYTES / (LINE_WORDS * sizeof(uint64_t)), chunk = CHUNK_NODES * sizeof(struct node);
+	const size_t bytes = (CORES + 1) * WALK_BYTES + chunk + 2 * CHUNK_NODES * sizeof(uint32_t);
+	uint64_t *const memory = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (memory == MAP_FAILED) {
+		stop(NO_CALL, "no memory for the core tests", bytes);
+	}
+	struct node *const nodes = (struct node *)(void *)(memory + (CORES + 1) * (WALK_BYTES / sizeof(uint64_t)));
+	uint32_t *const order = (uint32_t *)(void *)(nodes + CHUNK_NODES);
+	for (size_t i = 0; i < lines; i++) {
+		memory[i * LINE_WORDS] = i * LINE_WORDS;
+	}
+	for (size_t i = lines - 1; i; i--) {
+		const size_t other = drawn(0x77616c6bULL, i) % i;
+		const uint64_t last = memory[i * LINE_WORDS];
+		memory[i * LINE_WORDS] = memory[other * LINE_WORDS];
+		memory[other * LINE_WORDS] = last;
+	}
+	for (uint32_t i = 0; i < CHUNK_NODES; i++) {
+		nodes[i].key = drawn(0x736f7274ULL, i);
+		order[i] = i;
+	}
+	for (uint32_t i = CHUNK_NODES - 1; i; i--) {
+		const uint32_t other = (uint32_t)(drawn(0x6d6978ULL, i) % (i + 1)), last = order[i];
+		order[i] = order[other];
+		order[other] = last;
+	}
+	char rows[4][200] = {"", "", "", ""};
+	double all = 0;
+	for (int core = 0; core < CORES; core++) {
+		struct probe *const probe = &cores[core];
+		pthread_t thread;
+		*probe = (struct probe){.core = core, .walk = memory, .nodes = nodes, .order = order,
+			.spare = order + CHUNK_NODES, .starts = starts,
+			.own = memory + (size_t)(core + 1) * (WALK_BYTES / sizeof(uint64_t))};
+		if (pthread_create(&thread, NULL, probe_core, probe) != 0) {
+			stop(NO_CALL, "no thread for core", (unsigned long long)core);
+		}
+		pthread_join(thread, NULL);
+		const double shown[4] = {probe->mhz, probe->walk_ns, probe->pass_ns[OFF], probe->pass_ns[ON]};
+		for (unsigned row = 0; row < 4; row++) {
+			const size_t used = strlen(rows[row]);
+			snprintf(rows[row] + used, sizeof(rows[row]) - used, row ? " %.1f" : " %.0f", shown[row]);
+		}
+	}
+	pthread_t threads[CORES];
+	atomic_store(&reading, CORES);
+	for (int core = 0; core < CORES; core++) {
+		if (pthread_create(&threads[core], NULL, probe_read, &cores[core]) != 0) {
+			stop(NO_CALL, "no thread for core", (unsigned long long)core);
+		}
+	}
+	for (int core = 0; core < CORES; core++) {
+		pthread_join(threads[core], NULL);
+		all += cores[core].read_time > 0 ? cores[core].read_bytes / cores[core].read_time / 1e9 : 0;
+	}
+	const int given = bypassing();
+	printf("0 s, cores 0 to 7: MHz%s; far line ns%s; all at once %.1f GB/s\n", rows[0], rows[1], all);
+	if (given == AS_GIVEN) {
+		printf("0 s, cores 0 to 7: sort ns a step%s; no store bypass to set\n", rows[2]);
+	} else {
+		printf("0 s, cores 0 to 7: sort ns a step, store bypass off%s; on%s; as given %s\n", rows[2], rows[3],
+		    given == ON ? "on" : "off");
+	}
+	munmap(memory, bytes);
+}
+
+static void
 emptied(const char *name)
 {
 	char path[600];
@@ -733,14 +974,25 @@ run(const char *sums, char *const *times)
 	snprintf(path, sizeof(path), "%s/object", place);
 	mkdir(path, 0755);
 	tree_write();
+	probes();
 	began = spoke = seconds();
 	for (unsigned now = 0; now < PARTS; now++) {
 		const struct part *const part = &parts[now];
-		if (atof(times[now]) <= 0) {
+		if (atof(times[part->time]) <= 0) {
 			continue;
 		}
-		ends += atof(times[now]);
-		printf("%.0f s, part %u begins: %u at once, %s\n", seconds() - began, now + 1, part->workers, part->says);
+		ends += atof(times[part->time]) / part->share;
+		const int wish = bypassing() == AS_GIVEN ? AS_GIVEN : part->bypass;
+		printf("%.0f s, part %s begins: %u at once, %s%s\n", seconds() - began, part->name, part->workers, part->says,
+		    wish == AS_GIVEN ? "" : wish == ON ? ", store bypass on" : ", store bypass off");
+		for (unsigned i = 0; i <= CORES; i++) {
+			atomic_store(&ended[i], 0);
+			atomic_store(&user_time[i], 0);
+			atomic_store(&system_time[i], 0);
+		}
+		const unsigned long long had = atomic_load(&counts[UNITS]);
+		const double from = seconds();
+		atomic_store(&bypass, wish);
 		atomic_store(&over, false);
 		for (unsigned i = 0; i < part->workers; i++) {
 			seats[i] = (struct seat){now, part->bound ? (int)i : -1};
@@ -752,17 +1004,19 @@ run(const char *sums, char *const *times)
 			usleep(200000);
 			const double at = seconds();
 			if (at - spoke >= 60) {
-				snprintf(when, sizeof(when), "%.0f s, part %u", at - began, now + 1);
+				snprintf(when, sizeof(when), "%.0f s, part %s", at - began, part->name);
 				count_line(when, units, at - spoke);
 				units = atomic_load(&counts[UNITS]);
 				spoke = at;
 			}
 		}
 		atomic_store(&over, true);
+		part_line(part, from, had);
 		for (unsigned i = 0; i < part->workers; i++) {
 			pthread_join(threads[i], NULL);
 		}
 	}
+	atomic_store(&bypass, AS_GIVEN);
 	const int damaged = last_look();
 	snprintf(when, sizeof(when), "done after %.0f s", seconds() - began);
 	count_line(when, units, seconds() - spoke);
@@ -798,7 +1052,7 @@ main(int count, char **given)
 	const unsigned long long first = count > 3 ? strtoull(given[3], NULL, 10) : 0;
 	const unsigned long long second = count > 4 ? strtoull(given[4], NULL, 10) : 0;
 	const char *const mode = count > 3 && place[0] == '/' && strlen(place) < 100 && self[0] == '/' ? given[1] : "";
-	if (strcmp(mode, "run") == 0 && count == 4 + PARTS) {
+	if (strcmp(mode, "run") == 0 && count == 4 + TIMES) {
 		return run(given[3], &given[4]);
 	}
 	if (strcmp(mode, "sums") == 0) {
@@ -809,8 +1063,11 @@ main(int count, char **given)
 	if (core >= 0 && !settled(core)) {
 		stop(NO_CALL, "not kept on core", (unsigned long long)core);
 	}
-	if (strcmp(mode, "unit") == 0 && count == 7 && first < KINDS && second < kinds[first].distinct) {
-		unit((unsigned)first, (unsigned)second, given[6]);
+	if (count > 6 && strcmp(mode, "run") != 0 && !bypass_set(atoi(given[6]))) {
+		stop(NO_CALL, "store bypass not set to", strtoull(given[6], NULL, 10));
+	}
+	if (strcmp(mode, "unit") == 0 && count == 8 && first < KINDS && second < kinds[first].distinct) {
+		unit((unsigned)first, (unsigned)second, given[7]);
 	} else if (strcmp(mode, "tiny") == 0) {
 		tiny(first);
 	} else if (strcmp(mode, "link") == 0) {

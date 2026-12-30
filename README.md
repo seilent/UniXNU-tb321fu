@@ -1712,7 +1712,7 @@ to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a 
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, two
 of the awake job, up to 40 of the waits at 70 and 100 s (Kernel) and up to 72 of the kept store's job (below), 67 in a
 boot that ends at 780 s and fewer with `tb321fu-load=1`, 21 more with `tb321fu-dock=1`, up to 29 more with
-`tb321fu-tour=5` and up to 59 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180
+`tb321fu-tour=5` and up to 67 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180
 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the test
 result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
 id. The report prints printable ASCII only.
@@ -1902,12 +1902,21 @@ on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 i
 without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
-a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight
+a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25
+s it then tests the cores one by one, each with a thread kept on it: a chain of additions, which gives the clock the
+core really runs, a walk over 64 MiB in random order, and the sort step of the load with store bypass, the `SSBS` value
+of a thread, off and on. With it on, a load may run ahead of an older store whose address is not known yet. For a second
+more all cores read 64 MiB each, which gives the speed of the memory. Two `load:` notes hold the results, one number a
+core, with 0 for a core the thread could not be kept on, and the store bypass the program started with. Then eight
 threads start one process after another. Each process maps 300 of the files, 60 in the last part, fills memory with
 records, sorts and links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is
 renamed at the end. The first 10 minutes take 304 MiB of memory a process: 5 minutes on all cores, then 5 with seven
-threads and their processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. The
-next 10 minutes take 1632 MiB, 12.75 GiB for all eight and so more than macOS leaves free, with 13 GiB or with the 8 of
+threads and their processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. These
+processes turn store bypass off for the first half of the 5 minutes and on for the second, whatever the kernel starts
+them with. The second half begins on a warmer tablet. On the Cortex-A720 and X4 a write to `SSBS` can take effect late,
+Arm's errata 3456091 and 3194386, so the program puts the barrier behind it that Linux uses (`spec_bar`,
+`arch/arm64/kernel/proton-pack.c`). Built for Linux on arm64 it needs a core with the `SSBS` register. The next 10
+minutes take 1632 MiB, 12.75 GiB for all eight and so more than macOS leaves free, with 13 GiB or with the 8 of
 `memory-outside=0`, and the last 5 minutes 32 MiB with a sync of each file. After each of these processes come four that
 read three files and write one, and after every 96 of them, 480 in the last part, one that joins the last 96 files to
 one of 500 MiB, syncs it and reads it again from the disk. A process that takes over 400 s is ended and counts as an
@@ -1915,11 +1924,13 @@ error. Each result has to be the one in `package/load/sums.txt`, which comes fro
 one more file of 500 MiB is made, and all files are read again and deleted. A `load:` note a minute gives the right
 results of all, the errors by kind if there are any, the results a minute, the page faults, the largest process and the
 memory: free, files, wired, held by the compressor and for how much, swapped in and out, and the used and whole size of
-the swap files. Each part begins with a note. The first six errors have one each with the time and the exit code or
-signal, and the last note says `all right`, or `errors` and then the exit code. Every 15 s the job counts the lines
-about processes the kernel killed for memory, and how many of them were idle daemons, in at most one note a minute and
-twelve in all. Before the load it starts `built` and `built-arm64e` once each, two programs in no trust cache, and notes
-the result: a compiler's own programs are signed like them.
+the swap files. Each part begins and ends with a note, part 2 as 2a and 2b. The one at the end gives the results a
+minute over the part and the user and system seconds a process of the large kind took, by core where they are kept on
+one. The first six errors have one each with the time and the exit code or signal, and the last note says `all right`,
+or `errors` and then the exit code. Every 15 s the job counts the lines about processes the kernel killed for memory,
+and how many of them were idle daemons, in at most one note a minute and twelve in all. Before the load it starts
+`built` and `built-arm64e` once each, two programs in no trust cache, and notes the result: a compiler's own programs
+are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
