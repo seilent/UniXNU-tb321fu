@@ -125,7 +125,8 @@ static const uint32_t kPhyStatus = 0x214, kPhyBusy = 1u << 6;
 
 static const uint32_t kViewport = 0x900, kUnlock = 0x8bc, kPortSpeed = 0x80c, kExpress = 0x10, kLinkWord = 0x10;
 static const uint32_t kIds = 0x00, kCommand = 0x04, kRevision = 0x08, kBar0 = 0x10, kSubsystem = 0x2c;
-static const uint32_t kCapabilities = 0x34, kMemoryOn = 1u << 1, kBarWide = 1u << 2;
+static const uint32_t kCapabilities = 0x34, kMemoryOn = 1u << 1, kMasterOn = 1u << 2, kBarWide = 1u << 2;
+static const uint32_t kBusKbps = 500000, kPathBytes = 16, kBusMost = 0x3fff;
 static const uint32_t kAtuConfig = 4, kAtuMemory = 0, kAtuControl = 4, kAtuOn = 1u << 31, kAtuWords = 8;
 static const uint32_t kChipBus = 1u << 24;
 
@@ -311,6 +312,17 @@ static inline bool chipRight(const Chip &chip)
 {
     return chip.id == kChipId && chip.revision == kChipRevision && chip.subsystem == kChipId &&
            chip.bytes == kBarBytes && chip.version != kWhole && (chip.version >> 8 & 0xf) == kChipMajor;
+}
+
+static inline uint32_t busVote(uint32_t unit, uint32_t width, uint32_t kbps, uint32_t bytes)
+{
+    const uint64_t vote = unit ? static_cast<uint64_t>(kbps) * width / bytes * 1000 / unit : kBusMost;
+    return vote < 1 ? 1 : vote > kBusMost ? kBusMost : static_cast<uint32_t>(vote);
+}
+
+static inline uint32_t linkKbps(uint32_t generation, uint32_t lanes)
+{
+    return (generation == 2 || generation == 1) && (lanes == 1 || lanes == 2) ? kBusKbps / 2 * generation * lanes : 0;
 }
 
 void announce(const char *block, unsigned level);

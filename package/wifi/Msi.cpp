@@ -16,7 +16,7 @@ extern "C" IOReturn armcpu_spi_mask(uint32_t intid, bool masked);
 static const uint64_t kGicd = 0x17100000;
 static const uint32_t kGicdPage = 0x1000, kTestMs = 200;
 
-static uint32_t pending, taken;
+static uint32_t pending, called, taken;
 static bool attached;
 
 static void messageInterrupt(void *)
@@ -56,14 +56,25 @@ const char *wifi::messagesOn(void)
     return portGet(kMessageOpen.offset) == kMessageOpen.value ? nullptr : "messages";
 }
 
+bool wifi::messagesPending(void)
+{
+    return __atomic_load_n(&pending, __ATOMIC_ACQUIRE);
+}
+
+void wifi::messagesCall(void)
+{
+    __atomic_store_n(&called, 1u, __ATOMIC_RELEASE);
+    thread_wakeup(&pending);
+}
+
 bool wifi::messagesWait(uint32_t ms)
 {
     assert_wait_timeout(&pending, THREAD_UNINT, ms, NSEC_PER_MSEC);
-    if (__atomic_load_n(&pending, __ATOMIC_ACQUIRE)) {
+    if (messagesPending() || __atomic_exchange_n(&called, 0u, __ATOMIC_ACQ_REL)) {
         thread_wakeup(&pending);
     }
     thread_block(THREAD_CONTINUE_NULL);
-    return __atomic_load_n(&pending, __ATOMIC_ACQUIRE);
+    return messagesPending();
 }
 
 uint32_t wifi::messagesTake(void)
@@ -85,7 +96,7 @@ const char *wifi::messagesTest(void)
     if (!mapWindow(distributor, kGicd, kGicdPage, true)) {
         return "gicd map";
     }
-    if (__atomic_load_n(&pending, __ATOMIC_ACQUIRE)) {
+    if (messagesPending()) {
         messagesTake();
     }
     const uint32_t before = __atomic_load_n(&taken, __ATOMIC_ACQUIRE);

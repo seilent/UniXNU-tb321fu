@@ -178,19 +178,21 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `native_legacy_display_late_probe` calls the first, and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang`
   strings, the 13 `tb321fu wifi:` line formats of `Wifi.cpp` and the texts of `Pcie.cpp`, `Window.cpp` and `Msi.cpp`, so
   the Wi-Fi reads, the link, its memory window and its interrupt are compiled in. `_qwzk_qwz_attach`, `_qwzk_qwz_init`,
-  `_qwzk_ieee80211_ifattach` and `_qwzk_ieee80211_input` are defined, so OpenBSD's driver is compiled in.
-  `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are defined, so the link resolves
-  the kit references the storage build finds in `NativeUfs.o`. The kernel holds the name and the sha256 of the touch
-  firmware that `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its mode and size. The check also
-  reads the GPU's performance levels and the bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as
-  Linux does, and refuses a level whose peak bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give
-  `097f0101`, `37550105` and `3fff0106`. The kernel collection holds IOMobileGraphicsFamily, IOSurface,
-  IOCryptoAcceleratorFamily, IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check
-  prints whether it holds IOGraphicsFamily. The check prints which fileset entry's defined symbols hold the metaclass of
-  IOHIDDevice, IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and
-  refuses a collection without IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a
-  backward branch loops over, `civac`, `cvac` or `none`, following its calls and tail branches.
-  `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it writes it.
+  `_qwzk_ieee80211_ifattach` and `_qwzk_ieee80211_input` are defined, so OpenBSD's driver is compiled in. `_wifiStart`,
+  `_wifiStop`, `_wifiInterrupt`, `_wifiLock` and `_wifiEnd` are defined and the kernel holds the four texts of the ring
+  patch, so the port's side of it is too. `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and
+  `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references the storage build finds in
+  `NativeUfs.o`. The kernel holds the name and the sha256 of the touch firmware that `check-tb321fu-payload.py` pins,
+  and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's performance levels and the
+  bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and refuses a level whose peak
+  bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`, `37550105` and `3fff0106`. The
+  kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily,
+  IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds IOGraphicsFamily. The
+  check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice, IOHIDEventService,
+  IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a collection without
+  IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward branch loops over,
+  `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py` expands the stream
+  again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
   to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the
@@ -301,28 +303,29 @@ longer than 120 s, when XNU begins to stop cores for a sleep, when three pings i
 hardware access has not ended after 10 s, or, without a deadline, when user space gives no sign of life: no first one
 within 900 s, or none for 600 s. `osfmk/arm64/tb321fu_hold.h` holds these rules, and `scripts/ufs-cases/Hold.cpp` runs
 them at every build. `tb321fu_access_open` sets that mark and holds the thread on its core, `tb321fu_access_close`
-clears it, and one thread uses them, that of `package/wifi/Wifi.cpp`, `Pcie.cpp` and `Msi.cpp` (below): an access that
-never returns may stop only its own core, which nothing else here would notice. A `tb321fu watchdog: no pings:` line
-names the reason, and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the
-kernel resets at once. `tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from that second on, so the
-restart comes 10 s later. With `tb321fu-hold=1` `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off,
-PSCI SYSTEM_RESET and SYSTEM_OFF: it waits for the log on Data, 5 s at most, stops the other cores and makes the call.
-The call's number is in the `tb321fu power:` line before that wait, so the log holds it. In a panic it does nothing, so
-the panel keeps the kernel's text until the bite, or its last picture with `-noprogress`. The log window keeps the
-panic's text either way (below). The sign of life comes from a second kernel thread, `package/Beat.c`, which starts
-right after the Data mount. At once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data
-and waits for the medium, then counts a sign of life when a process named WindowServer has the process id of a minute
-ago. A write that does not come back, a missing WindowServer and one that restarts within about a minute each time
-therefore end the pings. A WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system
-that can start no new process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a
-shutdown begins. macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1`
-`package/KeptClock.c` sets it right after the Data mount. The PMK8550's RTC counts seconds, and Linux keeps the time at
-which it was zero in the last four bytes of a PMIC memory, the cell `rtc-offset@bc`. With an offset there the clock is
-set to their sum. The sum is not taken when it is earlier than a day before the kernel's build, more than ten years
-after that, or over an hour behind the kept file, so a date set by hand further ahead in macOS stays. Without a sum the
-clock is set to 240 s after the time in the first line of the kept file, when that is later, and a missing or odd file
-changes nothing. A `tb321fu rtc:` line gives the counter, the offset and `taken`, `not taken`, `no offset` or `refused
-(<reason>)`. The kernel only reads both, so a time set in macOS stays in the kept file alone.
+clears it, and one thread at a time uses them, that of `package/wifi/Wifi.cpp`, `Pcie.cpp` and `Msi.cpp` or, while the
+Wi-Fi driver runs, one of its two threads under their lock (below): an access that never returns may stop only its own
+core, which nothing else here would notice. A `tb321fu watchdog: no pings:` line names the reason, and a heat stop then
+panics, which stops every core. When the watchdog cannot be taken over, the kernel resets at once.
+`tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from that second on, so the restart comes 10 s later.
+With `tb321fu-hold=1` `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and
+SYSTEM_OFF: it waits for the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in
+the `tb321fu power:` line before that wait, so the log holds it. In a panic it does nothing, so the panel keeps the
+kernel's text until the bite, or its last picture with `-noprogress`. The log window keeps the panic's text either way
+(below). The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount.
+At once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium,
+then counts a sign of life when a process named WindowServer has the process id of a minute ago. A write that does not
+come back, a missing WindowServer and one that restarts within about a minute each time therefore end the pings. A
+WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can start no new
+process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's
+clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it right
+after the Data mount. The PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last four
+bytes of a PMIC memory, the cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is not
+taken when it is earlier than a day before the kernel's build, more than ten years after that, or over an hour behind
+the kept file, so a date set by hand further ahead in macOS stays. Without a sum the clock is set to 240 s after the
+time in the first line of the kept file, when that is later, and a missing or odd file changes nothing. A `tb321fu rtc:`
+line gives the counter, the offset and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads
+both, so a time set in macOS stays in the kept file alone.
 
 With `tb321fu-hold=1` and the watchdog a hold of the power key for 2 s restarts the tablet, from a kernel thread of its
 own, so neither the touch panel nor WindowServer has to work. `package/PowerKey.c` reads the PMK8550's power on
@@ -893,27 +896,42 @@ this receiver. `tb321fu wifi: sid table ok, msi armed, test interrupts 1 after 0
 good start. The number after `after` counts interrupts that came before the test. `package/wifi/DmaWords.h` holds the
 words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build. No start with 3 is recorded yet.
 
-The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack, and nothing calls it yet. `scripts/wifi_bsd.py`
-fetches the 84 files `package/wifi/bsd/pins.txt` lists from the OpenBSD commit in `upstream.toml`, and refuses a file
-with another sha256 or license or with an advertising clause. The kernel build applies the patches of `patches/qwz` to a
-copy and compiles it with the kernel's C flags, less its overflow checks, headers and definitions.
+The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack. It is linked and no level starts it yet.
+`scripts/wifi_bsd.py` fetches the 84 files `package/wifi/bsd/pins.txt` lists from the OpenBSD commit in `upstream.toml`,
+and refuses a file with another sha256 or license or with an advertising clause. The kernel build applies the patches of
+`patches/qwz` to a copy and compiles it with the kernel's C flags, less its overflow checks, headers and definitions.
 `package/wifi/bsd/include` holds the OpenBSD kernel headers the files include that are not among the 84, with only the
 declarations they use.
 
 `include/shim/prefix.h` renames the functions and variables of these files to start with `qwzk_`, and `kern.h` gives
-`bsearch` that name in the object, since names like `malloc` and `m_freem` are XNU's as well. The build refuses a name
-without the prefix, an import other than `memcpy`, `memmove`, `memset`, `memcmp`, `bzero` and the two names of the stack
-protector, a stack frame over 2 KiB and one of no fixed size. `Dma.c`, `Pci.c`, `Run.c`, `Mbuf.c`, `Net.c` and `Base.c`
-define the 141 functions and variables of the OpenBSD kernel the driver uses and 7 more. The functions are empty in this
-version, and `ether_sprintf` returns a fixed text.
+`bsearch` that name in the object, since names like `malloc` and `m_freem` are XNU's as well. The port's own functions
+between the C files and the kernel start with `wifi`. The build refuses a name without one of the two prefixes, an
+import other than those of `Kernel.cpp`, `memcpy`, `memmove`, `memset`, `memcmp`, `bzero` and the two names of the stack
+protector, a stack frame over 2 KiB and one of no fixed size.
+
+The C files of `package/wifi/bsd` define the 141 functions and variables of the OpenBSD kernel the driver uses and 5
+more. `Dma.c` gives the driver memory of the 32 MiB window, `Pci.c` the chip's registers, configuration space and one
+interrupt, and `Run.c` sleep, tasks, timeouts, locks and references. `Start.c` starts and stops the driver. The
+functions of `Mbuf.c`, `Net.c` and `Base.c`, for buffers, the interface, memory, text and firmware, are empty in this
+version, but for `ether_sprintf`, which returns a fixed text. So levels 4 to 6, which start the driver, are refused like
+every other number above 3.
+
+`Kernel.cpp` runs the driver on two threads of its own under one lock: one for its start, tasks and whatever may sleep,
+one for the interrupt and the timeouts. Every wait of the driver ends within 30 s, and so does its start. The Wi-Fi
+thread ends the driver and turns the chip off when the start fails, a driver thread gives no sign for 10 s, the link is
+down for 3 s or the firmware crashes. `package/wifi/bsd/WindowPool.h` hands out the window's pages, and
+`scripts/ufs-cases/WindowPool.cpp` runs 200000 takes and gives at every build.
 
 The driver must not print a network name, a hardware address or a key. `0002-no-network-names.patch` empties
 `ieee80211_print_essid`, the one function that prints a name. The build reads every message of the patched files that is
 not debug output, about 650 calls, and refuses a text argument it does not know as harmless, a number whose name speaks
 of an address, a name or a key, and a file that turns debug output on. In the built objects `ether_sprintf` and
-`ieee80211_print_essid` may only return, with no call and no load. `0001-ring-positions.patch` checks the ring positions
-from the chip that the driver acts on. A wrong one calls `panic`, where the driver could loop for ever before. `panic`
-is an endless loop in this version.
+`ieee80211_print_essid` may only return, with no call and no load.
+
+`0001-ring-positions.patch` changes `qwz.c` and `if_qwz_pci.c`. The chip writes its place in each ring to memory, and
+the unchanged driver would follow a wrong place without end. The patch checks each place the driver follows. A place
+outside the ring or between two entries, or more buffers handed back than were posted, prints one line and ends the
+driver.
 
 The Adreno 750 GPU has no chip id register: its identity comes from the device tree. With `tb321fu-gpu=<n>` the late
 probe also starts `package/gpu/Gpu.cpp` on a thread of its own. The thread climbs the GPU's power ladder to level `<n>`,
@@ -1196,9 +1214,9 @@ it changes lines that patch adds, and `0008-tb321fu-wifi-stream.patch` on both.
   stopped. The tables take 18 pages for a window of 32 MiB at 0x10000000 to 0x11ffffff, and no page is mapped in it. The
   Wi-Fi thread fills the leaves in later, which needs no SMMU register. The driver walks the empty tables from TTBR0 as
   read back and prints a `NativeUfs: wifi stream` and a `NativeUfs: wifi bank` line. A refusal is kept for the Wi-Fi
-  thread and never stops storage. `native_ufs_wifi_faults` reads the bank's fault words under the host lock, and nothing
-  calls it yet. `scripts/ufs-cases/WifiStream.cpp` runs the plan beside the streams of storage and touch, every register
-  write, the walk, and compares the filled tables with those of the ArmSmmu4K kit.
+  thread and never stops storage. `native_ufs_wifi_faults` reads the bank's fault words under the host lock for the line
+  a start of the driver prints. `scripts/ufs-cases/WifiStream.cpp` runs the plan beside the streams of storage and
+  touch, every register write, the walk, and compares the filled tables with those of the ArmSmmu4K kit.
 
 The archive also holds UniXNU's NativeRamBlock with the five patches of `patches/ramblock`:
 
@@ -1992,7 +2010,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   Artur Grabowski, Niels Provos, Damien Bergamini, the WIDE Project and The Regents of the University of California. The
   ISC files are Copyright (c) Damien Bergamini, Stefan Sperling, Christian Ehrhardt, Reyk Floeter, David Gwynne, Theo
   Buehler and Markus Friedl, the MIT files Copyright (c) Thomas Pornin and Mike Belopuhov. The files in
-  `package/wifi/bsd` itself are MIT and written for this port.
+  `package/wifi/bsd` itself are written for this port and MIT, but `Kernel.cpp` and `WindowPool.h`, which are
+  GPL-2.0-or-later like the rest of the port.
 - BSL-1.0: `impl/threads_posix.c` and `threads_win32.c` of Mesa@85fda3b3's `src/c11`, Copyright yohhoy 2012, in the
   Metal bundle.
 - CC0-1.0: BLAKE3 1.8.2 in Mesa@85fda3b3's `src/util/blake3`, in the Metal bundle.
@@ -2030,9 +2049,10 @@ of any: the controller's registers and order from `drivers/pci/controller/dwc/pc
 `phy-qcom-qmp-pcs-v6.h` and `phy-qcom-qmp-pcs-pcie-v6.h`, and the clock rules from `drivers/clk/qcom/clk-rcg.h`,
 `clk-rcg2.c`, `clk-branch.c` and `clk-alpha-pll.c`, whose SPDX lines name GPL-2.0, `pci_regs.h` with the syscall note,
 the pipe clock's mux from `clk-regmap-phy-mux.c` and the bus clocks from `drivers/interconnect/qcom/sm8650.c`, whose
-SPDX lines name GPL-2.0-only, and the addresses from `arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names
-BSD-3-Clause. The chip's window register and version word come from OpenBSD's `sys/dev/pci/if_qwz_pci.c` at commit
-1c14508b, whose head holds an ISC and a BSD license, with no line of it.
+SPDX lines name GPL-2.0-only, the vote for them from `icc-rpmh.c` and `bcm-voter.c` beside it, already named here, and
+the addresses from `arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names BSD-3-Clause. The chip's window
+register and version word come from OpenBSD's `sys/dev/pci/if_qwz_pci.c` at commit 1c14508b, whose head holds an ISC and
+a BSD license, with no line of it.
 
 `package/wifi/DmaWords.h`, `Window.cpp`, `Msi.cpp` and `patches/ufs/0008-tb321fu-wifi-stream.patch` take facts from four
 files already named here and no line of any: the stream table and its hash from `pcie-qcom.c`, the message words and

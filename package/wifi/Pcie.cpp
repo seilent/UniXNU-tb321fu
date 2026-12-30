@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <IOKit/IOLib.h>
 #include "DmaWords.h"
+#include "Driver.h"
+#include "bsd/Shim.h"
 #include "../gpu/Gpu.h"
 
 using namespace tb321fu;
@@ -9,6 +11,7 @@ using wifi::Field;
 extern "C" void tb321fu_access_open(void);
 extern "C" void tb321fu_access_close(void);
 extern "C" int native_tb321fu_note(const char *text);
+extern "C" IOReturn native_ufs_wifi_faults(uint32_t words[5]) __attribute__((weak_import));
 
 struct Block {
     uint64_t base;
@@ -38,9 +41,10 @@ static Block config = {wifi::kConfig, kPage, {}}, bar = {wifi::kBar, wifi::kBarB
 static Block *const blocks[] = {&pins[0], &pins[1], &pins[2], &pins[3], &gcc[0], &gcc[1], &gcc[2], &gcc[3],
                                 &gcc[4],  &tcsr,    &parf,    &phy,     &dbi,    &atu,    &config, &bar};
 static struct {
-    bool pins, clocks, switches, reference, pipe, phy, parf, messages, training;
+    bool pins, clocks, switches, reference, pipe, phy, parf, messages, training, firmware, driver;
 } used;
 static uint32_t express;
+static unsigned runLevel;
 static wifi::Rails rails;
 
 static uint32_t get(const Block &block, uint32_t offset)
@@ -485,8 +489,105 @@ static const char *chipRead(void)
     return right ? nullptr : "chip words";
 }
 
+bool wifi::chipLinked(void)
+{
+    return wifi::linkUp(linkWord());
+}
+
+uint32_t wifi::registerGet(uint32_t offset)
+{
+    return chipGet(bar, offset);
+}
+
+void wifi::registerPut(uint32_t offset, uint32_t value)
+{
+    chipPut(bar, offset, value);
+}
+
+uint32_t wifi::configGet(uint32_t offset)
+{
+    return chipGet(config, offset);
+}
+
+void wifi::configPut(uint32_t offset, uint32_t value)
+{
+    chipPut(config, offset, value);
+}
+
+static const char *busRate(void)
+{
+    const uint32_t link = linkWord(), kbps = wifi::linkKbps(wifi::linkGeneration(link), wifi::linkLanes(link));
+    Floor floor = {};
+    const char *verdict = kbps ? bcmFloor("SN4", floor, kbps, wifi::kPathBytes) : "refused (link)";
+    printf("tb321fu wifi: bus rate %u kB/s, word %08x status %08x, %.40s\n", kbps, floor.word, floor.status,
+           verdict ? verdict : "ok");
+    return verdict ? "bus rate" : nullptr;
+}
+
+static void faultsPrint(void)
+{
+    uint32_t words[5] = {};
+    const IOReturn result = &native_ufs_wifi_faults ? native_ufs_wifi_faults(words) : kIOReturnUnsupported;
+    const wifi::Counts counts = wifi::driverCounts();
+    printf("tb321fu wifi: smmu %08x, %08x %08x %08x %08x %08x, irqs %u status %08x, window %u KiB peak %u "
+           "full %u\n",
+           static_cast<uint32_t>(result), words[0], words[1], words[2], words[3], words[4], counts.interrupts,
+           counts.status, counts.used * 4, counts.peak * 4, counts.full);
+}
+
+static const char *filesRead(void)
+{
+    used.firmware = true;
+    return wifiFirmwareRead() ? nullptr : "firmware files";
+}
+
+static const char *driverOn(void)
+{
+    chipPut(config, wifi::kCommand, wifi::kMemoryOn);
+    const uint32_t command = chipGet(config, wifi::kCommand);
+    if (command == wifi::kWhole || !(command & wifi::kMemoryOn)) {
+        return "chip memory";
+    }
+    used.driver = true;
+    change(dbi, {wifi::kCommand, wifi::kMasterOn, wifi::kMasterOn});
+    wifi_result found = {};
+    const uint64_t begin = wifiNow();
+    const char *verdict = wifi::driverStart(runLevel, found);
+    char line[160];
+    if (runLevel == WIFI_MHI) {
+        snprintf(line, sizeof(line), "wifi mission mode %.20s, error %d, %u ms", verdict ? verdict : "ok", found.error,
+                 static_cast<uint32_t>((wifiNow() - begin) / NSEC_PER_MSEC));
+    } else {
+        snprintf(line, sizeof(line),
+                 "wifi firmware %08x, chip %u board %02x soc %08x, %.20s, error %d, %u channels, %u ms",
+                 found.firmware, found.chip, found.board, found.soc, verdict ? verdict : "ready", found.error,
+                 found.channels, static_cast<uint32_t>((wifiNow() - begin) / NSEC_PER_MSEC));
+    }
+    printf("tb321fu wifi: %s\n", line);
+    native_tb321fu_note(line);
+    faultsPrint();
+    if (!verdict && runLevel >= WIFI_STATION) {
+        wifi::driverWatch();
+        verdict = "driver gone";
+    }
+    return verdict;
+}
+
 static void backOut(void)
 {
+    bool rest = true;
+    if (used.driver) {
+        rest = !wifi::driverStop();
+        faultsPrint();
+        if (!wifi::driverCounts().interrupts) {
+            printf("tb321fu wifi: no interrupt came, message word %08x\n", get(dbi, wifi::kMessageStatus));
+        }
+        chipPut(config, wifi::kCommand, 0);
+        change(dbi, {wifi::kCommand, wifi::kMasterOn, 0});
+    }
+    if (used.firmware && rest) {
+        wifiFirmwareDrop();
+    }
     if (used.messages) {
         wifi::messagesOff();
     }
@@ -548,7 +649,8 @@ void wifi::portPut(uint32_t offset, uint32_t value)
 
 const char *wifi::linkRead(const Rails &read, unsigned level)
 {
-    static const Step kSteps[] = {{"dma window", windowOn, 3},
+    static const Step kSteps[] = {{"firmware", filesRead, 4},
+                                  {"dma window", windowOn, 3},
                                   {"rails", railsOn, 2},
                                   {"bus", busOn, 2},
                                   {"pins low", pinsLow, 2},
@@ -563,8 +665,11 @@ const char *wifi::linkRead(const Rails &read, unsigned level)
                                   {"messages", messagesReady, 3},
                                   {"link", linkOn, 2},
                                   {"chip", chipRead, 2},
-                                  {"message test", messagesTest, 3}};
+                                  {"message test", messagesTest, 3},
+                                  {"bus rate", busRate, 4},
+                                  {"driver", driverOn, 4}};
     rails = read;
+    runLevel = level;
     const char *verdict = mapAll();
     for (const Step &step : kSteps) {
         if (verdict) {

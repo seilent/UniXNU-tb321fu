@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 RAW = 'https://raw.githubusercontent.com'
-PREFIX, FRAME_MOST = '_qwzk_', 2048
+PREFIXES, FRAME_MOST = ('_qwzk_', '_wifi'), 2048
 ALLOWED = {'___stack_chk_fail', '___stack_chk_guard', '_bzero', '_memcmp', '_memcpy', '_memmove', '_memset'}
 PAIRED = ('-I', '-D', '-U', '-isystem', '-idirafter', '-iquote', '-include', '-imacros', '-o', '-MF', '-MT', '-MQ',
           '-MJ')
@@ -116,10 +116,10 @@ def recipe(record):
 
 
 def name_failures(defined, imports):
-    found = [f'{name} is defined without the prefix {PREFIX}' for name in sorted(defined)
-             if not name.startswith(PREFIX)]
+    found = [f'{name} is defined without a prefix of {", ".join(PREFIXES)}' for name in sorted(defined)
+             if not name.startswith(PREFIXES)]
     return found + [f'{name} is imported and neither defined here nor allowed'
-                    for name in sorted(imports - defined - ALLOWED)]
+                    for name in sorted(imports - defined - ALLOWED) if not name.startswith(PREFIXES[1])]
 
 
 def frame_failures(text):
@@ -206,6 +206,7 @@ def self_test():
     cases += [(recipe(record), ['clang', '-isysroot', 'sdk', '-target', 't', '-Xclang', '-y', '-mkernel']),
               (name_failures({'_qwzk_a'}, {'_memcpy', '_qwzk_a'}), []), (len(name_failures({'_m_free'}, set())), 1),
               (len(name_failures({'_qwzk_a'}, {'_tsleep', '_qwzk_b'})), 2),
+              (name_failures({'_wifiStart'}, {'_wifiLock'}), []),
               (frame_failures('a.c:1:2:f\t2048\tstatic\n'), []), (len(frame_failures('a.c:1:2:f\t2064\tstatic\n')), 1),
               (len(frame_failures('a.c:1:2:f\t16\tdynamic\n')), 1),
               (spoken_failures('_f:\n   0:\tadrp\tx0\n   4: \tret\n', 'f'), []),
@@ -309,6 +310,6 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out):
             f'{len(series)} patches, no name, address or key in the arguments of their messages and ' +
             ' and '.join(SILENT) + ' with a fixed answer or none, '
             f'{len(units)} units with the kernel C recipe less its headers and definitions, {len(defined)} names all '
-            f'with the prefix {PREFIX}, imports {", ".join(sorted(imports - defined))}, largest frame {largest} bytes, '
-            f'{cases} self tests')
+            f'with a prefix of {", ".join(PREFIXES)}, imports {", ".join(sorted(imports - defined))}, largest frame '
+            f'{largest} bytes, {cases} self tests')
     return [output for output, _ in results], imports - defined, text

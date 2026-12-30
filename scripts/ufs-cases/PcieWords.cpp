@@ -165,6 +165,15 @@ static void chipCases ()
   assert (!wifi::chipRight (other));
 }
 
+static void rateCases ()
+{
+  assert (wifi::linkKbps (2, 2) == 1000000 && wifi::linkKbps (2, 1) == 500000 && wifi::linkKbps (1, 1) == 250000);
+  assert (!wifi::linkKbps (3, 2) && !wifi::linkKbps (0, 2) && !wifi::linkKbps (2, 0) && !wifi::linkKbps (2, 4));
+  assert (wifi::busVote (400000, 16, 1000000, 16) == 2500 && wifi::busVote (400000, 8, 1000000, 16) == 1250);
+  assert (wifi::busVote (2000000, 16, 1, 16) == 1 && wifi::busVote (1, 16, 1000000, 16) == 0x3fff);
+  assert (wifi::busVote (0, 16, 1000000, 16) == 0x3fff);
+}
+
 int main ()
 {
   railCases ();
@@ -172,7 +181,8 @@ int main ()
   fieldCases ();
   linkCases ();
   chipCases ();
+  rateCases ();
   puts ("PASS: pcie words: no rail vote while the reads are undecided, a named low rail alone raised, every mode "
         "first and then voltage and enable rail by rail as Linux sends them, no vote for less or off, 109 PHY words "
-        "inside their block, the link, window and chip words");
+        "inside their block, the link, window and chip words, the link's rate and its bus vote");
 }

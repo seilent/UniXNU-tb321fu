@@ -14,6 +14,7 @@
 #include <netinet/in.h>
 #include <netinet/if_ether.h>
 #include <dev/pci/pcivar.h>
+#include "Shim.h"
 
 int bcmp(const void *a, const void *b, size_t n) { return 0; }
 void bcopy(const void *from, void *to, size_t n) { }
@@ -39,3 +40,6 @@ int copyin(const void *from, void *to, size_t n) { return 0; }
 int copyout(const void *from, void *to, size_t n) { return 0; }
 int suser(struct proc *p) { return 0; }
 int loadfirmware(const char *name, u_char **data, size_t *size) { return 0; }
+bool wifiFirmwareRead(void) { return false; }
+void wifiFirmwareDrop(void) { }
+void wifiAddress(uint8_t address[6]) { }

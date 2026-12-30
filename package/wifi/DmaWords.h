@@ -83,6 +83,8 @@ uint32_t portGet(uint32_t offset);
 void portPut(uint32_t offset, uint32_t value);
 const char *messagesOn(void);
 const char *messagesTest(void);
+bool messagesPending(void);
+void messagesCall(void);
 bool messagesWait(uint32_t ms);
 uint32_t messagesTake(void);
 void messagesOff(void);

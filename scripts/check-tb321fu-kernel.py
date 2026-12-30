@@ -31,6 +31,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_touch_swap', '_native_tb321fu_key_start', '_tb321fu_power_restart',
            '_qwzk_qwz_attach', '_qwzk_qwz_init', '_qwzk_ieee80211_ifattach', '_qwzk_ieee80211_input',
+           '_wifiStart', '_wifiStop', '_wifiInterrupt', '_wifiLock', '_wifiEnd',
            '_native_tb321fu_wifi_start', '_native_touch_settled', '_tb321fu_access_open', '_tb321fu_access_close',
            '_tb321fu_watchdog_ping', '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
            '_tb321fu_wake_watched',
@@ -328,7 +329,15 @@ WIFI += (
     b'tb321fu wifi: window %u MiB at %08x, pages %u in %u runs, group %u bank %u\n',
     b'tb321fu wifi: sid table, %u slots wrong, bypass word %08x\n', b'tb321fu wifi: message word %03x reads %08x\n',
     b'tb321fu wifi: line %u attach %08x, reads %08x\n',
-    b'tb321fu wifi: sid table ok, msi armed, test interrupts %u after %u, status %08x\n')
+    b'tb321fu wifi: sid table ok, msi armed, test interrupts %u after %u, status %08x\n',
+    b'tb321fu wifi: bus rate %u kB/s, word %08x status %08x, %.40s\n',
+    b'wifi mission mode %.20s, error %d, %u ms\0',
+    b'wifi firmware %08x, chip %u board %02x soc %08x, %.20s, error %d, %u channels, %u ms\0',
+    b'tb321fu wifi: smmu %08x, %08x %08x %08x %08x %08x, irqs %u status %08x, window %u KiB peak %u full %u\n',
+    b'tb321fu wifi: no interrupt came, message word %08x\n',
+    b'tb321fu wifi: driver off, %.60s, stop %.8s, threads %u\n',
+    b'%s: ring %d: position %u of %u, entry size %u\n', b'%s: mhi ring: position %lld of %llu\n',
+    b'%s: rx ce pipe %d: more buffers than posted\n', b'%s: mhi channel %u: more transfers than sent\n')
 LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',

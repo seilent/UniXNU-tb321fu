@@ -155,7 +155,7 @@ bool addonFind(const uint8_t *&addon, uint64_t &bytes, uint32_t &entries);
 const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries, const Pin &pin, uint8_t *&out);
 const char *addonText(const char *name, size_t nameBytes, uint32_t mode, uint32_t limit, uint8_t *&out,
                       uint32_t &bytes);
-const char *bcmFloor(const char *name, Floor &floor);
+const char *bcmFloor(const char *name, Floor &floor, uint32_t kbps = 0, uint32_t bytes = 1);
 const char *vrmRead(VrmRead *rows, unsigned count, uint32_t status[2]);
 const char *vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2], unsigned &sent);
 const char *bcmPaths(touch::Paths &paths);

@@ -316,6 +316,7 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/WifiWords.cpp', ['-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/PcieWords.cpp', ['-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/DmaWords.cpp', ['-I', str(device / 'package/wifi')], []),
+              (device / 'scripts/ufs-cases/WindowPool.cpp', ['-I', str(device / 'package/wifi/bsd')], []),
               (device / 'scripts/ufs-cases/WifiStream.cpp',
                ['-I', str(staged), '-I', str(kit), '-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/MemoryTest.cpp', ['-iquote', str(xnu)], []),

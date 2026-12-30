@@ -2653,7 +2653,7 @@ static const char *cryptoVote(Ladder &state, Vote &vote)
     return verdict;
 }
 
-const char *tb321fu::bcmFloor(const char *name, Floor &floor)
+const char *tb321fu::bcmFloor(const char *name, Floor &floor, uint32_t kbps, uint32_t bytes)
 {
     floor = {};
     if (!native_gpu_ladder[1]) {
@@ -2667,6 +2667,7 @@ const char *tb321fu::bcmFloor(const char *name, Floor &floor)
     floor.found = !findEntry(copy, kCmdDbBytes, name, kBcmSlave, entry) && entry.length >= 8;
     floor.address = entry.address;
     floor.unit = floor.found ? le32(copy + entry.aux) : 0;
+    const uint32_t width = floor.found ? le16(copy + entry.aux + 4) : 0;
     IOFreeData(copy, kCmdDbBytes);
     if (!floor.found) {
         return "refused (bcm absent)";
@@ -2678,7 +2679,7 @@ const char *tb321fu::bcmFloor(const char *name, Floor &floor)
     if (!mapWindow(rsc, kRscDrv2, kRscBytes, true)) {
         return "refused (rsc unmapped)";
     }
-    floor.word = bcmCommand(true, true, 1, 1);
+    floor.word = bcmCommand(true, true, 1, kbps ? wifi::busVote(floor.unit, width, kbps, bytes) : 1);
     const Command command = {kMsgWrite, floor.address, floor.word};
     uint32_t irq = 0;
     const char *verdict = tcsSend(ladder, rsc, &command, 1, irq, &floor.status);
