@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdatomic.h>
@@ -24,7 +25,8 @@
 #endif
 
 #define WORKERS 8
-#define PARTS 3
+#define KINDS 3
+#define PARTS 4
 #define FILES 6000
 #define FOLDER 100
 #define FILE_LEAST 1024
@@ -60,15 +62,23 @@ struct kind {
 	bool synced;
 };
 
-static const struct kind kinds[PARTS] = {{19, 300, 32, LINK_EACH, false}, {102, 300, 12, LINK_EACH, false},
+struct part {
+	unsigned kind, workers;
+	bool bound;
+	const char *says;
+};
+
+static const struct kind kinds[KINDS] = {{19, 300, 32, LINK_EACH, false}, {102, 300, 12, LINK_EACH, false},
 	{2, 60, 64, 5 * LINK_EACH, true}};
-static uint64_t wanted[PARTS][64];
+static const struct part parts[PARTS] = {{0, WORKERS, false, "on all cores"},
+	{0, WORKERS - 1, true, "each kept on one of cores 0 to 6"}, {1, WORKERS, false, "on all cores"},
+	{2, WORKERS, false, "on all cores"}};
+static uint64_t wanted[KINDS][64];
 static const char *place, *self;
 static atomic_ullong counts[COUNTS], largest, sequence;
-static atomic_int part, told;
-static atomic_bool taken[SLOTS];
+static atomic_int told;
+static atomic_bool taken[SLOTS], over;
 static double began;
-static double part_ends[PARTS];
 
 static uint64_t
 mixed(uint64_t sum, uint64_t word)
@@ -457,17 +467,33 @@ tiny(unsigned long long number)
 	}
 }
 
-static int
-ran(const char *mode, unsigned long long first, unsigned long long second, const char *third, bool *signaled)
+static bool
+settled(int core)
 {
-	char one[24], two[24];
+#ifdef __APPLE__
+	size_t here = 0;
+	return sysctlbyname("kern.tb321fu_bind", NULL, NULL, &core, sizeof(core)) == 0 &&
+	    pthread_cpu_number_np(&here) == 0 && here == (size_t)core;
+#else
+	cpu_set_t cores;
+	CPU_ZERO(&cores);
+	CPU_SET((size_t)core, &cores);
+	return sched_setaffinity(0, sizeof(cores), &cores) == 0 && sched_getcpu() == core;
+#endif
+}
+
+static int
+ran(const char *mode, unsigned long long first, unsigned long long second, int core, const char *last, bool *signaled)
+{
+	char one[24], two[24], three[24];
 	char *const arguments[] = {(char *)(uintptr_t)self, (char *)(uintptr_t)mode, (char *)(uintptr_t)place, one, two,
-		(char *)(uintptr_t)third, NULL};
+		three, (char *)(uintptr_t)last, NULL};
 	struct rusage used = {0};
 	pid_t pid = 0;
 	int status = 0;
 	snprintf(one, sizeof(one), "%llu", first);
 	snprintf(two, sizeof(two), "%llu", second);
+	snprintf(three, sizeof(three), "%d", core);
 	*signaled = false;
 	if (posix_spawn(&pid, self, NULL, NULL, arguments, environ) != 0) {
 		return NO_CALL;
@@ -501,11 +527,11 @@ tell(const char *what, unsigned long long number, bool signaled, int code)
 }
 
 static void
-linked(unsigned long long number)
+linked(unsigned long long number, int core)
 {
 	char path[256];
 	bool signaled = false;
-	const int code = ran("link", number, 0, NULL, &signaled);
+	const int code = ran("link", number, 0, core, NULL, &signaled);
 	atomic_fetch_add(&counts[LINKS], 1);
 	if (code != FINE) {
 		tell("link", number, signaled, code);
@@ -515,13 +541,25 @@ linked(unsigned long long number)
 	}
 }
 
+struct seat {
+	unsigned part;
+	int core;
+};
+
 static void *
 worker(void *given)
 {
-	(void)given;
+	const struct seat *const seat = given;
+	const unsigned now = parts[seat->part].kind;
+	const int core = seat->core;
 	char path[256];
 	bool signaled = false;
-	for (int now = atomic_load(&part); now < PARTS; now = atomic_load(&part)) {
+	if (core >= 0 && !settled(core)) {
+		printf("at %.0f s: worker not kept on core %d\n", seconds() - began, core);
+		atomic_fetch_add(&counts[FAILED], 1);
+		return NULL;
+	}
+	while (!atomic_load(&over)) {
 		const unsigned long long number = atomic_fetch_add(&sequence, 1);
 		const unsigned id = (unsigned)(number % kinds[now].distinct);
 		uint64_t found = 0;
@@ -529,7 +567,7 @@ worker(void *given)
 			usleep(1000);
 		}
 		snprintf(path, sizeof(path), "%s/object/%llu", place, number % SLOTS);
-		int code = ran("unit", (unsigned long long)now, id, path, &signaled);
+		int code = ran("unit", now, id, core, path, &signaled);
 		if (code != FINE) {
 			tell("unit", number, signaled, code);
 			atomic_fetch_add(&counts[signaled ? KILLED : FAILED], 1);
@@ -545,7 +583,7 @@ worker(void *given)
 		atomic_fetch_add(&counts[UNITS], 1);
 		atomic_store(&taken[number % SLOTS], false);
 		for (unsigned i = 0; i < TINY_EACH; i++) {
-			code = ran("tiny", number * TINY_EACH + i, 0, NULL, &signaled);
+			code = ran("tiny", number * TINY_EACH + i, 0, core, NULL, &signaled);
 			atomic_fetch_add(&counts[TINY], 1);
 			if (code != FINE) {
 				tell("small process", number * TINY_EACH + i, signaled, code);
@@ -553,7 +591,7 @@ worker(void *given)
 			}
 		}
 		if (number % kinds[now].linked == kinds[now].linked - 1) {
-			linked(number);
+			linked(number, core);
 		}
 	}
 	return NULL;
@@ -644,10 +682,10 @@ sums_read(const char *path)
 	FILE *const file = fopen(path, "r");
 	unsigned which = 0, id = 0, lines = 0, most = 0;
 	unsigned long long sum = 0;
-	for (unsigned i = 0; i < PARTS; i++) {
+	for (unsigned i = 0; i < KINDS; i++) {
 		most += kinds[i].distinct;
 	}
-	while (file && fscanf(file, "%u %u %llx", &which, &id, &sum) == 3 && which < PARTS && id < kinds[which].distinct) {
+	while (file && fscanf(file, "%u %u %llx", &which, &id, &sum) == 3 && which < KINDS && id < kinds[which].distinct) {
 		lines += !wanted[which][id];
 		wanted[which][id] = sum;
 	}
@@ -664,7 +702,7 @@ last_look(void)
 	char path[256];
 	unsigned looked = 0, bad = 0, headers = 0, bad_headers = 0;
 	bool signaled = false;
-	linked(atomic_load(&sequence) - 1);
+	linked(atomic_load(&sequence) - 1, -1);
 	for (unsigned slot = 0; slot < SLOTS; slot++) {
 		uint64_t found = 0;
 		snprintf(path, sizeof(path), "%s/object/%u", place, slot);
@@ -675,7 +713,7 @@ last_look(void)
 	}
 	for (unsigned file = 0; file < FILES; file += FOLDER) {
 		headers += FOLDER;
-		bad_headers += ran("headers", file, 0, NULL, &signaled) != FINE || signaled;
+		bad_headers += ran("headers", file, 0, -1, NULL, &signaled) != FINE || signaled;
 	}
 	printf("last look: objects %u, damaged %u; headers %u, folders damaged %u\n", looked, bad, headers, bad_headers);
 	return bad || bad_headers;
@@ -685,6 +723,7 @@ static int
 run(const char *sums, char *const *times)
 {
 	pthread_t threads[WORKERS];
+	struct seat seats[WORKERS];
 	char path[256], when[32];
 	double ends = 0, spoke;
 	unsigned long long units = 0;
@@ -695,43 +734,42 @@ run(const char *sums, char *const *times)
 	mkdir(path, 0755);
 	tree_write();
 	began = spoke = seconds();
-	for (unsigned i = 0; i < PARTS; i++) {
-		part_ends[i] = ends += atof(times[i]);
-	}
-	while (atomic_load(&part) < PARTS && part_ends[atomic_load(&part)] <= 0) {
-		atomic_fetch_add(&part, 1);
-	}
-	for (unsigned i = 0; i < WORKERS; i++) {
-		if (pthread_create(&threads[i], NULL, worker, NULL) != 0) {
-			stop(NO_CALL, "no worker", i);
+	for (unsigned now = 0; now < PARTS; now++) {
+		const struct part *const part = &parts[now];
+		if (atof(times[now]) <= 0) {
+			continue;
 		}
-	}
-	for (int now; (now = atomic_load(&part)) < PARTS;) {
-		usleep(200000);
-		const double at = seconds();
-		if (at - spoke >= 60) {
-			snprintf(when, sizeof(when), "%.0f s, part %d", at - began, now + 1);
-			count_line(when, units, at - spoke);
-			units = atomic_load(&counts[UNITS]);
-			spoke = at;
-		}
-		if (at - began >= part_ends[now]) {
-			int next = now + 1;
-			while (next < PARTS && part_ends[next] <= part_ends[now]) {
-				next++;
+		ends += atof(times[now]);
+		printf("%.0f s, part %u begins: %u at once, %s\n", seconds() - began, now + 1, part->workers, part->says);
+		atomic_store(&over, false);
+		for (unsigned i = 0; i < part->workers; i++) {
+			seats[i] = (struct seat){now, part->bound ? (int)i : -1};
+			if (pthread_create(&threads[i], NULL, worker, &seats[i]) != 0) {
+				stop(NO_CALL, "no worker", i);
 			}
-			atomic_store(&part, next);
 		}
-	}
-	for (unsigned i = 0; i < WORKERS; i++) {
-		pthread_join(threads[i], NULL);
+		while (seconds() - began < ends) {
+			usleep(200000);
+			const double at = seconds();
+			if (at - spoke >= 60) {
+				snprintf(when, sizeof(when), "%.0f s, part %u", at - began, now + 1);
+				count_line(when, units, at - spoke);
+				units = atomic_load(&counts[UNITS]);
+				spoke = at;
+			}
+		}
+		atomic_store(&over, true);
+		for (unsigned i = 0; i < part->workers; i++) {
+			pthread_join(threads[i], NULL);
+		}
 	}
 	const int damaged = last_look();
 	snprintf(when, sizeof(when), "done after %.0f s", seconds() - began);
 	count_line(when, units, seconds() - spoke);
 	cleared();
 	const bool right = atomic_load(&counts[RIGHT]) == atomic_load(&counts[UNITS]) && atomic_load(&counts[UNITS]) &&
-	    !atomic_load(&counts[TINY_BAD]) && !atomic_load(&counts[LINKS_BAD]) && !damaged;
+	    !atomic_load(&counts[FAILED]) && !atomic_load(&counts[TINY_BAD]) && !atomic_load(&counts[LINKS_BAD]) &&
+	    !damaged;
 	printf("result: %s\n", right ? "all right" : "errors");
 	return right ? 0 : 1;
 }
@@ -741,7 +779,7 @@ sums(unsigned most)
 {
 	mkdir(place, 0755);
 	tree_write();
-	for (unsigned which = 0; which < PARTS; which++) {
+	for (unsigned which = 0; which < KINDS; which++) {
 		for (unsigned id = 0; id < kinds[which].distinct && id < most; id++) {
 			printf("%u %u %016llx\n", which, id, (unsigned long long)unit_sum(which, id));
 			fflush(stdout);
@@ -760,15 +798,19 @@ main(int count, char **given)
 	const unsigned long long first = count > 3 ? strtoull(given[3], NULL, 10) : 0;
 	const unsigned long long second = count > 4 ? strtoull(given[4], NULL, 10) : 0;
 	const char *const mode = count > 3 && place[0] == '/' && strlen(place) < 100 && self[0] == '/' ? given[1] : "";
-	if (strcmp(mode, "run") == 0 && count == 7) {
+	if (strcmp(mode, "run") == 0 && count == 4 + PARTS) {
 		return run(given[3], &given[4]);
 	}
 	if (strcmp(mode, "sums") == 0) {
 		return sums((unsigned)first);
 	}
 	alarm(UNIT_SECONDS);
-	if (strcmp(mode, "unit") == 0 && count == 6 && first < PARTS && second < kinds[first].distinct) {
-		unit((unsigned)first, (unsigned)second, given[5]);
+	const int core = count > 5 && strcmp(mode, "run") != 0 ? atoi(given[5]) : -1;
+	if (core >= 0 && !settled(core)) {
+		stop(NO_CALL, "not kept on core", (unsigned long long)core);
+	}
+	if (strcmp(mode, "unit") == 0 && count == 7 && first < KINDS && second < kinds[first].distinct) {
+		unit((unsigned)first, (unsigned)second, given[6]);
 	} else if (strcmp(mode, "tiny") == 0) {
 		tiny(first);
 	} else if (strcmp(mode, "link") == 0) {
@@ -778,8 +820,8 @@ main(int count, char **given)
 			header_read(file);
 		}
 	} else {
-		printf("usage: load run <folder> <sums> <seconds> <seconds> <seconds>, or load sums <folder> <most>, with "
-		    "full paths\n");
+		printf("usage: load run <folder> <sums> and the seconds of the four parts, or load sums <folder> <most>, "
+		    "with full paths\n");
 		return 2;
 	}
 	return FINE;

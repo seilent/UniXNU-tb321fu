@@ -28,7 +28,7 @@ diff --git a/bsd/dev/arm64/sysctl.c b/bsd/dev/arm64/sysctl.c
 +SYSCTL_PROC(_kern, OID_AUTO, tb321fu_bind,
 +    CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
 +    0, 0, tb321fu_bind, "I",
-+    "Keeps the calling thread on the given core while tb321fu-stress=1");
++    "Keeps the calling thread on the given core with tb321fu-stress=1 or tb321fu-load=1");
  
  
  #if DEVELOPMENT || DEBUG

@@ -505,9 +505,9 @@ that core and says that a broadcast TLB flush may not complete some memory acces
 write can then still reach a page XNU has already copied, freed or given to another process. Linux ends each such flush
 with a second TLBI and DSB (`ARM64_WORKAROUND_REPEAT_TLBI_SYNC`), and the patch does the same in `sync_tlb_flush`, with
 which XNU ends its broadcast flushes on every core. `tb321fu-repeat-tlbi=0` leaves the second TLBI and DSB out for a
-whole boot, and `kern.tb321fu_repeat_tlbi` reads 1 or 0. With `tb321fu-stress=1`, root can keep the calling thread on
-one core by writing the core's number to `kern.tb321fu_bind` (`tb321fu-core-bind.patch`), for the stress program of the
-kept store's job (USB console).
+whole boot, and `kern.tb321fu_repeat_tlbi` reads 1 or 0. With `tb321fu-stress=1` or `tb321fu-load=1`, root can keep the
+calling thread on one core by writing the core's number to `kern.tb321fu_bind` (`tb321fu-core-bind.patch`), for the
+stress and the load program of the kept store's job (USB console).
 
 `kqueue-wl-discover-only.patch` of UniXNU handles a request that macOS 27.3's libdispatch sends and XNU 12377 does not
 know. A thread that waits in `dispatch_sync` for a queue with a target queue tells the kernel which thread holds the
@@ -754,7 +754,7 @@ places are those of the turned display, and it opens System Settings, drags in t
 Dock page, first for 11 s and then for 60 s, and taps Restart. `safari.txt` needs `fb-turn` too: it takes pictures 12
 and 28 s after the kept store's job (USB console) opened a page of its own in Safari at 410 s, and taps Restart in the
 Apple menu from 545 s on, after that job's notes. It types nothing. `load.txt` takes a picture before the load of stage
-7y-load, in its first and its second part and after it, and taps Restart in the Apple menu at 1900 s. A script with an
+7y-load, in its second and its third part and after it, and taps Restart in the Apple menu at 1900 s. A script with an
 unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before
 one is refused with its line number. The touch thread adds the scripted finger to the controller's own contacts as
 contact 10, at each turn of its loop that comes at least that time after the last report, so the rest of the path is
@@ -1512,7 +1512,7 @@ with `log show`, 90 s at most, and writes their number and the 20 longest, 470 c
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of them, 21 for the report
 with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, one of the awake job, up to
 40 of the waits at 70 and 100 s (Kernel) and 57 of the kept store's job (below), 21 more with `tb321fu-dock=1`, up to 29
-more with `tb321fu-tour=5` and up to 55 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]`
+more with `tb321fu-tour=5` and up to 59 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]`
 rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that
 copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
 this boot's session id. The report prints printable ASCII only.
@@ -1688,18 +1688,20 @@ With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight
 threads start one process after another. Each process maps 300 of the files, 60 in the last part, fills memory with
 records, sorts and links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is
-renamed at the end. The first 10 minutes take 304 MiB of memory a process, the next 10 minutes 1632 MiB, more than the 8
-GiB window for all eight, and the last 5 minutes 32 MiB with a sync of each file. After each of these processes come
-four that read three files and write one, and after every 96 of them, 480 in the last part, one that joins the last 96
-files to one of 500 MiB, syncs it and reads it again from the disk. A process that takes over 400 s is ended and counts
-as an error. Each result has to be the one in `package/load/sums.txt`, which comes from the same program on a PC. At the
-end one more file of 500 MiB is made, and all files are read again and deleted. A `load:` note a minute gives the right
-results of all, the errors by kind if there are any, the results a minute, the page faults, the largest process and the
-memory: free, files, wired, held by the compressor and for how much, swapped in and out, and the used and whole size of
-the swap files. The first six errors have a note each with the time and the exit code or signal, and the last note says
-`all right`, or `errors` and then the exit code. Every 15 s the job counts the lines about processes the kernel killed
-for memory, in at most one note a minute and twelve in all. Before the load it starts `built` and `built-arm64e` once
-each, two programs in no trust cache, and notes the result: a compiler's own programs are signed like them.
+renamed at the end. The first 10 minutes take 304 MiB of memory a process: 5 minutes on all cores, then 5 with seven
+threads and their processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. The
+next 10 minutes take 1632 MiB, more than the 8 GiB window for all eight, and the last 5 minutes 32 MiB with a sync of
+each file. After each of these processes come four that read three files and write one, and after every 96 of them, 480
+in the last part, one that joins the last 96 files to one of 500 MiB, syncs it and reads it again from the disk. A
+process that takes over 400 s is ended and counts as an error. Each result has to be the one in `package/load/sums.txt`,
+which comes from the same program on a PC. At the end one more file of 500 MiB is made, and all files are read again and
+deleted. A `load:` note a minute gives the right results of all, the errors by kind if there are any, the results a
+minute, the page faults, the largest process and the memory: free, files, wired, held by the compressor and for how
+much, swapped in and out, and the used and whole size of the swap files. Each part begins with a note. The first six
+errors have one each with the time and the exit code or signal, and the last note says `all right`, or `errors` and then
+the exit code. Every 15 s the job counts the lines about processes the kernel killed for memory, in at most one note a
+minute and twelve in all. Before the load it starts `built` and `built-arm64e` once each, two programs in no trust
+cache, and notes the result: a compiler's own programs are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

@@ -1,6 +1,6 @@
 290000 picture desk
-890000 picture part-one
-1490000 picture part-two
+890000 picture part-two
+1490000 picture part-three
 1880000 picture after
 1890000 tap 400 240 100
 1893000 picture apple-menu

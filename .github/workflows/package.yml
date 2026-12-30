@@ -677,8 +677,9 @@ jobs:
               raise SystemExit('the load program gives other sums on this Mac than package/load/sums.txt')
           (work / 'wrong.txt').write_text(re.sub('^(0 [0-9]+) .*', r'\1 1', table, flags=re.M))
           for sums, parts, code, text in (
-                  (loads / 'sums.txt', ('20', '0', '20'), 0, 'result: all right'),
-                  (work / 'wrong.txt', ('5', '0', '0'), 1, 'wrong sum of unit')):
+                  (loads / 'sums.txt', ('20', '0', '0', '20'), 0, 'result: all right'),
+                  (loads / 'sums.txt', ('0', '5', '0', '0'), 1, 'worker not kept on core'),
+                  (work / 'wrong.txt', ('5', '0', '0', '0'), 1, 'wrong sum of unit')):
               said = loaded('run', data, sums, *parts)
               if said.returncode != code or text not in said.stdout:
                   raise SystemExit(f'the load program ends with {said.returncode} and no "{text}" with {sums.name}')

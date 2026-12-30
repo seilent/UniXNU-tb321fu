@@ -670,7 +670,7 @@ load_notes() {
     done
     /bin/rm -f "$said"
     wait_until 300
-    { "$own/load" run /private/var/tb321fu-load "$own/sums.txt" 600 600 300 2>&1 || echo "result: rc $?"; } |
+    { "$own/load" run /private/var/tb321fu-load "$own/sums.txt" 300 300 600 300 2>&1 || echo "result: rc $?"; } |
         /usr/bin/awk '/^(at )?[0-9]+ s[,:]|^done |^last look|^result/ || ++other < 7 { print; fflush() }' |
         while IFS= read -r line; do note "load: $line"; done
 }

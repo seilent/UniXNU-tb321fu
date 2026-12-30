@@ -605,8 +605,10 @@ native_tb321fu_tasks_bind(int cpu)
 int
 native_tb321fu_bind(int cpu)
 {
-	unsigned stress = 0;
-	if (!PE_parse_boot_argn("tb321fu-stress", &stress, sizeof(stress)) || stress != 1) {
+	unsigned stress = 0, load = 0;
+	(void)PE_parse_boot_argn("tb321fu-stress", &stress, sizeof(stress));
+	(void)PE_parse_boot_argn("tb321fu-load", &load, sizeof(load));
+	if (stress != 1 && load != 1) {
 		return ENOTSUP;
 	}
 	return native_tb321fu_tasks_bind(cpu) == cpu ? 0 : ERANGE;
