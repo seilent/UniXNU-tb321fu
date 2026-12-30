@@ -1,8 +1,7 @@
 400000 picture desk
-410000 tap 3920 15340 100
 422000 picture safari
-440000 picture safari-late
-446000 tap 400 240 100
-449000 picture apple-menu
-454000 tap 2000 6000 100
-457000 picture asked
+438000 picture safari-late
+545000 tap 400 240 100
+548000 picture apple-menu
+553000 tap 2000 6000 100
+556000 picture asked

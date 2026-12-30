@@ -747,46 +747,44 @@ show what the boot menu left on the panel. `restart.txt` opens System Settings f
 list, moves its window there and back and then taps Restart. With `fb-turn` the kernel reads `wide.txt` in place of
 `restart.txt`. Its places are those of the turned display, and it opens System Settings, drags in the middle of its
 window on the Desktop & Dock page, first for 11 s and then for 60 s, and taps Restart. `safari.txt` needs `fb-turn` too:
-it taps Safari's place in the Dock, takes pictures 12 and 30 s later, and taps Restart in the Apple menu. It types
-nothing and opens no address. Safari's place, 196, 767 in points, is read from the pictures of four landscape starts up
-to 2026-12-29. The Dock is centered, so with another number of icons the tap falls on another one. A script with an
-unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before
-one is refused with its line number. The touch thread adds the scripted finger to the controller's own contacts as
-contact 10, at each turn of its loop that comes at least that time after the last report, so the rest of the path is
-that of a finger. A mark prints twelve `tb321fu mark:` lines at its end: its measured length with the frames, rows and
-times of the copier, WindowServer and the GPU, then the gaps between accepted frames with the cores of WindowServer's
-swap thread, then how many of those swaps ran on the core the scheduler chose, that thread's time from wake to run and
-the wakes of idle cores that took over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or
-more periods of 60 Hz after the last one, rounded, and for each of the four the swap thread's CPU time and the GPU
-submits a frame, the frames whose submits could not be read, which go to the next one, and the touch reports sent. The
-`top` line names the 8 processes still running at the mark's end that used the most CPU time from a second before the
-mark, or from its start when another mark ends there, and the `crowd` line those that ran on a preferred core each time
-a foreground thread went to a core to avoid because no preferred one was free: 8 of them by name, `gone` for a process
-that ended, `coming` for the cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier
-began to keep, used again and dropped during the mark. The `copies` line gives the copies, the frames' rows and the
-converted ones, and the summed times of the whole copies, of their flush, hashes, conversion and second hashes, and of
-the mapping. The `hottest` line gives the hottest of the 24 sensors at the mark's start and at its end, each as group,
-TSENS block, sensor and tenths of a degree, then the hottest CPU and GPU reading of the mark, the reads and those at 90
-degrees or more. The two `waits` lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to
-25 ms after the last one and those 25 to 100 ms after it: the frames, the time the thread did not run, the time it
-slept, and the six threads that ended most of it, each as name, process, thread and kind of wait, then the number and
-the time of the sleeps in ms. Process -1 stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a
-kind of wait were seen between two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6
-a semaphore, 8 a kernel lock. The log's slots repeat the `maps`, `copies`, `hottest` and `waits` lines in turn as
-`[mark]` rows until the end, since the message buffer loses them within half a minute of a busy system. During a mark
-the kernel reads the temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU
-reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it
-was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the
-scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Until `kern.tb321fu_tour_size` is
-1, scripts 2 to 5 skip each touch and print `tb321fu tour: skipped` with `display size not set`, but for the last tap of
-the script that is at most 100 by 60 pixels from the top left corner. The Apple menu is there at any size that fills the
-panel, so a start in which the test script's job hangs still gets one touch. A touch whose place counts from a window
-prints `not in the window` until `kern.tb321fu_tour_window` holds that window's left, top, width and height in points,
-when it starts outside the window, or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these
-two sysctls, which any user may write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB
-console). Before each touch the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU
-sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped
-the same way.
+it takes pictures 12 and 28 s after the kept store's job (USB console) opened a page of its own in Safari at 410 s, and
+taps Restart in the Apple menu from 545 s on, after that job's notes. It types nothing. A script with an unknown form, a
+step out of order, a mark or a touch inside another, or a picture inside a mark or less than 5 s before one is refused
+with its line number. The touch thread adds the scripted finger to the controller's own contacts as contact 10, at each
+turn of its loop that comes at least that time after the last report, so the rest of the path is that of a finger. A
+mark prints twelve `tb321fu mark:` lines at its end: its measured length with the frames, rows and times of the copier,
+WindowServer and the GPU, then the gaps between accepted frames with the cores of WindowServer's swap thread, then how
+many of those swaps ran on the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores
+that took over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz
+after the last one, rounded, and for each of the four the swap thread's CPU time and the GPU submits a frame, the frames
+whose submits could not be read, which go to the next one, and the touch reports sent. The `top` line names the 8
+processes still running at the mark's end that used the most CPU time from a second before the mark, or from its start
+when another mark ends there, and the `crowd` line those that ran on a preferred core each time a foreground thread went
+to a core to avoid because no preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for
+the cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier began to keep, used again
+and dropped during the mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed
+times of the whole copies, of their flush, hashes, conversion and second hashes, and of the mapping. The `hottest` line
+gives the hottest of the 24 sensors at the mark's start and at its end, each as group, TSENS block, sensor and tenths of
+a degree, then the hottest CPU and GPU reading of the mark, the reads and those at 90 degrees or more. The two `waits`
+lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms after the last one and those
+25 to 100 ms after it: the frames, the time the thread did not run, the time it slept, and the six threads that ended
+most of it, each as name, process, thread and kind of wait, then the number and the time of the sleeps in ms. Process -1
+stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait were seen between two frames,
+or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The log's
+slots repeat the `maps`, `copies`, `hottest` and `waits` lines in turn as `[mark]` rows until the end, since the message
+buffer loses them within half a minute of a busy system. During a mark the kernel reads the temperatures and the clocks
+once a second: the fourth line also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90
+degrees or more, and the lowest clock of each domain in the seconds it was at least 90 percent busy, 0 when there was
+none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark ends early,
+so its lines cover a shorter time. Until `kern.tb321fu_tour_size` is 1, scripts 2 to 5 skip each touch and print
+`tb321fu tour: skipped` with `display size not set`, but for the last tap of the script that is at most 100 by 60 pixels
+from the top left corner. The Apple menu is there at any size that fills the panel, so a start in which the test
+script's job hangs still gets one touch. A touch whose place counts from a window prints `not in the window` until
+`kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts outside the window,
+or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may
+write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel
+reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints
+`tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1434,10 +1432,11 @@ still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `n
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 120 of them, 21 for the report
 with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, up to 40 of the waits at 70
-and 100 s (Kernel) and 57 of the kept store's job (below), which the log window's slots repeat as `[note]` rows. Past
-120 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the
-test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's
-session id. The report prints printable ASCII only.
+and 100 s (Kernel) and 57 of the kept store's job (below), 8 more with `tb321fu-dock=1` and up to 29 more with
+`tb321fu-tour=5`, which the log window's slots repeat as `[note]` rows. Past 120 the last ones are lost. The job reads
+four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and
+1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints printable
+ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1497,7 +1496,28 @@ start, the number of starts and tries, launchd's last two answers and the proces
 Safari at 220 s of uptime as the logged in user, ends the Dock once, which launchd starts again, and asks once more, 17
 s at most each time. The `dock restart:` note gives the Dock's old and new process id and both answers: where
 LaunchServices has Safari, as `default`, `cryptex` or `elsewhere`, whether the `Info.plist` at the default path can be
-read, and the kind macOS gives that path. Without a first answer the Dock is left alone. With `tb321fu-stress=1` it runs
+read, and the kind macOS gives that path. Without a first answer the Dock is left alone. For 30 s from just before the
+Dock's end `log stream` also reads the Dock's messages down to debug level, and those of other programs that name
+Safari, with no log setting changed. The `dock log:` notes give their numbers and up to twelve kinds of the Dock's,
+those on tiles, icons, bookmarks and addresses first, and six of the others: seconds, number, program, fixed text, and
+the error's domain and code. macOS hides most names in them, so a kind does not tell which tile it is about. With
+`tb321fu-tour=5` the job writes a page of its own to `/Users/Shared/tb321fu-page.html` and opens it in Safari at 410 s
+with `open` as the logged in user, not through the Dock. The page asks for no network and has three fields: a white
+square that moves on blue by CSS, a 2D canvas, green with a white square that moves, and a WebGL canvas, green when it
+works, red when Safari gives no WebGL or takes it away, and black when the script did not run or nothing was drawn. The
+first `safari:` note, at 440 s, gives the result of `open`, whether Safari runs and is in front, and the number and size
+of its windows. `safari processes:` lists Safari and all processes of WebKit with process id, state and first second,
+read once a second from 408 s on, with the last second of each that ended. A process that starts and ends between two
+reads does not show. `safari metal:` gives the opens of the GPU driver since about 408 s from the kernel's own report,
+which the job reads every few seconds: how many the kernel counted for all programs and how many of them were read, then
+those of Safari and WebKit with the answer of the MAC policies (`macf 0` for allowed), and the submits and allocations
+of each process the kernel has a row for. With fewer read than counted a missing open proves nothing. From macOS's log
+the `safari sandbox` notes count the messages about the sandbox's refusals by program, action and target, those of
+`/Library/GPUBundles` first. No such message does not prove that nothing was refused, since a sandbox rule can refuse
+without one. `safari messages` counts the messages of each process, `safari driver` gives those of the Metal bundle, and
+`safari kinds` up to twelve kinds, errors on the GPU and ended processes first, as fixed text with the error's domain
+and code and no address. The reading ends 84 s after 440 s at the latest. When Safari or WebKit wrote a crash report
+since, the `crash:` notes below come once more. The page is then deleted. With `tb321fu-stress=1` it runs
 `package/stress/stress.c` for 60 s from 240 s of uptime on, which looks for memory errors in pages of its own, with
 threads kept on each core (Kernel). For 14 s one thread writes to one page, 4 KiB on this kernel, while another makes
 the page read only and reads it again and again: a word that still changes is a late write. Each round starts once the

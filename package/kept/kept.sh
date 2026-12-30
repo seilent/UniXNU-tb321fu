@@ -159,6 +159,80 @@ kick_notes() {
     note "kick: $started starts in $tries tries, last rc $rc, then rc $?, pids$pids"
 }
 
+log_tools() {
+    /bin/cat <<'TOOLS'
+    ObjC.import("Foundation")
+    const short = (value, size) => String(value).replace(/[^ -~]/g, " ").slice(0, size)
+    function parsed(line) {
+        try {
+            return JSON.parse(line)
+        } catch (error) {
+            return {}
+        }
+    }
+    function codes(message) {
+        const named = [...message.matchAll(/Domain=([\w.-]+) Code=(-?\d+)/g)]
+        const found = named.map((one) => `${one[1]} ${one[2]}`)
+        const bare = message.match(/\b(error|status|err)\b[^0-9-]{0,3}(-?\d+)/i)
+        return found.length ? [...new Set(found)].join(", ") : bare ? `${bare[1]} ${bare[2]}` : "no code"
+    }
+    const program = (row) => String(row.processImagePath || "").split("/").pop()
+    const failing = (row) => /^(Error|Fault)$/.test(row.messageType)
+    const place = (row) => `${/kit$/i.test(row.subsystem) ? "WidgetKit " : ""}${short(row.category || "none", 16)}`
+    const named = (given) => [...given, ...given.flatMap((name) => name.split(/\s+/))]
+        .filter((name) => name.length > 2).sort((one, two) => two.length - one.length)
+        .map((name) => new RegExp(unescape(encodeURIComponent(name)).replace(/\W/g, "\\$&"), "gi"))
+    function plain(message, names) {
+        const said = String(message || "no text").replace(/\/Users\/[^ \t\r\n"]*/g, "~")
+            .replace(/"([^"]*)(?:"|$)|\u00e2\u0080\u009c([^]*?)(?:\u00e2\u0080\u009d|$)/g, (all, one, two) =>
+                /^com\.apple\.[\w.-]+$/.test(one || two) ? all : "~")
+            .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "~")
+            .replace(/[\da-f]{8}-[\da-f-]{27}|0x[\da-f]+|\d{6,}/gi, "#").replace(/\s+/g, " ")
+        return names.reduce((text, name) => text.replace(name, "~"), said)
+    }
+    const fixedOf = (row) => String(row.formatString || "")
+        .replace(/%(\{[^}]*\})?[-+ #0-9.*]*[hlqLztj]*[@a-zA-Z]/g, "")
+    const spoken = (text) => text.replace(/[^a-z]/gi, "").length > 7
+    function kindsOf(rows, label, textOf, codeOf = () => "") {
+        const kinds = new Map()
+        for (const row of rows) {
+            const said = textOf(row), from = label(row), fixed = fixedOf(row)
+            const kind = [from, codeOf(row), spoken(fixed) ? fixed :
+                said.replace(/com\.apple\.[\w.-]+|[\d#]+/g, "")].join(" ")
+            const known = kinds.get(kind) || { said, place: from, from: row.at, times: 0 }
+            known.times++
+            known.to = row.at
+            kinds.set(kind, known)
+        }
+        return [...kinds.values()]
+    }
+    const told = (kinds) => kinds.map((one) => `; ${one.from}${one.to > one.from ? `-${one.to}` : ""} s x${
+        one.times} ${one.place}: ${short(one.said, 66)}`).join("")
+    function tell(name, kinds, most) {
+        const shown = kinds.slice(0, most).sort((one, two) => one.from - two.from)
+        console.log(`+ ${name} ${shown.length} of ${kinds.length}${told(shown.slice(0, 3))}`)
+        for (let at = 3; at < shown.length; at += 3) {
+            console.log(`+ ${name} go on${told(shown.slice(at, at + 3))}`)
+        }
+    }
+    const codeText = (row) => codes(String(row.eventMessage || "")).replace(/^no code$/, "").slice(0, 44)
+    const fixedText = (row) => {
+        const code = codeText(row), text = spoken(fixedOf(row)) ? row.formatString : "no fixed text"
+        return code ? `${short(text, 64 - code.length)}, ${code}` : text
+    }
+    function read(path, boot) {
+        const text = $.NSString.stringWithContentsOfFileEncodingError(path, 5, null)
+        const lines = text.isNil() ? [] : ObjC.unwrap(text).split("\n")
+        const rows = lines.map(parsed).filter((row) => row.messageType)
+        for (const row of rows) {
+            const stamp = String(row.timestamp).replace(" ", "T").replace(/\.\d+/, "").replace(/(\d\d)$/, ":$1")
+            row.at = Math.round(Date.parse(stamp) / 1000 - Number(boot))
+        }
+        return rows
+    }
+TOOLS
+}
+
 dock_ask() {
     said=/private/var/db/tb321fu-dock
     /bin/rm -f "$said"
@@ -196,6 +270,12 @@ dock_again() {
         return
         ;;
     esac
+    log=/private/var/db/tb321fu-dock-stream
+    /bin/rm -f "$log" "$log.text"
+    (umask 077 && exec /usr/bin/log stream --timeout 30 --level debug --style ndjson \
+        --predicate 'process == "Dock" OR eventMessage CONTAINS "Safari"' >"$log" 2>/dev/null) &
+    stream=$!
+    /bin/sleep 3
     pid=$(/usr/bin/pgrep -o -x -u "$user" Dock)
     [ -z "$pid" ] || kill "$pid"
     while [ "$waited" -lt 20 ]; do
@@ -205,6 +285,23 @@ dock_again() {
     done
     /bin/sleep 5
     note "dock restart: before $before; pid ${pid:-none} to ${fresh:-none}, $waited s; after $(dock_ask "$user")"
+    bounded "$stream" 40
+    streamed=$?
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
+        function run(given) {
+            const rows = read(given[0], given[1])
+            const own = rows.filter((row) => program(row) === "Dock")
+            const others = rows.filter((row) => !/^(Dock|osascript|sudo|launchctl|log|kernel)$/.test(program(row)))
+            console.log(`+ ${own.length} messages of the Dock, ${others.length} of others on Safari`)
+            const about = (row) => /placeholder|bookmark|url|tile|icon|image|binding/i.test(fixedOf(row))
+            const from = (row) => short(program(row), 20), kinds = (list) => kindsOf(list, from, fixedText, codeText)
+            tell("kinds", [...kinds(own.filter(about)), ...kinds(own.filter((row) => !about(row)))], 12)
+            tell("others", kinds(others), 6)
+        }' "$log" "$boot" >"$log.text" 2>&1) &
+    bounded "$!" 20
+    note "dock log: log stream rc $streamed, reader rc $?"
+    /usr/bin/sed -n 's/^+ //p' "$log.text" | while IFS= read -r line; do note "dock log: $line"; done
+    /bin/rm -f "$log" "$log.text"
 }
 
 login_notes() {
@@ -217,26 +314,8 @@ login_notes() {
         --predicate "process IN {\"Dock\", \"chronod\"} OR $widgets" >"$said" 2>/dev/null) &
     bounded "$!" 40
     shown=$?
-    (umask 077 && exec /usr/bin/osascript -l JavaScript -e '
-        ObjC.import("Foundation")
-        const short = (value, size) => String(value).replace(/[^ -~]/g, " ").slice(0, size)
-        function parsed(line) {
-            try {
-                return JSON.parse(line)
-            } catch (error) {
-                return {}
-            }
-        }
-        function codes(message) {
-            const named = [...message.matchAll(/Domain=([\w.-]+) Code=(-?\d+)/g)]
-            const found = named.map((one) => `${one[1]} ${one[2]}`)
-            const bare = message.match(/\b(error|status|err)\b[^0-9-]{0,3}(-?\d+)/i)
-            return found.length ? [...new Set(found)].join(", ") : bare ? `${bare[1]} ${bare[2]}` : "no code"
-        }
-        const program = (row) => String(row.processImagePath || "").split("/").pop()
-        const failing = (row) => /^(Error|Fault)$/.test(row.messageType)
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
         const within = (row) => /^com\.apple\.(chrono|widgetkit)$/i.test(row.subsystem)
-        const place = (row) => `${/kit$/i.test(row.subsystem) ? "WidgetKit " : ""}${short(row.category || "none", 16)}`
         function dock(rows) {
             const failed = rows.filter(failing)
             const kinds = new Map()
@@ -256,35 +335,6 @@ login_notes() {
                 console.log(`- ${known.at} s x${known.times} ${kind}`)
             }
         }
-        const named = (given) => [...given, ...given.flatMap((name) => name.split(/\s+/))]
-            .filter((name) => name.length > 2).sort((one, two) => two.length - one.length)
-            .map((name) => new RegExp(unescape(encodeURIComponent(name)).replace(/\W/g, "\\$&"), "gi"))
-        function plain(message, names) {
-            const said = String(message || "no text").replace(/\/Users\/[^ \t\r\n"]*/g, "~")
-                .replace(/"([^"]*)(?:"|$)|\u00e2\u0080\u009c([^]*?)(?:\u00e2\u0080\u009d|$)/g, (all, one, two) =>
-                    /^com\.apple\.[\w.-]+$/.test(one || two) ? all : "~")
-                .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "~")
-                .replace(/[\da-f]{8}-[\da-f-]{27}|0x[\da-f]+|\d{6,}/gi, "#").replace(/\s+/g, " ")
-            return names.reduce((text, name) => text.replace(name, "~"), said)
-        }
-        function kindOf(row, said) {
-            const fixed = String(row.formatString || "").replace(/%(\{[^}]*\})?[-+ #0-9.*]*[hlqLztj]*[@a-zA-Z]/g, "")
-            return `${place(row)} ${fixed.replace(/[^a-z]/gi, "").length > 7 ? fixed :
-                said.replace(/com\.apple\.[\w.-]+|[\d#]+/g, "")}`
-        }
-        function kindsOf(rows, names) {
-            const kinds = new Map()
-            for (const row of rows) {
-                const said = plain(row.eventMessage, names), kind = kindOf(row, said)
-                const known = kinds.get(kind) || { said, place: place(row), from: row.at, times: 0 }
-                known.times++
-                known.to = row.at
-                kinds.set(kind, known)
-            }
-            return [...kinds.values()]
-        }
-        const told = (kinds) => kinds.map((one) => `; ${one.from}${one.to > one.from ? `-${one.to}` : ""} s x${
-            one.times} ${one.place}: ${short(one.said, 66)}`).join("")
         function widgets(all, names) {
             const rows = all.filter((row) => program(row) === "chronod"), own = rows.filter(within)
             const early = (row) => row.at <= 75, first = rows.filter(early), counts = new Map()
@@ -298,29 +348,20 @@ login_notes() {
                 list.length} categories: ${list.slice(0, 8).join(", ") || "none"}`)
             const says = (pattern) => (row) => pattern.test(row.eventMessage)
             const failed = (row) => failing(row) || says(/fail|timed.?out|unable|interrupt/i)(row)
-            const wrong = own.filter(failed), bad = kindsOf(wrong, names)
+            const kindsIn = (list) => kindsOf(list, place, (row) => plain(row.eventMessage, names))
+            const wrong = own.filter(failed), bad = kindsIn(wrong)
             console.log(`+ failed ${wrong.length} in ${bad.length} kinds${told(bad.slice(0, 3))}`)
             const about = says(/descriptor|extension|stale|\bfresh|up.to.date|unchanged|discover/i)
             const asking = says(new RegExp("reload|refresh|request|fetch|launch|quer(y|i)|receiv|respon[sd]|" +
                 "repl(y|ied)|complet|finish|succe|\\bgot\\b|cancel|invalidat", "i"))
-            const fine = own.filter((row) => !failed(row)), near = kindsOf(fine.filter(about), names)
-            const far = kindsOf(fine.filter((row) => !about(row) && asking(row)), names)
-            const shown = [...near, ...far].slice(0, 12).sort((one, two) => one.from - two.from)
-            console.log(`+ kinds ${shown.length} of ${near.length + far.length}${told(shown.slice(0, 3))}`)
-            for (let at = 3; at < shown.length; at += 3) {
-                console.log(`+ kinds go on${told(shown.slice(at, at + 3))}`)
-            }
+            const fine = own.filter((row) => !failed(row)), near = kindsIn(fine.filter(about))
+            const far = kindsIn(fine.filter((row) => !about(row) && asking(row)))
+            tell("kinds", [...near, ...far], 12)
             console.log(`+ last${first.slice(-3).map((row) => `; ${row.at} s ${place(row)}: ${
                 short(plain(row.eventMessage, names), 84)}`).join("")}`)
         }
         function run(given) {
-            const text = $.NSString.stringWithContentsOfFileEncodingError(given[0], 5, null)
-            const lines = text.isNil() ? [] : ObjC.unwrap(text).split("\n")
-            const rows = lines.map(parsed).filter((row) => row.messageType)
-            for (const row of rows) {
-                const stamp = String(row.timestamp).replace(" ", "T").replace(/\.\d+/, "").replace(/(\d\d)$/, ":$1")
-                row.at = Math.round(Date.parse(stamp) / 1000 - Number(given[1]))
-            }
+            const rows = read(given[0], given[1])
             dock(rows.filter((row) => program(row) === "Dock" && row.messageType !== "Info"))
             widgets(rows, named(given.slice(2)))
         }' "$said" "$boot" "$(/usr/bin/id -F 501 2>/dev/null)" "$(/usr/bin/id -un 501 2>/dev/null)" \
@@ -333,6 +374,209 @@ login_notes() {
         while IFS= read -r line; do note "dock errors: $line"; done
     /usr/bin/sed -n 's/^+ //p' "$said.text" | while IFS= read -r line; do note "widgets: $line"; done
     /bin/rm -f "$said" "$said.text"
+}
+
+safari_page() {
+    /bin/cat <<'PAGE'
+    <!doctype html>
+    <title>tb321fu</title>
+    <style>
+    body { margin: 0; display: flex; background: #000 }
+    body > * { width: 33.4vw; height: 100vh }
+    div { background: #00f }
+    i { display: block; width: 20vw; height: 20vw; background: #fff; animation: fall 2s linear infinite alternate }
+    @keyframes fall { to { transform: translateY(60vh) } }
+    </style>
+    <div><i></i></div>
+    <canvas id="flat"></canvas>
+    <canvas id="deep"></canvas>
+    <script>
+    const flat = document.getElementById("flat").getContext("2d")
+    const deep = document.getElementById("deep").getContext("webgl")
+    let turn = 0
+    function draw() {
+        turn++
+        flat.fillStyle = "#0a0"
+        flat.fillRect(0, 0, 300, 150)
+        flat.fillStyle = "#fff"
+        flat.fillRect(turn % 280, 60, 20, 20)
+        if (!deep || deep.isContextLost()) {
+            document.getElementById("deep").style.background = "#f00"
+        } else {
+            deep.clearColor(0, 0.6 + 0.3 * Math.sin(turn / 30), 0, 1)
+            deep.clear(deep.COLOR_BUFFER_BIT)
+        }
+        requestAnimationFrame(draw)
+    }
+    draw()
+    </script>
+PAGE
+}
+
+safari_seen() {
+    /bin/ps -axwwo pid=,stat=,comm= | /usr/bin/awk -v at="$(($(/bin/date +%s) - boot))" '
+        { pid = $1; state = $2; sub(/.*\//, "") }
+        $0 == "Safari" || /^com\.apple\.WebKit\./ { sub(/^com\.apple\.WebKit\./, ""); print at, pid, state, $0 }
+        END { print at, "end" }'
+}
+
+safari_opens() {
+    /sbin/dmesg | LC_ALL=C /usr/bin/sed -E -n \
+        's/.*tb321fu gpu: metal (open [0-9]|client |clients, |calls, )/\1/p'
+}
+
+safari_window() {
+    said=/private/var/db/tb321fu-window
+    /bin/rm -f "$said"
+    (umask 077 && exec /bin/launchctl asuser "$1" /usr/bin/sudo -n -H -u "#$1" /usr/bin/osascript -l JavaScript -e '
+        ObjC.import("AppKit")
+        const apps = ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.apple.Safari"))
+        const pids = apps.map((app) => Number(app.processIdentifier))
+        const own = (option) => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(option, 0)))
+            .filter((one) => pids.includes(one.kCGWindowOwnerPID) && one.kCGWindowLayer === 0)
+        const shown = own(1).map((one) => one.kCGWindowBounds).sort((one, two) => two.Width - one.Width)
+        const size = shown.length ? `, the widest ${Math.round(shown[0].Width)} by ${Math.round(shown[0].Height)}` : ""
+        const state = apps.map((app) => `${app.isFinishedLaunching ? "" : "not "}launched, ${
+            app.isActive ? "" : "not "}in front${app.isHidden ? ", hidden" : ""}`).join(", ")
+        console.log(`- ${apps.length} running${state ? `, ${state}` : ""}, windows ${own(0).length}, on screen ${
+            shown.length}${size}`)' >"$said" 2>&1) &
+    bounded "$!" 15
+    printf 'rc %d%s' "$?" "$(/usr/bin/sed -n 's/^- /, /p' "$said" | /usr/bin/tr -d '\n')"
+    /bin/rm -f "$said"
+}
+
+safari_log() {
+    said=/private/var/db/tb321fu-safari-log
+    browser='process == "Safari" OR process BEGINSWITH "com.apple.WebKit"'
+    about='eventMessage CONTAINS "WebK" OR eventMessage CONTAINS "Safari" OR eventMessage CONTAINS "GPUBundles"'
+    /bin/rm -f "$said" "$said.text"
+    from=$(/bin/date -r "$1" '+%Y-%m-%d %H:%M:%S')
+    shift
+    (umask 077 && exec /usr/bin/log show --info --start "$from" --style ndjson \
+        --predicate "$browser OR (eventMessage CONTAINS \"deny(\" AND ($about))" >"$said" 2>/dev/null) &
+    bounded "$!" 40
+    shown=$?
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
+        const kit = (row) => short(program(row).replace("com.apple.WebKit.", ""), 20)
+        function target(text) {
+            return text.includes("/Library/GPUBundles") ? "GPUBundles" :
+                /^\/(System|usr|Library)\//.test(text) ? short(text.split("/").slice(0, 4).join("/"), 50) :
+                text.startsWith("/") ? "another path" :
+                /^(com\.apple\.[\w.-]+|[A-Z][A-Za-z0-9]+)$/.test(text) ? short(text, 50) : "other"
+        }
+        function refusals(found, names) {
+            const kernel = found.filter((row) => program(row) === "kernel"), rows = kernel.length ? kernel : found
+            const counts = new Map()
+            for (const row of rows) {
+                const said = String(row.eventMessage).match(/([\w.-]+)\((\d+)\) deny\(\d+\) ([\w*-]+)\s*(\S*)/)
+                const kind = !said ? "unread" :
+                    `${names.get(said[2]) || said[1].replace("com.apple.WebKit.", "")} ${said[3]} ${target(said[4])}`
+                counts.set(kind, (counts.get(kind) || 0) + 1)
+            }
+            const drivers = [...counts].filter((one) => one[0].endsWith("GPUBundles"))
+            const list = [...drivers, ...[...counts].filter((one) => !one[0].endsWith("GPUBundles"))
+                .sort((one, two) => two[1] - one[1])].slice(0, 8).map((one) => `; x${one[1]} ${one[0]}`)
+            const sum = drivers.reduce((all, one) => all + one[1], 0)
+            console.log(`+ sandbox ${rows.length} refusals in ${counts.size} kinds, GPUBundles ${sum}`)
+            for (let at = 0; at < list.length; at += 4) {
+                console.log(`+ sandbox${list.slice(at, at + 4).join("")}`)
+            }
+        }
+        function run(given) {
+            const rows = read(given[0], given[1]), refused = (row) => /deny\(\d+\)/.test(row.eventMessage)
+            refusals(rows.filter(refused), new Map(given.slice(2).map((one) => one.split(":"))))
+            const own = rows.filter((row) => /^(Safari$|com\.apple\.WebKit)/.test(program(row)) && !refused(row))
+            const counts = new Map()
+            for (const row of own) {
+                counts.set(kit(row), (counts.get(kit(row)) || 0) + 1)
+            }
+            const list = [...counts].map((one) => `${one[0]} ${one[1]}`)
+            console.log(`+ messages ${own.length}: ${list.slice(0, 8).join(", ") || "none"}; errors ${
+                own.filter(failing).length}`)
+            const driver = (row) => /nmv2|NM-V2/.test(row.eventMessage)
+            const drawing = (row) => /gpu|metal|webgl|\bangle\b|iosurface/i.test(fixedOf(row))
+            const ending = (row) => /crash|terminat|jetsam|exit|unresponsive|invalid/i.test(fixedOf(row))
+            const refusing = (row) => /nmv2-err/.test(row.eventMessage), lines = own.filter(driver)
+            tell("driver", [lines.filter(refusing), lines.filter((row) => !refusing(row))].flatMap((part) =>
+                kindsOf(part, kit, (row) => plain(row.eventMessage, []))), 3)
+            const rest = own.filter((row) => !driver(row)), other = (row) => !drawing(row) && !ending(row)
+            const order = [rest.filter((row) => failing(row) && drawing(row)), rest.filter(ending),
+                rest.filter((row) => !failing(row) && drawing(row) && !ending(row)),
+                rest.filter((row) => failing(row) && other(row))]
+            tell("kinds", order.flatMap((part) => kindsOf(part, kit, fixedText, codeText)), 12)
+        }' "$said" "$boot" "$@" >"$said.text" 2>&1) &
+    bounded "$!" 20
+    note "safari: log show rc $shown, reader rc $?"
+    /usr/bin/sed -n 's/^+ //p' "$said.text" | while IFS= read -r line; do note "safari $line"; done
+    /bin/rm -f "$said" "$said.text"
+}
+
+safari_notes() {
+    page=/Users/Shared/tb321fu-page.html seen=/private/var/db/tb321fu-seen
+    wait_until 408
+    user=$(/usr/bin/stat -f %u /dev/console)
+    case $user in
+    '' | 0)
+        note 'safari: no user at the console'
+        return
+        ;;
+    esac
+    /bin/rm -f "$page" "$seen" "$seen.open" "$seen.page" "$seen.metal"
+    safari_page >"$seen.page"
+    /bin/chmod 644 "$seen.page"
+    /bin/mv "$seen.page" "$page"
+    safari_seen >"$seen"
+    { safari_opens && echo begin; } >"$seen.metal"
+    turns=0
+    wait_until 410
+    opened=$(/bin/date +%s)
+    (umask 077 && exec /bin/launchctl asuser "$user" /usr/bin/sudo -n -H -u "#$user" \
+        /usr/bin/open -b com.apple.Safari "$page" >"$seen.open" 2>&1) &
+    asked=$!
+    while [ "$(($(/bin/date +%s) - boot))" -lt 440 ]; do
+        safari_seen >>"$seen"
+        turns=$((turns + 1))
+        [ "$((turns % 5))" != 0 ] || safari_opens >>"$seen.metal"
+        /bin/sleep 1
+    done
+    bounded "$asked" 1
+    note "safari: open rc $?$(/usr/bin/sed -n 's/.*Domain=\([A-Za-z.]*\) Code=\(-*[0-9]*\).*/, \1 \2/p' "$seen.open" |
+        /usr/bin/sed -n 1p); window: $(safari_window "$user")"
+    note "safari processes: $(/usr/bin/awk '
+        $2 == "end" { last = $1; next }
+        !($2 in first) { first[$2] = $1; order[++count] = $2 }
+        { till[$2] = $1; state[$2] = $3; name[$2] = $4 }
+        END { for (n = 1; n <= count; n++) { pid = order[n]
+                  row = row "; " name[pid] " " pid " " state[pid] " from " first[pid] " s"
+                  if (till[pid] < last) { ended++; row = row " to " till[pid] " s" } }
+              printf "%d seen, %d ended%s", count, ended, row }' "$seen")"
+    safari_opens >>"$seen.metal"
+    note "safari metal: $(LC_ALL=C /usr/bin/awk -v list="$seen" '
+        BEGIN { while ((getline line < list) > 0) { split(line, part, " "); if (part[2] != "end") ours[part[2]] = 1 } }
+        $1 == "open" { number = $2; sub(/^open [0-9]+ /, ""); sub(/, resolver.*/, "")
+            if (!(number in opens)) opens[number] = $0; next }
+        $1 == "client" {
+            pid = $0; sub(/.* pid /, "", pid); sub(/ .*/, "", pid)
+            if (pid in ours) { sub(/.*submits /, "submits "); sub(/, last.*/, ""); client[pid] = $0 }; next }
+        $1 == "clients," { sub(/^clients, /, ""); all = $0; logged = $NF; next }
+        $1 == "begin" { before = logged; next }
+        $1 == "calls," { sub(/.*unrecorded /, ""); unknown = $0 }
+        END { for (number in opens) if (number + 0 > before + 0) { read++
+                  if (opens[number] ~ /^(Safari|com\.apple\.WebK)/) own[opens[number]]++ }
+              printf "since 408 s %d opens, %d read", logged - before, read
+              for (one in own) printf "; open %s x%d", one, own[one]
+              for (pid in client) printf "; %d %s", pid, client[pid]
+              printf "; all %s, unrecorded %s", all, unknown }' "$seen.metal")"
+    names=$(/usr/bin/awk '$2 != "end" && !told[$2]++ { print $2 ":" $4 }' "$seen")
+    set -f
+    safari_log "$((opened - 2))" $names
+    set +f
+    if [ -n "$(/usr/bin/find /Library/Logs/DiagnosticReports /Users/*/Library/Logs/DiagnosticReports -type f \
+        \( -name 'Safari-*.ips' -o -name 'com.apple.WebKit*.ips' \) \
+        -newermt "$(/bin/date -r "$opened" '+%Y-%m-%d %H:%M:%S')" 2>/dev/null)" ]; then
+        crash_notes
+    fi
+    /bin/rm -f "$page" "$seen" "$seen.open" "$seen.metal"
 }
 
 stress_notes() {
@@ -632,6 +876,7 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
+    case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
     login_notes &
     {
         wait_until 110

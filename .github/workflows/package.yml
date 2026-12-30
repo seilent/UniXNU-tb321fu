@@ -975,8 +975,9 @@ jobs:
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'if [ "$1" = -n ]; then echo 41; echo 2; else printf "%s\n" "$1" >>"$NOTES"; fi' >"$work/note"
           slid='; shared cache pages slid, errors: 41,2'
-          for name in note bounded wait_until kick_notes dock_ask dock_again login_notes slid_pages data_note store_notes \
-            crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes file_note; do
+          for name in note bounded wait_until kick_notes log_tools dock_ask dock_again login_notes slid_pages data_note \
+            store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
+            file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -1066,8 +1067,20 @@ jobs:
           pkill -f "^$work/bin/guidedbrowsingd\$"
           sudo env NOTES="$work/notes" boot=$(($(date +%s) - 220)) sh -c '. "$1"; dock_again' notes "$work/notes.sh"
           asked='rc 0, LaunchServices has (default|cryptex|elsewhere), Info\.plist readable, kind [^,;]+'
-          tail -n 1 "$work/notes" | tee /dev/stderr |
-            grep -E "kept, dock restart: before $asked; pid [0-9]+ to [0-9]+, [0-9]+ s; after $asked\$"
+          grep -F 'kept, dock ' "$work/notes" | tail -n 9
+          grep -Eq "kept, dock restart: before $asked; pid [0-9]+ to [0-9]+, [0-9]+ s; after $asked\$" "$work/notes"
+          grep -Eq 'kept, dock log: log stream rc [0-9]+, reader rc 0$' "$work/notes"
+          grep -Eq 'kept, dock log: [1-9][0-9]* messages of the Dock, [0-9]+ of others on Safari$' "$work/notes"
+          sed "s#sh $work/log#/usr/bin/log show#" "$work/notes.sh" >"$work/safari.sh"
+          sudo env NOTES="$work/safari" boot=$(($(date +%s) - 407)) sh -c '. "$1"; safari_notes' notes "$work/safari.sh"
+          sudo pkill -x Safari || true
+          cat "$work/safari"
+          grep -Eq 'kept, safari: open rc 0; window: rc 0, [0-9]+ running' "$work/safari"
+          grep -Eq 'kept, safari processes: [1-9][0-9]* seen, [0-9]+ ended; (.*; )?Safari [0-9]+ ' "$work/safari"
+          grep -Eq 'kept, safari metal: since 408 s 0 opens, 0 read; all , unrecorded $' "$work/safari"
+          grep -Eq 'kept, safari: log show rc (0|137|143), reader rc 0$' "$work/safari"
+          grep -Eq 'kept, safari messages [1-9]' "$work/safari"
+          [ ! -e /Users/Shared/tb321fu-page.html ]
           reports=$work/reports
           mkdir "$reports"
           sed -i '' "s#/Library/Logs/DiagnosticReports#$reports#" "$work/notes.sh"
@@ -1183,6 +1196,10 @@ jobs:
             entry 47.000000 Error /System/One/Dock 'No tile for /Users/one/Two.app' 'No tile for %@'
             entry 48.000000 Error /a/CoreUI 'error: 5' 'error: %d'
             entry 49.000000 Info /System/One/Dock up up
+            for code in 1 2; do
+              entry 45.000000 Default /a/ChronoCore "Reload ended with status $code" 'Reload ended with status %d' \
+                /usr/libexec/chronod com.apple.chrono requests
+            done
             entry 46.000000 Info /a/ChronoCore 'Extension list is stale: reloading' 'Extension list is %{public}s: reloading' \
               /usr/libexec/chronod com.apple.chrono extensions
             entry 47.000000 Default /a/ChronoCore \
@@ -1208,10 +1225,10 @@ jobs:
             "$rows 46 s x1 Safari, LaunchServices: Failed %{private}@: %@, NSOSStatusErrorDomain -10814;$(
             )45 s x2 Dock: No tile for %@, no code" "$rows 48 s x1 CoreUI: error: %d, error 5" >"$work/wanted"
           rows='kern.tb321fu_note=kept, widgets:' asks='Requesting descriptors from'
-          printf '%s\n' "$rows chronod 4 messages from 46 to 50 s, other programs 1; its own 3 in 2 categories: $(
-            )requests 2, extensions 1" \
+          printf '%s\n' "$rows chronod 6 messages from 45 to 50 s, other programs 1; its own 5 in 2 categories: $(
+            )requests 4, extensions 1" \
             "$rows failed 1 in 1 kinds; 80 s x1 requests: Failed to get descriptors from com.apple.news.widget" \
-            "$rows kinds 2 of 2; 46 s x1 extensions: Extension list is stale: reloading; $(
+            "$rows kinds 3 of 3; 45 s x2 requests: Reload ended with status 1; 46 s x1 extensions: Extension list is stale: reloading; $(
             )47-48 s x2 requests: $asks \"com.apple.news.widget\" for ~ ~ #" \
             "$rows last; 47 s requests: $asks \"com.apple.news.widget\" for ~ ~ #; $(
             )48 s requests: $asks com.apple.stocks.widget for ~; 50 s assertions: held for ~" >>"$work/wanted"
@@ -1223,6 +1240,38 @@ jobs:
           cat "$work/notes"
           grep -Eq 'dock errors: log show rc (0|137|143), reader rc 0, [0-9]+ of [0-9]+ messages' "$work/notes"
           [ "$(grep -Ec '^kern\.tb321fu_note=kept, widgets: (chronod|failed|kinds|last)' "$work/notes")" -ge 4 ]
+          rm "$work/notes"
+          {
+            echo "cat <<'LOG'"
+            entry 44.000000 Error /a/Sandbox \
+              'Sandbox: com.apple.WebKi(812) deny(1) file-read-data /Library/GPUBundles/One.bundle' '%s' /kernel
+            entry 44.000000 Error /a/Sandbox \
+              'com.apple.WebKit.GPU(812) deny(1) file-read-data /Library/GPUBundles/One.bundle' '%s' /usr/libexec/sandboxd
+            entry 45.000000 Error /a/Sandbox 'Sandbox: com.apple.WebKit.WebContent(811) deny(1) mach-lookup com.apple.one.two' \
+              '%s' /kernel
+            entry 46.000000 Error /a/Sandbox 'Sandbox: com.apple.WebKit.WebContent(811) deny(1) mach-lookup com.apple.one.two' \
+              '%s' /kernel
+            entry 46.000000 Error /a/Sandbox 'Sandbox: Safari(800) deny(1) file-read-data /Users/one/secret' '%s' /kernel
+            entry 47.000000 Default /a/One 'nmv2-err #1: no pipeline' 'nmv2-err #%u: %{public}s' /a/com.apple.WebKit.GPU
+            entry 48.000000 Error /a/WebKit \
+              'Loading /Users/one/page took far too long to help: Error Domain=NSOSStatusErrorDomain Code=-10814 \"x\"' \
+              'Loading %{private}@ took far too long to help: %@' /a/com.apple.WebKit.WebContent
+            entry 49.000000 Default /a/WebKit 'WebProcess exits for one' 'WebProcess exits for %{private}@' \
+              /a/com.apple.WebKit.WebContent
+            entry 50.000000 Default /a/Safari 'hello there' 'hello there' /a/Safari
+            echo LOG
+          } >"$work/log"
+          export TZ=UTC
+          boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s)
+          NOTES=$work/notes boot=$boot sh -c '. "$1"; safari_log "$boot" 812:GPU' notes "$work/notes.sh"
+          unset TZ boot
+          rows='kern.tb321fu_note=kept, safari'
+          printf '%s\n' "$rows: log show rc 0, reader rc 0" "$rows sandbox 4 refusals in 3 kinds, GPUBundles 1" \
+            "$rows sandbox; x1 GPU file-read-data GPUBundles; x2 WebContent mach-lookup com.apple.one.two; $(
+            )x1 Safari file-read-data another path" "$rows messages 4: GPU 1, WebContent 2, Safari 1; errors 1" \
+            "$rows driver 1 of 1; 47 s x1 GPU: nmv2-err #1: no pipeline" \
+            "$rows kinds 2 of 2; 48 s x1 WebContent: Loading %{private}@ took far too lon, NSOSStatusErrorDomain -10814; $(
+            )49 s x1 WebContent: WebProcess exits for %{private}@" | diff - "$work/notes"
           rows='kern.tb321fu_note=kept, container deletions:'
           printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
             '2026-12-29 12:00:01.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] ready' \
