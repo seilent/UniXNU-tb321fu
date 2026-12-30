@@ -29,7 +29,7 @@ static network::FrameList<mbuf_t, Chain, kFramesOut> out;
 static network::FrameList<mbuf_t, Chain, kFramesIn> in;
 static IOSimpleLock *frameLock;
 static mbuf_t sending;
-static uint32_t linkWord, linkOpen, settingsRead, settingsSaid;
+static uint32_t linkWord, linkOpen, settingsRead, settingsSaid, shutDropped;
 
 struct Firmware {
     const char *asked;
@@ -188,13 +188,15 @@ void *wifiHostFrameMake(uint32_t size, void **data)
 {
     static const size_t kAlign = 2;
     mbuf_t frame = nullptr;
-    if (!__atomic_load_n(&linkOpen, __ATOMIC_ACQUIRE) || mbuf_getpacket(MBUF_DONTWAIT, &frame) ||
+    const bool shut = !__atomic_load_n(&linkOpen, __ATOMIC_ACQUIRE);
+    if (shut || mbuf_getpacket(MBUF_DONTWAIT, &frame) ||
         mbuf_setdata(frame, static_cast<uint8_t *>(mbuf_datastart(frame)) + kAlign, size)) {
         if (frame) {
             mbuf_freem(frame);
         }
         IOSimpleLockLock(frameLock);
         in.settle(0, 1);
+        shutDropped += shut;
         IOSimpleLockUnlock(frameLock);
         return nullptr;
     }
@@ -243,12 +245,13 @@ void wifiHostDeliver(void)
     }
 }
 
-void wifiHostFrames(uint32_t *received, uint32_t *sent, uint32_t *dropped)
+void wifiHostFrames(uint32_t *received, uint32_t *sent, uint32_t *dropped, uint32_t *shut)
 {
     IOSimpleLockLock(frameLock);
     *received = in.passed;
     *sent = out.passed;
     *dropped = in.dropped + out.dropped;
+    *shut = shutDropped;
     IOSimpleLockUnlock(frameLock);
 }
 

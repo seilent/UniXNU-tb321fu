@@ -998,17 +998,17 @@ networks.
 
 `Start.c` gives the driver each network as a WPA2 network with CCMP before the interface goes up. The driver scans and
 joins one of them, 5 GHz and the newer kinds of Wi-Fi before the stronger signal, and does it again after a loss. When
-the keys are set, `Join.c` prints and notes `wifi joined, keys set, <band>, <n> dBm`, then
-`wifi traffic, <n> s, frames in <n> out <n> dropped <n>` after 10, 60 and 600 s, each with the line of the interrupts,
-the fault words and the window, and `wifi left, ...` with the same counts at a loss. After three failed tries, one try
-without an end in 15 s, or three passes with no known network, the station goes down for 60 s and then looks again:
-`wifi not joined, <reason>, <n> times, next look in 60 s`. The reason is `wrong key`, `no answer or refused` or
-`no known network heard`, and a note comes only when it is another one than before. The driver joins no network outside
-the list, and none that is open, hidden or WPA3 only. A known network with a wrong key that the driver prefers keeps
-another one from being tried. The driver ends with `scan time` when a pass takes longer than 30 s and with
-`station stopped` when its interface is up without running for 30 s. The first start with 8, on 2026-12-31, joined a
-test phone's hotspot on 2.4 GHz at -38 dBm and had its address from DHCP at 56 s of uptime. In the first minute 98
-frames came in, 2781 went out and 7 were dropped.
+the keys are set, `Join.c` prints and notes `wifi joined, keys set, <band>, <n> dBm`, then `wifi traffic, <n> s, frames
+in <n> out <n> dropped <n>, <n> of them with the link down` after 10, 60 and 600 s, each with the line of the
+interrupts, the fault words and the window, and `wifi left, ...` with the same counts at a loss. After three failed
+tries, one try without an end in 15 s, or three passes with no known network, the station goes down for 60 s and then
+looks again: `wifi not joined, <reason>, <n> times, next look in 60 s`. The reason is `wrong key`,
+`no answer or refused` or `no known network heard`, and a note comes only when it is another one than before. The driver
+joins no network outside the list, and none that is open, hidden or WPA3 only. A known network with a wrong key that the
+driver prefers keeps another one from being tried. The driver ends with `scan time` when a pass takes longer than 30 s
+and with `station stopped` when its interface is up without running for 30 s. The first start with 8, on 2026-12-31,
+joined a test phone's hotspot on 2.4 GHz at -38 dBm and had its address from DHCP at 56 s of uptime. In the first minute
+98 frames came in, 2781 went out and 7 were dropped, all within the first 10 s.
 
 A frame from macOS goes on a list of up to 256 and from there, on the driver's own thread, into a buffer of the window.
 A received frame is copied into a buffer of macOS and goes on a list of up to 1024, which `en0` gets once the driver's
@@ -2062,17 +2062,19 @@ used for builds. It writes `false` to `Assistant Enabled` and `Dictation Enabled
 `Dictation Enabled` in `com.apple.assistant.public` and to `device` in `com.apple.CloudSubscriptionFeatures.optIn`, in
 the preferences of each user and as that user. With an Apple Account signed in, macOS keeps the Apple Intelligence
 switch under the account's number, so the job writes that one as well. The file `/private/var/db/tb321fu-assistants`
-marks a user whose switches are all off by the user's number. A user made later gets this once too, at the next start.
-After that the job only fills in a switch that is missing, so one turned on in System Settings stays on. Every start
-notes `once, assistants read:` with the number of users, of switches, of those that are on and of those turned off in
-this start, with no name. When a switch could not be turned off, or there is no user yet, the note begins
-`once, assistants not read:`, and `en0`'s link stays down. `ConfigDataInstall`, one of the five update settings, also
-stops the full video of the default wallpaper, the updates of XProtect's malware lists and Apple's experiments, as read
-in macOS's code. The job also marks `en0` as an expensive network, as macOS does for a phone's hotspot, and the same
-note says whether macOS shows the mark. Background downloads of macOS that avoid such a network then wait.
-`mobileassetd` allows it by default for downloads that a program asks for. Whether a wallpaper video that someone picks
-waits is not known. `sudo ifconfig en0 -expensive` takes the mark away until the next start. `en0`'s link does not wait
-for it.
+marks a user whose switches are all off by the user's number. A user made later, or an account signed in later, gets
+this at the next start, not before. After that the job only fills in a switch that is missing, so one turned on in
+System Settings stays on. Every start notes `once, assistants read:` with the number of users, of switches, of those
+that are on and of those turned off in this start, with no name. When a switch could not be turned off, or there is no
+user yet, the note begins `once, assistants not read:`, and `en0`'s link stays down. `ConfigDataInstall`, one of the
+five update settings, also stops the full video of the default wallpaper, the updates of XProtect's malware lists and
+Apple's experiments, as read in macOS's code. The job also marks `en0` as an expensive network, as macOS does for a
+phone's hotspot, and the same note says whether macOS shows the mark. Background downloads of macOS that avoid such a
+network then wait. `mobileassetd` allows it by default for downloads that a program asks for. Whether a wallpaper video
+that someone picks waits is not known. `sudo ifconfig en0 -expensive` takes the mark away until the next start. `en0`'s
+link does not wait for it. The job turns off the kernel's own lines about TCP and UDP connections with
+`net.inet.tcp.log.enable` and `net.inet.udp.log.enable`, since they hold addresses and filled the log in the first start
+with a network, and the note gives both values as read back.
 
 ## Boot image
 

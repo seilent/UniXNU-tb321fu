@@ -1128,7 +1128,8 @@ jobs:
           sudo chown root "$homes/Shared"
           grep -Fq "\"$read\"" device/package/Tour.cpp
           { sed -n '/^assistants=/p; /^setting() {$/,/^}$/p; /^assistants_off() {$/,/^}$/p' "$once/both.sh"; echo assistants_off; } |
-            sed "s#/Users/\*#$homes/*#; s#/sbin/ifconfig#sh $once/ifconfig#" >"$prefs/switches.sh"
+            sed "s#/Users/\*#$homes/*#; s#/sbin/ifconfig#sh $once/ifconfig#; s#sh $work/note \(-n \)*net#sh $once/traces \1net#" \
+              >"$prefs/switches.sh"
           sed 's#/usr/bin/sudo#false#' "$prefs/switches.sh" >"$prefs/held.sh"
           sed "s#/Users/\*#$homes/Shared#; s#$homes/\*#$homes/Shared#" "$prefs/switches.sh" >"$prefs/nobody.sh"
           sudo /sbin/ifconfig feth77 create
@@ -1137,15 +1138,18 @@ jobs:
           sudo /sbin/ifconfig feth77 destroy
           echo 'case $1 in -v) [ ! -e "$0.set" ] || echo "eflags=5<TXSTART,EXPENSIVE>" ;; *) [ "$*" = "en0 expensive" ] && : >"$0.set" ;; esac' \
             >"$once/ifconfig"
+          echo 'case $1 in -n) if [ -e "$0.set" ]; then cat "$0.set"; else echo 9; fi ;; *) printf "%s\n" "${1#*=}" "${2#*=}" >"$0.set" ;; esac' \
+            >"$once/traces"
+          /usr/sbin/sysctl net.inet.tcp.log.enable net.inet.udp.log.enable
           switch() {
             plutil -extract "$2" raw -o - "$own.$1.plist"
           }
-          [ "$(updates nobody)" = 'kern.tb321fu_note=once, assistants not read: users 0, switches 0, on 0, turned off 0; en0 expensive yes' ]
-          [ "$(updates held)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 4, on 4, turned off 0; en0 expensive yes' ]
+          [ "$(updates nobody)" = 'kern.tb321fu_note=once, assistants not read: users 0, switches 0, on 0, turned off 0; en0 expensive yes, connections logged 0,0' ]
+          [ "$(updates held)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 4, on 4, turned off 0; en0 expensive yes, connections logged 0,0' ]
           [ ! -e "$once/tb321fu-assistants" ]
           defaults write "$own.assistant.support" 'Assistant Enabled' -bool true
           sleep 3
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 4, on 0, turned off 4; en0 expensive yes" ]
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 4, on 0, turned off 4; en0 expensive yes, connections logged 0,0" ]
           [ "$(switch assistant.support 'Assistant Enabled') $(switch assistant.support 'Dictation Enabled') $(
             )$(switch assistant.public 'Dictation Enabled') $(switch CloudSubscriptionFeatures.optIn device)" = 'false false false false' ]
           [ "$(cat "$once/tb321fu-assistants")" = "$(id -u)" ]
@@ -1153,16 +1157,16 @@ jobs:
           plutil -create xml1 "${own%/*}/MobileMeAccounts.plist"
           plutil -insert Accounts -json '[{"AccountDSID":"12345"}]' "${own%/*}/MobileMeAccounts.plist"
           sleep 3
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 1, turned off 1; en0 expensive yes" ]
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 1, turned off 1; en0 expensive yes, connections logged 0,0" ]
           [ "$(switch assistant.support 'Assistant Enabled') $(switch CloudSubscriptionFeatures.optIn 12345)" = 'true false' ]
           defaults write "$own.CloudSubscriptionFeatures.optIn" 12345 -bool true
           sleep 3
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes" ]
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes, connections logged 0,0" ]
           mkdir "$homes/two"
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes" ]
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes, connections logged 0,0" ]
           rm "$once/tb321fu-assistants"
           mkdir "$once/tb321fu-assistants"
-          [ "$(updates switches)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 5, on 0, turned off 2; en0 expensive yes' ]
+          [ "$(updates switches)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 5, on 0, turned off 2; en0 expensive yes, connections logged 0,0' ]
           login() {
             : >"$once/notes"
             : >"$once/order"

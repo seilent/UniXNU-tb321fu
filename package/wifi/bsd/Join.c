@@ -40,12 +40,13 @@ say(const char *line)
 static void
 frames(bool left, uint64_t now)
 {
-	uint32_t in = 0, out = 0, dropped = 0;
+	uint32_t in = 0, out = 0, dropped = 0, shut = 0;
 	char line[128];
 
-	wifiHostFrames(&in, &out, &dropped);
-	(void)snprintf(line, sizeof(line), "wifi %s, %u s, frames in %u out %u dropped %u",
-	    left ? "left" : "traffic", (unsigned int)((now - since) / SECOND_NS), in, out, dropped);
+	wifiHostFrames(&in, &out, &dropped, &shut);
+	(void)snprintf(line, sizeof(line), "wifi %s, %u s, frames in %u out %u dropped %u, %u of them with the link down",
+	    left ? "left" : "traffic", (unsigned int)((now - since) / SECOND_NS), in, out, dropped,
+	    shut);
 	say(line);
 }
 

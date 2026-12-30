@@ -67,11 +67,12 @@ void wifiHostNote(const char *line)
 	CHECK(said(line));
 }
 
-void wifiHostFrames(uint32_t *in, uint32_t *out, uint32_t *dropped)
+void wifiHostFrames(uint32_t *in, uint32_t *out, uint32_t *dropped, uint32_t *shut)
 {
 	*in = 500;
 	*out = 60;
 	*dropped = 7;
+	*shut = 5;
 }
 
 void wifiReport(void)
@@ -165,10 +166,12 @@ unsigned int runJoinCases(void)
 	link(LINK_STATE_UP);
 	CHECK(!seconds(1) && says == 1 && said("wifi joined, keys set, 5 GHz, -48 dBm"));
 	CHECK(!seconds(9) && says == 1 && reports == 0);
-	CHECK(!seconds(1) && says == 2 && reports == 1 && said("wifi traffic, 10 s, frames in 500 out 60 dropped 7"));
+	CHECK(!seconds(1) && says == 2 && reports == 1 && said("wifi traffic, 10 s, frames in 500 out 60 dropped 7, "
+	    "5 of them with the link down"));
 	CHECK(!seconds(50) && says == 3 && !seconds(540) && says == 4 && !seconds(5000) && says == 4 && reports == 3);
 	link(LINK_STATE_DOWN);
-	CHECK(!seconds(1) && says == 5 && said("wifi left, 5601 s, frames in 500 out 60 dropped 7"));
+	CHECK(!seconds(1) && says == 5 && said("wifi left, 5601 s, frames in 500 out 60 dropped 7, "
+	    "5 of them with the link down"));
 	bss.ni_chan = &low;
 	tries(IEEE80211_S_ASSOC);
 	tries(IEEE80211_S_RUN);
@@ -207,7 +210,8 @@ unsigned int runJoinCases(void)
 	says = notes = 0;
 	link(LINK_STATE_DOWN);
 	station.ic_state = IEEE80211_S_ASSOC;
-	CHECK(!seconds(15) && says == 1 && said("wifi left, 100 s, frames in 500 out 60 dropped 7"));
+	CHECK(!seconds(15) && says == 1 && said("wifi left, 100 s, frames in 500 out 60 dropped 7, "
+	    "5 of them with the link down"));
 	CHECK(!seconds(1) && says == 2 && downs == 1);
 	CHECK(said("wifi not joined, no answer or refused, 1 times, next look in 60 s"));
 	again(2);

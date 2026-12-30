@@ -85,6 +85,8 @@ assistants_off() {
     users=0 rows=0 on=0 off=0 failed=0 costly=no
     /sbin/ifconfig en0 expensive
     ! /sbin/ifconfig -v en0 | /usr/bin/grep -q 'eflags=.*EXPENSIVE' || costly=yes
+    /usr/sbin/sysctl net.inet.tcp.log.enable=0 net.inet.udp.log.enable=0 &gt;/dev/null
+    traced=$(/usr/sbin/sysctl -n net.inet.tcp.log.enable net.inet.udp.log.enable | /usr/bin/paste -s -d , -)
     for home in /Users/*; do
         uid=$(/usr/bin/stat -f %u "$home")
         [ "$uid" -gt 500 ] &amp;&amp; [ -d "$home/Library/Preferences" ] || continue
@@ -118,7 +120,8 @@ assistants_off() {
     done
     first=read
     [ "$users" != 0 ] &amp;&amp; [ "$failed" = 0 ] || first='not read'
-    note="once, assistants $first: users $users, switches $rows, on $on, turned off $off; en0 expensive $costly"
+    note="once, assistants $first: users $users, switches $rows, on $on, turned off $off"
+    note="$note; en0 expensive $costly, connections logged $traced"
     /usr/sbin/sysctl kern.tb321fu_note="$note" &gt;/dev/null
 }
 [ -s "$mark" ] || icons_once &amp;
