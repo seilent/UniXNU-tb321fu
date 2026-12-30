@@ -7,7 +7,7 @@ struct wifi_result;
 namespace wifi {
 
 struct Counts {
-    uint32_t interrupts, status, full, used, peak;
+    uint32_t interrupts, status, full, used, peak, empty, kept, control, data, sleeps;
 };
 
 bool chipLinked(void);

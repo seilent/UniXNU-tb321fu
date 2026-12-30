@@ -536,6 +536,16 @@ static void faultsPrint(void)
            counts.status, counts.used * 4, counts.peak * 4, counts.full);
 }
 
+static void countsNote(void)
+{
+    const wifi::Counts counts = wifi::driverCounts();
+    char line[120];
+    snprintf(line, sizeof(line), "wifi irqs %u, empty %u, kept %u, control %u, data %u, sleeps %u", counts.interrupts,
+             counts.empty, counts.kept, counts.control, counts.data, counts.sleeps);
+    printf("tb321fu wifi: %s\n", line);
+    native_tb321fu_note(line);
+}
+
 static const char *filesRead(void)
 {
     used.firmware = true;
@@ -573,6 +583,7 @@ static const char *driverOn(void)
     printf("tb321fu wifi: %s\n", line);
     native_tb321fu_note(line);
     faultsPrint();
+    countsNote();
     if (!verdict && runLevel >= WIFI_STATION) {
         while (wifi::driverWatch()) {
             faultsPrint();
@@ -588,6 +599,7 @@ static void backOut(void)
     if (used.driver) {
         rest = !wifi::driverStop();
         faultsPrint();
+        countsNote();
         if (!wifi::driverCounts().interrupts) {
             printf("tb321fu wifi: no interrupt came, message word %08x\n", get(dbi, wifi::kMessageStatus));
         }

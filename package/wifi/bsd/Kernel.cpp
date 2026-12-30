@@ -29,6 +29,8 @@ static bool roused;
 static const char *reason;
 static wifi_level asked;
 static wifi_result result;
+static const uint32_t kEventBells = 0x20, kLinkControl = 0x38, kLinkState = 0xff00, kLinkSleep = 0x400, kBellBytes = 8;
+static uint32_t eventBells;
 static wifi::Counts counts;
 
 static uint32_t seen(const uint32_t &flag)
@@ -214,12 +216,23 @@ static bool postTake(Post &post)
 uint32_t wifiRegisterGet(uint32_t offset)
 {
     leaveIfGone();
-    return wifi::registerGet(offset);
+    const uint32_t value = wifi::registerGet(offset);
+    if (offset == kEventBells) {
+        eventBells = value;
+    }
+    return value;
 }
 
 void wifiRegisterPut(uint32_t offset, uint32_t value)
 {
     leaveIfGone();
+    if (offset == kLinkControl) {
+        note(counts.sleeps, counts.sleeps + ((value & kLinkState) == kLinkSleep));
+    } else if (eventBells && offset == eventBells) {
+        note(counts.control, counts.control + 1);
+    } else if (eventBells && offset == eventBells + kBellBytes) {
+        note(counts.data, counts.data + 1);
+    }
     wifi::registerPut(offset, value);
 }
 
@@ -355,6 +368,8 @@ static void eventMain(void *, wait_result_t)
             }
             note(counts.status, counts.status | status);
             note(counts.interrupts, counts.interrupts + 1);
+            note(counts.empty, counts.empty + !status);
+            note(counts.kept, counts.kept + (status && wifi::messagesKept() == status));
             wifiInterrupt();
         }
         if (wifiNow() - looked >= msToNs(kLookMs)) {
@@ -451,7 +466,8 @@ const char *wifi::driverStop(void)
 wifi::Counts wifi::driverCounts(void)
 {
     const auto read = [](const uint32_t &count) { return __atomic_load_n(&count, __ATOMIC_RELAXED); };
-    return {read(counts.interrupts), read(counts.status), read(counts.full), read(counts.used), read(counts.peak)};
+    return {read(counts.interrupts), read(counts.status), read(counts.full), read(counts.used), read(counts.peak),
+            read(counts.empty), read(counts.kept), read(counts.control), read(counts.data), read(counts.sleeps)};
 }
 
 bool wifi::driverWatch(void)

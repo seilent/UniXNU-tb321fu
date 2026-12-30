@@ -35,7 +35,8 @@ int main ()
   assert (wifi::leafWord (0x8cff00000) == 0x8cff00f47);
   assert (wifi::kWindowPages == 24576 && !(wifi::kWindowIova & 0x1fffff) && !(wifi::kWindowBytes & 0x1fffff));
   assert (wifi::kWindowIova + wifi::kWindowBytes <= wifi::kConfig);
-  assert (wifi::kMessageLine == 173 && wifi::kLinePending == 0x214 && wifi::kLineBit == 0x2000);
+  assert (wifi::kMessageLine == 173 && wifi::kLinePending == 0x214);
+  assert (wifi::kLineClear == 0x294 && wifi::kLineBit == 0x2000);
   assert (wifi::kMessageTarget == wifi::kConfig && !(wifi::kMessageOpen.value & wifi::kMessageVectors));
   assert (wifi::kMessageSet[0].offset == wifi::kMessageMask && wifi::kMessageSet[0].value == wifi::kWhole);
   assert (wifi::lineArmed (0xa003) && !wifi::lineArmed (0xa007) && !wifi::lineArmed (0xa001) && !wifi::lineArmed (2));

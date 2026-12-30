@@ -921,10 +921,11 @@ hash and reads it back. `package/wifi/Msi.cpp` sets up the controller's own mess
 an address inside the controller, and takes SPI 141. The handler only masks the line and wakes the thread. After the
 chip is read the thread raises the line once by hand at the interrupt distributor. That proves the path from there to
 the thread. The chip's own messages arrive there too (first start with 4, 2026-12-31), though Linux uses the GIC's ITS
-on this chip, not this receiver. `tb321fu wifi: sid table ok, msi armed, test interrupts 1 after 0, status 00000000` is
-the result of a good start. The number after `after` counts interrupts that came before the test.
-`package/wifi/DmaWords.h` holds the words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build. A start with
-3 gave that line on 2026-12-31.
+on this chip, not this receiver. `tb321fu wifi: sid table ok, msi armed, test interrupts 1 after 0, again 0, status
+00000000` is the result of a good start. The number after `after` counts interrupts that came before the test, and
+`again` is 1 when the line fired once more as soon as it was open. The test then clears the interrupt it raised, for a
+distributor that keeps it pending. `package/wifi/DmaWords.h` holds the words, and `scripts/ufs-cases/DmaWords.cpp`
+checks them at every build. A start with 3 passed on 2026-12-31, before the line had `again`.
 
 The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack. `tb321fu-wifi=4` loads and starts `amss.bin`, 5
 also gives the firmware its board data and waits until it is ready, and 6 sets up the station, with no scan and no
@@ -995,8 +996,11 @@ one for the interrupt and the timeouts. Every wait of the driver ends within 30 
 thread ends the driver and turns the chip off when the start fails, a driver thread gives no sign for 10 s, the link is
 down for 3 s, the firmware crashes, a scan does not end or the station stops. From 6 on the same thread looks once a
 second for a new link state and tells `en0`, and after the scan it prints the interrupts, the fault words and the use of
-the window once more. `package/wifi/bsd/WindowPool.h` hands out the window's pages, and
-`scripts/ufs-cases/WindowPool.cpp` runs 200000 takes and gives at every build.
+the window once more. After the start and after the stop one note counts the interrupts, `wifi irqs <n>`: `empty` with
+no message in the receiver, `kept` with the message still there after its clear, `control` and `data` for the doorbells
+of the two event rings, and `sleeps` for the times the driver sent the link to its low power state.
+`package/wifi/bsd/WindowPool.h` hands out the window's pages, and `scripts/ufs-cases/WindowPool.cpp` runs 200000 takes
+and gives at every build.
 
 The driver must not print a network name, a hardware address or a key. `0002-no-network-names.patch` empties
 `ieee80211_print_essid`, the one function that prints a name. The build reads every message of the patched files,

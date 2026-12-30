@@ -30,7 +30,8 @@ static const Field kMessageSet[] = {{kMessageMask, kWhole, kWhole},
                                     {0x824, kWhole, 0},
                                     {kMessageEnable, kWhole, kMessageVectors}};
 static const Field kMessageOpen = {kMessageMask, kWhole, ~kMessageVectors};
-static const uint32_t kLinePending = 0x200 + 4 * (kMessageLine / 32), kLineBit = 1u << kMessageLine % 32;
+static const uint32_t kLinePending = 0x200 + 4 * (kMessageLine / 32),
+                      kLineClear = kLinePending + 0x80, kLineBit = 1u << kMessageLine % 32;
 
 static constexpr uint32_t streamHash(uint32_t device)
 {
@@ -87,6 +88,7 @@ bool messagesPending(void);
 void messagesCall(void);
 bool messagesWait(uint32_t ms);
 uint32_t messagesTake(void);
+uint32_t messagesKept(void);
 void messagesOff(void);
 
 }

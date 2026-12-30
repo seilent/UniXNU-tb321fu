@@ -16,7 +16,7 @@ extern "C" IOReturn armcpu_spi_mask(uint32_t intid, bool masked);
 static const uint64_t kGicd = 0x17100000;
 static const uint32_t kGicdPage = 0x1000, kTestMs = 200;
 
-static uint32_t pending, called, taken;
+static uint32_t pending, called, taken, kept;
 static bool attached;
 
 static void messageInterrupt(void *)
@@ -85,9 +85,14 @@ uint32_t wifi::messagesTake(void)
         return status;
     }
     portPut(kMessageStatus, status);
-    portGet(kMessageStatus);
+    kept = portGet(kMessageStatus);
     armcpu_spi_mask(kMessageLine, false);
     return status;
+}
+
+uint32_t wifi::messagesKept(void)
+{
+    return kept;
 }
 
 const char *wifi::messagesTest(void)
@@ -104,9 +109,19 @@ const char *wifi::messagesTest(void)
     mmioWrite(distributor, kLinePending, kLineBit);
     tb321fu_access_close();
     const bool came = messagesWait(kTestMs);
-    unmapWindow(distributor);
     const uint32_t count = __atomic_load_n(&taken, __ATOMIC_ACQUIRE) - before, status = messagesTake();
-    printf("tb321fu wifi: sid table ok, msi armed, test interrupts %u after %u, status %08x\n", count, before, status);
+    IOSleep(1);
+    const uint32_t again = __atomic_load_n(&taken, __ATOMIC_ACQUIRE) - before - count;
+    tb321fu_access_open();
+    mmioWrite(distributor, kLineClear, kLineBit);
+    mmioRead(distributor, kLineClear);
+    tb321fu_access_close();
+    unmapWindow(distributor);
+    if (messagesPending()) {
+        messagesTake();
+    }
+    printf("tb321fu wifi: sid table ok, msi armed, test interrupts %u after %u, again %u, status %08x\n", count,
+           before, again, status);
     return came && count == 1 && !status ? nullptr : "message test";
 }
 
