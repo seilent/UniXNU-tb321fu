@@ -1363,11 +1363,40 @@ virtual machine.
 
 `/defaults` `kern.maxvnodes` is 132096 in the same table, the number XNU computes for a full 8 GiB of memory. The kernel
 is built for UniXNU's BCM2837 machine configuration, which caps the vnode table at 1024. The macOS desktop needs more,
-and with 1024 the kernel kills daemons for vnodes from about 5 minutes into the boot. XNU reads this value before it
-applies that cap. The number also bounds the files whose contents stay in memory: a file whose vnode goes to another
-file has to be read again. The table of file names is sized from it when XNU starts its file system layer, 2 MiB here.
-Before it builds the boot shim, the package workflow checks that `check-tb321fu-payload.py` takes a `/defaults` node
-with 132096 and refuses one with 1024.
+and with 1024 a kernel with jetsam killed daemons for vnodes from about 5 minutes into the boot. XNU reads this value
+before it applies that cap. The number also bounds the files whose contents stay in memory: a file whose vnode goes to
+another file has to be read again. The table of file names is sized from it when XNU starts its file system layer, 2 MiB
+here. Before it builds the boot shim, the package workflow checks that `check-tb321fu-payload.py` takes a `/defaults`
+node with 132096 and refuses one with 1024.
+
+`tb321fu-no-jetsam.patch` takes `jetsam` and `phantom_cache` out of that machine configuration, as Apple's
+`MASTER.arm64.MacOSX` leaves them out. A kernel with jetsam counts only free pages and file pages as available. While
+these are low it ends idle daemons with no pause, however much could still be compressed or swapped, and it kills
+daemons when vnodes run out. In the first start with the load of stage 7y-load (12 GiB, 2026-12-31) it ended about 3500
+daemons in 11 minutes, launchd started them again at once, the load stood nearly still, and nothing was swapped.
+
+Without jetsam the kernel follows Apple's rule for Macs. When less than half of the memory that is not locked is left
+outside the compressor, it ends idle daemons, one a second. Below 40 percent it writes to the swap files. When the
+compressor or the swap files are nearly full it ends idle daemons with no pause and then takes the action for a full
+swap: it kills a process that holds more than half of the compressed pages, or acts on one marked for it. With several
+large processes of a similar size it finds none, and page faults wait until a process ends. With the boot argument
+`-kill_on_no_paging_space` the kernel kills processes from the lowest priority up once no space is left, idle daemons
+and apps first. `vm_max_num_swap_files=<n>` changes the number of swap files, five at most without it. Each takes about
+1 GiB of kernel address space, so a large number stops the boot. An open that finds no vnode fails with `ENFILE` after a
+wait of 0.1 s. `memorystatus_control` answers `EINVAL` for the high water mark and the limit of one task, the conversion
+and the rearming of a limit and both calls on swappable coalitions, as on a Mac.
+
+The freezer stays in the configuration, although Macs have none, because only with it the compressor leaves swapped
+pages out of its limits. UniXNU allows five swap files of 1 GiB, and without the freezer their pages would count against
+the same limit as those in memory. The patch takes out the freezer's two calls for a kill at that limit: a page fault on
+a swapped page would ask for a kill, find no idle daemon and try again without end. It also lets the compressor hold
+almost four times the pages of the 8 GiB window, counted before compression, in place of once, since at once the limit
+is reached before swapping starts, and a kernel with jetsam asks for kills at the limit in place of swapping. The kill
+of a process with more than half of the compressed pages compares it with all of them, the swapped ones included. The
+patch defines `memorystatus_swap_all_apps`, which the freezer reads and XNU defines with jetsam alone. The kernel check
+refuses a kernel that still holds `_memorystatus_kill_on_vnode_exhaustion` or `_vm_thrashing_jetsam_done`, which jetsam
+alone brings. The swap files are not encrypted, unlike a Mac's. The limit for locked memory is 73 percent of the 8 GiB
+in place of 80, as on a Mac.
 
 `/product` `artwork-device-subtype` is 0 (`[adt.product.u32]`), and `has-round-cornered-mac-display` and
 `partially-occluded-display` are taken out (`[os_overrides]` `remove`). The profile's Mac17,11 is a MacBook Pro with a
@@ -1888,9 +1917,9 @@ results of all, the errors by kind if there are any, the results a minute, the p
 memory: free, files, wired, held by the compressor and for how much, swapped in and out, and the used and whole size of
 the swap files. Each part begins with a note. The first six errors have one each with the time and the exit code or
 signal, and the last note says `all right`, or `errors` and then the exit code. Every 15 s the job counts the lines
-about processes the kernel killed for memory, in at most one note a minute and twelve in all. Before the load it starts
-`built` and `built-arm64e` once each, two programs in no trust cache, and notes the result: a compiler's own programs
-are signed like them.
+about processes the kernel killed for memory, and how many of them were idle daemons, in at most one note a minute and
+twelve in all. Before the load it starts `built` and `built-arm64e` once each, two programs in no trust cache, and notes
+the result: a compiler's own programs are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1965,18 +1994,18 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
   `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
   the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
-  `tb321fu-memory-outside.patch`, `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and
-  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
-  with a dated notice line in every file it changes. The two patches in `socs/sm8650/patches`, from
-  loolooc/UniXNU-sm8650-common@0ecf7ae0 with its BSD-2-Clause-Patent notice in `socs/sm8650/LICENSE`, change XNU's
-  `start.s` and `bsd_init.c` too, without a dated notice line of their own (2026-11-04). `bsd/kern/lockdown_mode.c`,
-  which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is
-  offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
-  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
-  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
-  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
-  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
-  fetches too.
+  `tb321fu-memory-outside.patch`, `tb321fu-no-jetsam.patch`, `tb321fu-app-cryptex-protected.patch` and the
+  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
+  changes to Apple's XNU, each with a dated notice line in every file it changes. The two patches in
+  `socs/sm8650/patches`, from loolooc/UniXNU-sm8650-common@0ecf7ae0 with its BSD-2-Clause-Patent notice in
+  `socs/sm8650/LICENSE`, change XNU's `start.s` and `bsd_init.c` too, without a dated notice line of their own
+  (2026-11-04). `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
+  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
+  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
+  each kernel build carries one too. The Ethernet controller is compiled with the headers of
+  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
+  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
+  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
 - BSD-2-Clause-Patent: `socs/sm8650/soc.toml` (loolooc/UniXNU-sm8650-common@0ecf7ae0, Copyright (c) 2026, UniXNU
   contributors), `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),

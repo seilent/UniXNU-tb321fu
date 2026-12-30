@@ -676,18 +676,20 @@ load_notes() {
 }
 
 killed_notes() {
-    killed=0 noted=0 told=0 waits=0 latest=
+    killed=0 idle=0 noted=0 told=0 waits=0 latest=
     while [ "$(($(/bin/date +%s) - boot))" -lt 1900 ] && [ "$told" -lt 12 ]; do
         waits=$((waits - 1))
         fresh=$(/sbin/dmesg | LC_ALL=C /usr/bin/awk -v seen="$latest" '
-            /memorystatus: killing/ { count++; newest = $0 }
-            seen != "" && $0 == seen { count = 0 }
-            END { print count + 0, newest }')
-        killed=$((killed + ${fresh%% *}))
+            /memorystatus: killing/ && !/killing \(idle\) |killing process |killing due to |tb321fu note/ {
+                count++; idle += /killing_idle_process/; newest = $0 }
+            seen != "" && $0 == seen { count = idle = 0 }
+            END { print count + 0, idle + 0, newest }')
+        killed=$((killed + ${fresh%% *})) fresh=${fresh#* }
+        idle=$((idle + ${fresh%% *}))
         [ -z "${fresh#* }" ] || latest=${fresh#* }
         if [ "$waits" -le 0 ] && [ "$killed" -gt "$noted" ]; then
             noted=$killed told=$((told + 1)) waits=4
-            note "load: $killed kill lines in the kernel log at $(($(/bin/date +%s) - boot)) s, the last: $latest"
+            note "load: $killed kill lines, $idle of idle daemons, at $(($(/bin/date +%s) - boot)) s, the last: $latest"
         fi
         /bin/sleep 15
     done

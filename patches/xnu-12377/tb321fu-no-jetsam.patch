@@ -1,0 +1,161 @@
+diff --git a/bsd/kern/kern_memorystatus.c b/bsd/kern/kern_memorystatus.c
+--- a/bsd/kern/kern_memorystatus.c
++++ b/bsd/kern/kern_memorystatus.c
+@@ -26,6 +26,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  *
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-31: memorystatus_swap_all_apps is defined for a kernel with the freezer and without jetsam. */
+ 
+ #include <kern/sched_prim.h>
+ #include <kern/kalloc.h>
+@@ -1159,6 +1160,10 @@
+ 
+ #else /* !CONFIG_JETSAM */
+ 
++#if CONFIG_FREEZE
++unsigned int memorystatus_swap_all_apps = 0;
++#endif /* CONFIG_FREEZE */
++
+ /*
+  * On compressor/swap exhaustion, kill the largest process regardless of
+  * its chosen process policy.
+diff --git a/bsd/kern/kern_proc.c b/bsd/kern/kern_proc.c
+--- a/bsd/kern/kern_proc.c
++++ b/bsd/kern/kern_proc.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-31: the action without paging space compares a process with all compressed pages, swapped ones too. */
+ /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
+ /*
+  * Copyright (c) 1982, 1986, 1989, 1991, 1993
+@@ -5106,6 +5107,7 @@
+ #define MB_SIZE (1024 * 1024ULL)
+ 
+ extern int32_t  max_kill_priority;
++extern uint32_t c_segment_pages_compressed;
+ 
+ bool
+ no_paging_space_action(memorystatus_kill_cause_t cause)
+@@ -5136,7 +5138,7 @@
+ 	    nps.pcs_proc_count, nps.pcs_total_size, nps.pcs_max_size);
+ 	memorystatus_log_debug("memorystatus: apcs_proc_count = %d, apcs_total_size = %qd\n",
+ 	    nps.apcs_proc_count, nps.apcs_total_size);
+-	if (nps.npcs_max_size > (vm_compressor_pages_compressed() * PAGE_SIZE_64 * 50ull) / 100ull) {
++	if (nps.npcs_max_size > (c_segment_pages_compressed * PAGE_SIZE_64 * 50ull) / 100ull) {
+ 		/*
+ 		 * for now we'll knock out any task that has more then 50% of the pages
+ 		 * held by the compressor
+diff --git a/bsd/sys/kern_memorystatus.h b/bsd/sys/kern_memorystatus.h
+--- a/bsd/sys/kern_memorystatus.h
++++ b/bsd/sys/kern_memorystatus.h
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-31: memorystatus_swap_all_apps is declared for a kernel with the freezer and without jetsam. */
+ 
+ #ifndef SYS_MEMORYSTATUS_H
+ #define SYS_MEMORYSTATUS_H
+@@ -687,9 +688,11 @@
+ 
+ int memorystatus_get_pressure_status_kdp(void);
+ 
+-#if CONFIG_JETSAM
+-
++#if CONFIG_JETSAM || CONFIG_FREEZE
+ extern unsigned int memorystatus_swap_all_apps;
++#endif /* CONFIG_JETSAM || CONFIG_FREEZE */
++
++#if CONFIG_JETSAM
+ 
+ void jetsam_on_ledger_cpulimit_exceeded(void);
+ 
+diff --git a/config/MASTER.arm64.bcm2837 b/config/MASTER.arm64.bcm2837
+--- a/config/MASTER.arm64.bcm2837
++++ b/config/MASTER.arm64.bcm2837
+@@ -13,6 +13,8 @@
+ #
+ ######################################################################
+ #
++#  Changed by UniXNU-tb321fu on 2026-12-31: no jetsam and no phantom_cache, as in MASTER.arm64.MacOSX.
++#
+ #  Standard Apple OS Configurations:
+ #  -------- ----- -- ---------------
+ #
+@@ -87,7 +89,7 @@
+ #  VM_EXTRA =       [ ]
+ #  VM_EXTRA_DEV =   [ ]
+ #endif /* MASTER_CONFIG_ENABLE_KERNEL_TAG && MASTER_CONFIG_ENABLE_SPTM */
+-#  VM_BASE =        [ vps_dynamic_prio vm_pressure_events jetsam freeze memorystatus config_code_decryption phantom_cache config_secluded_memory config_cs_validation_bitmap config_deferred_reclaim config_map_ranges VM_EXTRA ]
++#  VM_BASE =        [ vps_dynamic_prio vm_pressure_events freeze memorystatus config_code_decryption config_secluded_memory config_cs_validation_bitmap config_deferred_reclaim config_map_ranges VM_EXTRA ]
+ #  VM_RELEASE =     [ VM_BASE ]
+ #  VM_DEV =         [ VM_BASE dynamic_codesigning ubsan_minimal VM_EXTRA_DEV ]
+ #  VM_DEBUG =       [ VM_BASE dynamic_codesigning ubsan_minimal VM_EXTRA_DEV ]
+diff --git a/osfmk/vm/vm_compressor_backing_store.c b/osfmk/vm/vm_compressor_backing_store.c
+--- a/osfmk/vm/vm_compressor_backing_store.c
++++ b/osfmk/vm/vm_compressor_backing_store.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-31: without jetsam the defragmentation of the swap files asks for no kill. */
+ 
+ #include "vm_compressor_backing_store_internal.h"
+ #include <vm/vm_pageout_xnu.h>
+@@ -761,7 +762,7 @@
+ 		} else {
+ 			lck_mtx_unlock_always(c_list_lock);
+ 
+-#if CONFIG_FREEZE
++#if CONFIG_FREEZE && CONFIG_JETSAM
+ 			if (freezer_incore_cseg_acct) {
+ 				/*
+ 				 * TODO(jason): These two are tricky because they're pre-emptive jetsams.
+@@ -786,7 +787,7 @@
+ 					memorystatus_kill_on_VM_compressor_space_shortage(TRUE /* async */);
+ 				}
+ 			}
+-#endif /* CONFIG_FREEZE */
++#endif /* CONFIG_FREEZE && CONFIG_JETSAM */
+ 			if (c_seg_swapin(c_seg, TRUE, FALSE) == 0) {
+ 				vmcs_stats.defrag_swapins += (round_page_32(C_SEG_OFFSET_TO_BYTES(c_seg->c_populated_offset))) >> PAGE_SHIFT;
+ 				lck_mtx_unlock_always(&c_seg->c_lock);
+diff --git a/osfmk/vm/vm_compressor.c b/osfmk/vm/vm_compressor.c
+--- a/osfmk/vm/vm_compressor.c
++++ b/osfmk/vm/vm_compressor.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-31: without jetsam a page fault swaps in without a kill, and the compressor takes four times its pages. */
+ 
+ #include <vm/vm_compressor_internal.h>
+ 
+@@ -878,6 +879,8 @@
+ 	} else {
+ 		compressor_pool_multiplier = 1;
+ 	}
++#elif XNU_TARGET_OS_OSX && !CONFIG_JETSAM
++	compressor_pool_multiplier = 4;
+ #else
+ 	compressor_pool_multiplier = 1;
+ #endif
+@@ -5720,6 +5723,7 @@
+ 	if (dst) {  /* would be NULL if we don't want the page content, from free */
+ 		if (C_SEG_IS_ONDISK(c_seg)) {
+ #if CONFIG_FREEZE
++#if CONFIG_JETSAM
+ 			if (freezer_incore_cseg_acct) {
+ 				if ((c_seg->c_slots_used + c_segment_pages_compressed_incore) >= c_segment_pages_compressed_nearing_limit) {
+ 					c_page_replacement_disallowed_end();
+@@ -5740,6 +5744,7 @@
+ 					goto ReTry;
+ 				}
+ 			}
++#endif /* CONFIG_JETSAM */
+ 
+ #if DEVELOPMENT || DEBUG
+ 			if (c_seg->c_task_owner) {

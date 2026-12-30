@@ -48,7 +48,8 @@ TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width
              'wifi table walk')
 NATIVE, DATA_LEAST = 'com.apple.kernel', 32768
 ROOMS = (('__DATA', '__DATA'), ('__TEXT', '__PRELINK_TEXT'), ('__LASTDATA_CONST', '__DATA_CONST'), ('__KLD', None))
-ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
+ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached', '_memorystatus_kill_on_vnode_exhaustion',
+          '_vm_thrashing_jetsam_done')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0', b'NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n',
            b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
