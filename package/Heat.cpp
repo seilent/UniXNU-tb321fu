@@ -16,6 +16,7 @@ extern "C" int native_tb321fu_heat_row(char *row, size_t bytes);
 extern "C" int native_tb321fu_clock_row(char *row, size_t bytes);
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" volatile uint32_t tb321fu_wdt_longest;
+extern "C" uint32_t tb321fu_kernel_bypass, tb321fu_kernel_bypass_cores;
 
 static const uint64_t kTsens = 0x0c228000;
 static const uint32_t kTsensBytes = 0x3000, kStatus = 0xa0, kValid = 1u << 21, kGroups = 3;
@@ -375,8 +376,23 @@ int native_tb321fu_clock_row(char *row, size_t bytes)
     return 1;
 }
 
+static void bypassReport(void)
+{
+    static bool told;
+    if (told) {
+        return;
+    }
+    told = true;
+    char line[64];
+    snprintf(line, sizeof(line), "kernel store bypass %s, set on cores %02x", tb321fu_kernel_bypass ? "on" : "off",
+             __atomic_load_n(&tb321fu_kernel_bypass_cores, __ATOMIC_RELAXED));
+    printf("tb321fu %s\n", line);
+    native_tb321fu_note(line);
+}
+
 void native_tb321fu_heat_report(void)
 {
+    bypassReport();
     native_tb321fu_heat_map();
     if (!__atomic_load_n(&mapped, __ATOMIC_ACQUIRE)) {
         printf("tb321fu heat: not mapped\n");

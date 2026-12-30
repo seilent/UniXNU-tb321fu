@@ -157,6 +157,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu heat: cpu %d gpu %d ddr %d, valid %u of %u, hottest %u.%u of core %u\n',
            b'[heat] cpu=%d gpu=%d most=%d of=%s%u at=%u over=%u\0', b'tb321fu-load\0',
            b'[clock] running=%u %u %u %u asked=%u %u %u %u l3=%u\0', b'tb321fu-l3\0', b'tb321fu-small-cores\0',
+           b'kernel store bypass %s, set on cores %02x\0', b'tb321fu-kernel-bypass\0',
            b'tb321fu heat: not mapped\n',
            b'tb321fu tables: no memory for the rows of the log, %u bytes\n', b'tb321fu clocks: not mapped\n',
            b'tb321fu clocks: l3 not read\n', b'tb321fu clocks: cores 0 and 1 asked for %u MHz, now for %u\n',
@@ -410,6 +411,8 @@ OID_AUTO, CTLFLAG_RD, CTLTYPE, CTLTYPE_INT = -1, 0x80000000, 0xf, 2
 POOL, POOL_CODE, POOL_PAGES, PAGE, POOL_USES = '_bootstrap_pagetables', '_start_first_cpu', 20, 4096, 3
 POOL_LIMIT, POOL_LIMIT_MASK, POOL_CLEAR, POOL_CLEAR_MASK = 0x91400320, 0xffc003e0, 0xd2800002, 0xffe0001f
 POOL_SHIFT = 0xd377d842
+BYPASS, REGISTER_MASK = ('_arm_init', '_arm_init_cpu', '_arm_init_idle_cpu'), 0xffffffe0
+BYPASS_WRITES = (('SCTLR_EL1', 0xd5181000), ('SSBS', 0xd51b42c0))
 
 
 def tool(name):
@@ -553,6 +556,16 @@ def workloop_bits(data, table):
     words = [(place, struct.unpack_from('<I', data, place)[0]) for place in range(at, at + end - start, 4)]
     return tuple([place for place, word in words if word & AND_MASK == bits]
                  for bits in (WORKLOOP_BITS, WORKLOOP_BITS_XNU))
+
+
+def bypass_writes(data, table, name, register):
+    rows = table.get(name, [])
+    if len(rows) != 1:
+        return []
+    start, end = rows[0][0], next_symbol(table, rows[0][0])
+    at = offset(data, start, end - start)
+    return [place for place in range(at, at + end - start, 4)
+            if struct.unpack_from('<I', data, place)[0] & REGISTER_MASK == register]
 
 
 def user_va_bits(data, table):
@@ -825,6 +838,9 @@ def failures(data, table, key, headers):
     if not cleared or unpatched:
         found.append(f'{WORKLOOP} clears the update bits with bit 9 in {len(cleared)} places and without it in '
                      f'{len(unpatched)}, not only with it as kqueue-wl-discover-only.patch does')
+    found += [f'{name} writes {register} in {len(places)} places, not one, so tb321fu-kernel-bypass=1 leaves a core out'
+              for name in BYPASS for register, word in BYPASS_WRITES
+              if len(places := bypass_writes(data, table, name, word)) != 1]
     bits, _ = user_va_bits(data, table)
     if bits != USER_VA_BITS:
         found.append(f'{USER_VA} returns {bits}, not the {USER_VA_BITS} bit user range of sheng-user-va-47bit.patch')
@@ -895,6 +911,15 @@ def main():
     struct.pack_into('<I', data, at, word)
     if not any(line.startswith(WORKLOOP) for line in red):
         raise SystemExit(f'the check takes a kernel whose {WORKLOOP} does not know bit 9')
+    for name in BYPASS:
+        for register, write in BYPASS_WRITES:
+            at = bypass_writes(data, table, name, write)[0]
+            word = struct.unpack_from('<I', data, at)[0]
+            struct.pack_into('<I', data, at, NOP)
+            red = failures(data, table, key, headers)
+            struct.pack_into('<I', data, at, word)
+            if not any(line.startswith(f'{name} writes {register} in 0') for line in red):
+                raise SystemExit(f'the check takes a kernel whose {name} does not write {register}')
     at = classes['IOHIDDevice'][1]
     data[at] ^= 0x20
     red = class_failures(data, classes)
@@ -1018,6 +1043,8 @@ def main():
     print(f'TLB flushes: {repeated} end with a second TLBI and DSB, {whole} full ones among them, while {REPEAT_FLAG} '
           'is not 0, and the kernel holds 1 there; a kernel without them, or with 0 there, refused')
     print(f'{WORKLOOP}: clears the update bits 4 to 9; bits 4 to 8 alone refused')
+    print('kernel store bypass: ' + ', '.join(BYPASS) + ' write ' + ' and '.join(name for name, _ in BYPASS_WRITES) +
+          ' once each; one of them without a write refused')
     print(f'{USER_VA}: returns {USER_VA_BITS}, the user TTBR0 range; a return of {BOOT_VA_BITS} refused')
     print(f'{SYSCTL_VA}: machdep.virtual_address_size reports {USER_VA_BITS}; {BOOT_VA_BITS} refused')
     print(f'{T0SZ_GLOBAL}: {T0SZ_USER}; {T0SZ_BOOT} refused')

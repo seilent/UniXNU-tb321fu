@@ -115,35 +115,36 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty string, the
   bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program` calls the launchd
   job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the `machdep.virtual_address_size`
-  handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined and the kernel holds the
-  `owner Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path
-  is compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
+  handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined and the kernel holds the `owner
+  Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path is
+  compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
   `bsd_init` calls `native_key_store_start`, and the kernel holds the `AppleKeyStore: service started on IOResources`
   and `offline-key-events` strings, so the key store service is compiled in. `_native_initproc_trace` and
   `_native_crash_exit_trace` are defined, `proc_prepareexit`, which `proc_handle_critical_exit` is inlined into, calls
   both, and the kernel holds the `initproc-trace`, `crash-trace` and `%s: pid %d pc ...` strings, so the initproc and
   crash traces are compiled in, with the two `call-trace:` lines and the calls of `native_failed_calls_print` in
   `proc_prepareexit`, `native_failed_call` in `unix_syscall` and `native_failed_lookup` in `namei` beside them.
-  `proc_prepareexit` also calls `native_exit_note`, which calls `native_tb321fu_note`. The kernel holds the
-  `tb321fu corpse:` line and the text of the `ended at` note. No flush of the whole TLB in it lacks the second TLBI, and
-  `_tb321fu_repeat_tlbi` holds 1. `filt_wlupdate` clears bit 9 with the other update bits of a workloop event, so
-  `kqueue-wl-discover-only.patch` is compiled in. The `security.mac.lockdown_mode_state_public` OID is OID_AUTO, a read
-  only int, and points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID, so the public
-  lockdown mode sysctl is compiled in. `_native_legacy_display_probe`, `_native_legacy_display_late_probe`,
-  `_native_legacy_display_allocate` and `_native_legacy_backend_guard` are defined, `bsd_init`, or the
-  IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the second, and the
-  kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale` strings, the formats
-  of the display's cpu, core, armcpu, swap thread, half rows, first half swap, held copies, held waits, copy parts, kept
-  maps, copy fences, copy gpu waits, copy rows, copy band, panel map, refused swap, cores, gaps, waits, swap cores,
-  faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route lines, of its copier
-  start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`, `[touch]`, `[heat]`,
-  `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`, `fb-half-rate`,
-  `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so the display, its
-  report lines, the core preference, the row compare, the held copies, their checks, the kept mappings and the copier's
-  core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the
-  `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled
-  in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats,
-  so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `proc_prepareexit` also calls `native_exit_note`, which calls `native_tb321fu_note`. The kernel holds the `tb321fu
+  corpse:` line and the text of the `ended at` note. No flush of the whole TLB in it lacks the second TLBI, and
+  `_tb321fu_repeat_tlbi` holds 1. `arm_init`, `arm_init_cpu` and `arm_init_idle_cpu` each write `SCTLR_EL1` and `SSBS`
+  once, as `tb321fu-kernel-bypass.patch` does. `filt_wlupdate` clears bit 9 with the other update bits of a workloop
+  event, so `kqueue-wl-discover-only.patch` is compiled in. The `security.mac.lockdown_mode_state_public` OID is
+  OID_AUTO, a read only int, and points at the same `lockdown_mode_state` as the `security.mac.lockdown_mode_state` OID,
+  so the public lockdown mode sysctl is compiled in. `_native_legacy_display_probe`,
+  `_native_legacy_display_late_probe`, `_native_legacy_display_allocate` and `_native_legacy_backend_guard` are defined,
+  `bsd_init`, or the IOMobileGraphicsFamily load probe when it is not inlined, calls the first and `bsd_autoconf` the
+  second, and the kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale`
+  strings, the formats of the display's cpu, core, armcpu, swap thread, half rows, first half swap, held copies, held
+  waits, copy parts, kept maps, copy fences, copy gpu waits, copy rows, copy band, panel map, refused swap, cores, gaps,
+  waits, swap cores, faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route
+  lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
+  `[touch]`, `[heat]`, `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`,
+  `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map` and `tb321fu-cores` strings, so
+  the display, its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings
+  and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the
+  kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock
+  lines are compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu
+  picture:` formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -156,23 +157,22 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
   `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
   its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the
-  `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet controller is compiled in.
-  `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and the kernel holds the
-  `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and
-  `tb321fu gpu: level %u step %u %s, %s` strings, with the fields and the two refusals of level 7's perf vote, so the
-  GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs` and `_native_gop_handoff_call` are
-  defined and the kernel holds the 28 `tb321fu gpu: metal` line formats, so the Metal device, its report lines and its
-  hang lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and zap firmware that
-  `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
-  `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
-  `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` and
-  `tb321fu-touch-frame` strings, the 40 `tb321fu touch:` line formats and the names of the touch thread's 32 refusals,
-  so the touch thread and its HID device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`,
-  `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`,
-  `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds the
-  `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu net: Ethernet controller
+  started, hardware address` string, so the Ethernet controller is compiled in. `_native_tb321fu_gpu_start` is defined,
+  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu
+  gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu: level %u step %u %s, %s` strings, with the
+  fields and the two refusals of level 7's perf vote, so the GPU power ladder is compiled in. `_native_adreno_publish`,
+  `_native_gpu_dcvs` and `_native_gop_handoff_call` are defined and the kernel holds the 28 `tb321fu gpu: metal` line
+  formats, so the Metal device, its report lines and its hang lines are compiled in. The kernel also holds the names and
+  the sha256 of the GMU, SQE and zap firmware that `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each
+  pin's mode and size. `_native_touch_load`, `_native_touch_start` and `_native_gpu_ladder` are defined,
+  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the touch device's static
+  initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel
+  holds the `tb321fu-touch` and `tb321fu-touch-frame` strings, the 40 `tb321fu touch:` line formats and the names of the
+  touch thread's 32 refusals, so the touch thread and its HID device are compiled in. `_native_ufs_touch_stream`,
+  `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`,
+  `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds
+  the `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
   stream route and the touch banks, so ShengUfs's two touch streams are compiled in. `_native_ufs_wifi_stream`,
   `_native_ufs_wifi_tables`, `_native_ufs_wifi_error` and `_native_ufs_wifi_faults` are defined and the kernel holds the
   two `NativeUfs: wifi` formats and the three refusals of the Wi-Fi chip's bank, so its stream is compiled in too.
@@ -556,14 +556,19 @@ setting of each thread, SSBS. XNU starts user threads with it only on machines w
 H13, H14 and H15, the M1 to M3 families, and Apple's virtual machines. UniXNU's `BCM2837.h` does not set it, so all
 programs ran without, and in a loop that stores to an address it has just read, each cache miss could hold up the next.
 The patch gives the user threads of this machine the same start value, which Linux gives to programs too. The kernel's
-own value stays off, as in Linux: its start code writes fc54793d to `SCTLR_EL1`, and bit 44 there is the value each
-exception starts the kernel with. Arm's errata 3456091 of the Cortex-A720 and 3194386 of the X4 say that a write of 0 to
-the `SSBS` register can take effect late, and Linux puts a barrier behind its own writes (`ARM64_ERRATUM_3194386`). The
-patch adds no such write: a program gets its value by the return from an exception, and the kernel its own by the
+own value is off, as in Linux: its start code writes fc54793d to `SCTLR_EL1`, and bit 44 there is the value each
+exception starts the kernel with. Apple's `proc_reg.h` sets that bit for its processors with ARMv8.5. With
+`tb321fu-kernel-bypass=1` `tb321fu-kernel-bypass.patch` sets it here too, and the running value of the `SSBS` register
+with it. Each core does so early in the C code that follows its start code: the core that starts first in `arm_init`,
+the others and any core that wakes from sleep in `arm_init_cpu`, a core that comes back from idle through a reset in
+`arm_init_idle_cpu`. The note `kernel store bypass on, set on cores ff` names the cores that read both back. No start
+with it is recorded yet. Arm's errata 3456091 of the Cortex-A720 and 3194386 of the X4 say that a write of 0 to the
+`SSBS` register can take effect late, and Linux puts a barrier behind its own writes (`ARM64_ERRATUM_3194386`). The
+patches add no write of 0: a program gets its value by the return from an exception, and the kernel its own by the
 exception. With the value on, a program gives up the processor's protection against Spectre variant 4 inside itself, as
-on those Macs and in Linux. A program can read and change its own value in the `SSBS` register. In MicroOS on this
-tablet the load program (USB console) made 130 of its large units a minute with the value on and 88 with it off
-(2026-12-31).
+on those Macs and in Linux. With `tb321fu-kernel-bypass=1` the kernel gives it up as well, which Linux does not. A
+program can read and change its own value in the `SSBS` register. In MicroOS on this tablet the load program (USB
+console) made 130 of its large units a minute with the value on and 88 with it off (2026-12-31).
 
 `kqueue-wl-discover-only.patch` of UniXNU handles a request that macOS 27.3's libdispatch sends and XNU 12377 does not
 know. A thread that waits in `dispatch_sync` for a queue with a target queue tells the kernel which thread holds the
@@ -1630,16 +1635,17 @@ the log stream job off, and no other stage takes that value. It alone may carry 
 carries `tb321fu-load=1`, with which the kept store's job runs the load program (USB console), and `autoreset=2400`, and
 it runs no log stream. All six may carry `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`,
 `memory-outside=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also `tb321fu-kick=1`,
-`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` and `tb321fu-memory-test=1` (Kernel),
-and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`,
-and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four
-test stages start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every
-image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake
-from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to
-7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`,
-`tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program
-with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title
-and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and
+`tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5
+s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
+`data-reset=1`; the other four test stages start from the Data store it leaves, which takes an image with the same Data
+seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
+which this port could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two
+login jobs, and at 7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`,
+`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load
+also `tour/load.txt` and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives
+UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
+its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1747,29 +1753,29 @@ The job leaves out messages that contain `GestureEventCollector` or `Invalid eve
 the job also prints a report, once a boot. A restart of the job before the report ends starts the report again. First
 come `tb321fu login log:` lines with the result of `log show` from 2 s before loginwindow started, then the lines of
 each process with their count: up to 120 each of loginwindow and opendirectoryd, up to 40 each of SecurityAgent, authd,
-securityd and keybagd. Lines of loginwindow and SecurityAgent later than 5 s into the stream are left out. A
-`tb321fu scale:` line gives the display scale job's result, or `no result` about 240 s after the stream started.
-`tb321fu modes:` lines give the number of display modes macOS lists and up to 64 of them, each with its points and
-pixels. `tb321fu displays:` lines give the display settings macOS saved, the first 12000 characters of each
-`com.apple.windowserver*` file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included,
-that the scale job makes. At most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:`
-line gives the result of the test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600
-s with 3 to 6. With `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`,
-for 7 s from 721 s of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines
-give, for each of the two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the
-samples of each call seen in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was
-in a call to a driver, or worked. When the swap thread is not in the sample, a line says so and the tree is the busiest
-thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines
-from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
-to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
-them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, up
-to 18 of processes that ended (Kernel), two of the awake job, up to 40 of the waits at 70 and 100 s (Kernel) and up to
-72 of the kept store's job (below), 67 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when
-launchd started that job again, 16 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 29 more with
-`tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180
-the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the test
-result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
-id. The report prints printable ASCII only.
+securityd and keybagd. Lines of loginwindow and SecurityAgent later than 5 s into the stream are left out. A `tb321fu
+scale:` line gives the display scale job's result, or `no result` about 240 s after the stream started. `tb321fu modes:`
+lines give the number of display modes macOS lists and up to 64 of them, each with its points and pixels. `tb321fu
+displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
+file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
+most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
+test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3 to 6. With
+`tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s
+of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the
+two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
+in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a driver, or
+worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
+still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
+with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
+which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of them, 21 for the report
+with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store bypass, five of refused
+launches, up to 18 of processes that ended (Kernel), two of the awake job, up to 40 of the waits at 70 and 100 s
+(Kernel) and up to 72 of the kept store's job (below), 67 in a boot that ends at 780 s and fewer with `tb321fu-load=1`,
+up to 12 more when launchd started that job again, 16 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up
+to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, which the log window's slots repeat as
+`[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list,
+that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts
+with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -2078,7 +2084,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
   `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
-  `tb321fu-store-bypass.patch`,
+  `tb321fu-store-bypass.patch`, `tb321fu-kernel-bypass.patch`,
   the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
   `tb321fu-memory-outside.patch`, `tb321fu-no-jetsam.patch`, `tb321fu-exit-note.patch`,
   `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of

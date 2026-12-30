@@ -27,6 +27,7 @@ tb321fu-tour-size.patch
 tb321fu-repeat-tlbi.patch
 tb321fu-core-bind.patch
 tb321fu-store-bypass.patch
+tb321fu-kernel-bypass.patch
 tb321fu-memory-outside.patch
 kqueue-wl-discover-only.patch
 tb321fu-discover-owner.patch

@@ -1,0 +1,63 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -27,6 +27,7 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ /* Changed by UniXNU-sheng on 2026-10-28 (b822327), carried by UniXNU-tb321fu on 2026-12-09: arm_init sets TCR_EL1_KVA_ENTRY before the first pointer is signed. */
++/* Changed by UniXNU-tb321fu on 2026-12-31: tb321fu-kernel-bypass=1 lets the kernel read memory ahead of older stores, set on each core as it starts or wakes. */
+ /*
+  * @OSF_COPYRIGHT@
+  */
+@@ -113,6 +114,26 @@
+ 
+ TUNABLE(bool, restore_boot, "-restore", false);
+ 
++SECURITY_READ_ONLY_LATE(uint32_t) tb321fu_kernel_bypass = 0;
++_Atomic uint32_t tb321fu_kernel_bypass_cores = 0;
++
++__attribute__((always_inline))
++static inline void
++tb321fu_kernel_bypass_set(unsigned int cpu)
++{
++	if (!tb321fu_kernel_bypass) {
++		return;
++	}
++	__builtin_arm_wsr64("SCTLR_EL1", __builtin_arm_rsr64("SCTLR_EL1") | SCTLR_DSSBS);
++	__builtin_arm_isb(ISB_SY);
++	__builtin_arm_wsr64("S3_3_C4_C2_6", PSR64_SSBS_64);
++	__builtin_arm_isb(ISB_SY);
++	if ((__builtin_arm_rsr64("SCTLR_EL1") & SCTLR_DSSBS) &&
++	    (__builtin_arm_rsr64("S3_3_C4_C2_6") & PSR64_SSBS_64)) {
++		os_atomic_or(&tb321fu_kernel_bypass_cores, 1u << cpu, relaxed);
++	}
++}
++
+ #if HAS_BP_RET
+ /* Enable both branch target retention (0x2) and branch direction retention (0x1) across sleep */
+ uint32_t bp_ret = 3;
+@@ -483,6 +504,8 @@
+ 	assert(boot_cpu_id >= 0 && boot_cpu_id <= ml_get_max_cpu_number());
+ 
+ 	BootCpuData.cpu_number = (unsigned short)boot_cpu_id;
++	(void)PE_parse_boot_argn("tb321fu-kernel-bypass", &tb321fu_kernel_bypass, sizeof(tb321fu_kernel_bypass));
++	tb321fu_kernel_bypass_set(BootCpuData.cpu_number);
+ 	BootCpuData.intstack_top = (vm_offset_t) &intstack_top;
+ 	BootCpuData.istackptr = &intstack_top;
+ #if __arm64__
+@@ -728,6 +751,7 @@
+ #ifdef __arm64__
+ 	configure_timer_apple_regs();
+ 	configure_misc_apple_regs(false);
++	tb321fu_kernel_bypass_set(cpu_data_ptr->cpu_number);
+ #endif
+ #if HAS_ARM_FEAT_SME
+ 	if (enable_sme) {
+@@ -868,6 +892,7 @@
+ #if __ARM_PAN_AVAILABLE__
+ 	__builtin_arm_wsr("pan", 1);
+ #endif
++	tb321fu_kernel_bypass_set(cpu_data_ptr->cpu_number);
+ 
+ 	machine_set_current_thread(cpu_data_ptr->cpu_active_thread);
+ 
