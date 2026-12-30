@@ -83,11 +83,21 @@ diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
  /* Changed by UniXNU-tb321fu on 2026-12-07: __TEXT is mapped without the contiguous hint when it overlaps __PRELINK_TEXT. */
  /* Changed by UniXNU-sheng on 2026-10-28 (b822327), carried by UniXNU-tb321fu on 2026-12-09: arm_vm_init applies the user TCR once TTBR0 holds the invalid table. */
  /* Changed by UniXNU-tb321fu on 2026-12-09: gT0Sz holds the user range of T0SZ_USER. */
-+/* Changed by UniXNU-tb321fu on 2026-12-30: arm_vm_outside_report prints the loader's runs, and arm_vm_outside_trim shortens one. */
++/* Changed by UniXNU-tb321fu on 2026-12-30: up to 8 GiB outside the span, arm_vm_outside_report prints the loader's runs, and arm_vm_outside_trim shortens one. */
  
  #include <mach_kdp.h>
  #include <debug.h>
-@@ -718,6 +719,34 @@
+@@ -697,8 +698,7 @@
+ 	if (high > gPhysBase) {
+ 		high = gPhysBase & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
+ 	}
+-	/* The aperture's addresses for the span come out of the kernel's address space: no more than 4 GiB of it. */
+-	if (high <= low || high - low > ((pmap_paddr_t)4 << 30)) {
++	if (high <= low || high - low > ((pmap_paddr_t)8 << 30)) {
+ 		arm_vm_outside_count = 0;
+ 		return;
+ 	}
+@@ -718,6 +718,34 @@
  	return true;
  }
  
@@ -129,7 +139,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
   * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
   */
  
-+/* Changed by UniXNU-tb321fu on 2026-12-30: every page outside the span is written and read back before the VM takes one. */
++/* Changed by UniXNU-tb321fu on 2026-12-30: tb321fu-memory-test=1 writes and reads back every page outside the span before the VM takes one. */
  #include <arm64/machine_machdep.h>
  #include <arm64/proc_reg.h>
 +#include <arm64/tb321fu_hold.h>
@@ -137,7 +147,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  #include <arm/machine_cpu.h>
  #include <arm/cpu_internal.h>
  #include <arm/cpuid.h>
-@@ -2323,30 +2326,89 @@
+@@ -2323,30 +2326,90 @@
  }
  
  extern bool arm_vm_outside_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end);
@@ -223,11 +233,12 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 +ml_adopt_outside_memory(void)
 +{
 +	pmap_paddr_t base, end;
-+	uint32_t adopted = 0, refused, failed;
++	uint32_t adopted = 0, refused, failed, test = 0;
 +
++	PE_parse_boot_argn("tb321fu-memory-test", &test, sizeof(test));
 +	arm_vm_outside_report();
 +	refused = ml_outside_memory_map();
-+	failed = ml_outside_memory_test();
++	failed = test == 1 ? ml_outside_memory_test() : 0;
 +	refused += failed;
 +	for (unsigned int i = 0; failed == 0 && arm_vm_outside_range(i, &base, &end); i++) {
 +		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {

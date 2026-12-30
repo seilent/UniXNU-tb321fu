@@ -5,7 +5,7 @@
 #include <vector>
 #include "OwnedPage.h"
 
-static const uint64_t kGib = 1ull << 30, kPage = 4096, kLow = 1ull << 20;
+static const uint64_t kGib = 1ull << 30, kPage = 4096, kLow = 1ull << 21;
 
 static uint64_t place (uint64_t page, uint64_t base, uint64_t size, uint64_t low = kLow)
 {
@@ -15,14 +15,15 @@ static uint64_t place (uint64_t page, uint64_t base, uint64_t size, uint64_t low
 
 int main ()
 {
-  const uint64_t base = 0x9c0004000, size = 8 * kGib, pages = size / kPage;
+  const uint64_t base = 0x9ffe04000, size = 8 * kGib, pages = size / kPage;
   assert (place (base, base, size) == 0);
   assert (place (base + size - kPage, base, size) == pages - 1);
   assert (place (base + size, base, size) == UINT64_MAX);
-  assert (place (0x9bffff000, base, size) == pages);
-  assert (place (0x8c0000000, base, size) == pages + kLow - 1);
-  assert (place (0x8bffff000, base, size) == UINT64_MAX);
-  for (uint64_t page = 0x9c0000000; page < base; page += kPage)
+  assert (place (0x9ffdff000, base, size) == pages);
+  assert (place (0x8c0000000, base, size) == pages + (5 * kGib - 0x200000) / kPage - 1);
+  assert (place (0x7ffe00000, base, size) == pages + kLow - 1);
+  assert (place (0x7ffdff000, base, size) == UINT64_MAX);
+  for (uint64_t page = 0x9ffe00000; page < base; page += kPage)
     assert (place (page, base, size) == UINT64_MAX);
   assert (place (0xd5100000, base, size) == UINT64_MAX);
 
@@ -37,6 +38,6 @@ int main ()
     found++;
   }
   assert (found == taken.size ());
-  puts ("PASS: owned pages: the window, the 4 GiB below it, and one bit a page");
+  puts ("PASS: owned pages: the window, the 8 GiB below it, and one bit a page");
   return 0;
 }

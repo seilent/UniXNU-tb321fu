@@ -146,34 +146,34 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
-  first page tables fit a window of 8 GiB. The kernel holds the five lines of the memory outside the window, so
-  `tb321fu-memory-outside.patch` is compiled in. The kernel also holds the two `text-fixup:` lines and the format of the
-  USB console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
-  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
-  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
-  registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
-  are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
-  controller's static initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the
-  second, and the kernel holds the `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet
-  controller is compiled in. `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and
-  the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s`
-  and `tb321fu gpu: level %u step %u %s, %s` strings, with the fields and the two refusals of level 7's perf vote, so
-  the GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs` and `_native_gop_handoff_call` are
-  defined and the kernel holds the 28 `tb321fu gpu: metal` line formats, so the Metal device, its report lines and its
-  hang lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and zap firmware that
-  `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
-  `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
-  `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` and
-  `tb321fu-touch-frame` strings, the 40 `tb321fu touch:` line formats and the names of the touch thread's 32 refusals,
-  so the touch thread and its HID device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`,
-  `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`,
-  `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds the `NativeUfs: touch
-  stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the
-  touch banks, so ShengUfs's two touch streams are compiled in. `_native_ufs_wifi_stream`, `_native_ufs_wifi_tables`,
-  `_native_ufs_wifi_error` and `_native_ufs_wifi_faults` are defined and the kernel holds the two `NativeUfs: wifi`
-  formats and the three refusals of the Wi-Fi chip's bank, so its stream is compiled in too.
+  first page tables fit a window of 8 GiB. The kernel holds the five lines of the memory outside the window and the
+  string `tb321fu-memory-test`, so `tb321fu-memory-outside.patch` is compiled in. The kernel also holds the two
+  `text-fixup:` lines and the format of the USB console's status line for stages with a storage argument, which ends
+  `smmu not read beside storage`. `_native_software_aes_load` and `_native_software_aes_start` are defined,
+  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and NativeAES's static initializer
+  between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel holds the
+  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
+  `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
+  its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu net: Ethernet controller
+  started, hardware address` string, so the Ethernet controller is compiled in. `_native_tb321fu_gpu_start` is defined,
+  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu
+  gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu: level %u step %u %s, %s` strings, with the
+  fields and the two refusals of level 7's perf vote, so the GPU power ladder is compiled in. `_native_adreno_publish`,
+  `_native_gpu_dcvs` and `_native_gop_handoff_call` are defined and the kernel holds the 28 `tb321fu gpu: metal` line
+  formats, so the Metal device, its report lines and its hang lines are compiled in. The kernel also holds the names and
+  the sha256 of the GMU, SQE and zap firmware that `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each
+  pin's mode and size. `_native_touch_load`, `_native_touch_start` and `_native_gpu_ladder` are defined,
+  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the touch device's static
+  initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel
+  holds the `tb321fu-touch` and `tb321fu-touch-frame` strings, the 40 `tb321fu touch:` line formats and the names of the
+  touch thread's 32 refusals, so the touch thread and its HID device are compiled in. `_native_ufs_touch_stream`,
+  `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`,
+  `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds
+  the `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
+  stream route and the touch banks, so ShengUfs's two touch streams are compiled in. `_native_ufs_wifi_stream`,
+  `_native_ufs_wifi_tables`, `_native_ufs_wifi_error` and `_native_ufs_wifi_faults` are defined and the kernel holds the
+  two `NativeUfs: wifi` formats and the three refusals of the Wi-Fi chip's bank, so its stream is compiled in too.
   `_native_tb321fu_wifi_start`, `_native_touch_settled`, `_tb321fu_access_open` and `_tb321fu_access_close` are defined,
   `native_legacy_display_late_probe` calls the first, and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang`
   strings, the 13 `tb321fu wifi:` line formats of `Wifi.cpp` and the texts of `Pcie.cpp`, `Window.cpp` and `Msi.cpp`, so
@@ -1361,25 +1361,30 @@ stages before run in 6 GiB: the machine that builds their boot images sets the v
 stage: DarwinBoot takes both from the payload's device tree, so the same firmware and kernel serve both.
 
 `owned_memory_outside_ranges = 16` in `board.toml` puts an empty table for free memory outside the window into the
-payload's device tree. With that table `firmware/patches/darwinboot-window-high.patch` places the window 4 GiB above the
-start of the first run of free memory that holds it, and lower in a shorter run. DarwinBoot fills the table from the
-last memory map of the UEFI, and UniXNU's `window-outside-memory-adoption.patch` gives the kernel the runs that lie in
-`RAM_High` below the window, up to 4 GiB. The kernel then has 12 GiB at stages 7v to 7x, 7y-first to 7y-load and
-`routine`. When the first and the last of these runs lie more than 4 GiB apart, the kernel takes none of them. No start
-with more than 8 GiB is recorded yet.
+payload's device tree. With that table `firmware/patches/darwinboot-window-high.patch` places the window at the top of
+the first run of free memory that holds it, and no more than 8 GiB above the start of the run. DarwinBoot fills the
+table from the last memory map of the UEFI, and UniXNU's `window-outside-memory-adoption.patch` gives the kernel the
+runs that lie in `RAM_High` below the window. `RAM_High` has 13 GiB, all of it free, so the window starts at
+`0x9ffe04000`, 5 GiB less 2 MiB lie below it and the 2 MiB left around it stay unused. The kernel then has 13 GiB less 2
+MiB at stages 7v to 7x, 7y-first to 7y-load and `routine`. When the first and the last of these runs lie more than 8 GiB
+apart, the kernel takes none of them; UniXNU's patch alone stops at 4 GiB. With the window at `0x9c0004000` and 4 GiB
+below it macOS started with 12 GiB: 1048576 pages passed the test, no page was refused and no kernel allocation failed
+(2026-12-30). No start with 13 GiB is recorded yet.
 
 `tb321fu-memory-outside.patch` prints the window and each run of the table as `memory outside:` lines, `below` the
-window, `above` it or `not used`. The runs above show how much of the top of `RAM_High` the UEFI leaves free. The kernel
-reads every page below the window once and stops a run at the first page that refuses the read. Then it writes a value
-made from its address to every 8 bytes of these pages and reads all of them back. `memory test:` gives the pages, the
-wrong pages, the first wrong one and the time. After one wrong page the kernel takes none of them and keeps its 8 GiB.
-The kernel pings the watchdog every 256 MiB meanwhile. `scripts/ufs-cases/MemoryTest.cpp` runs the values of the test at
-every build. `memory-outside=0` leaves this memory alone: the kernel has 8 GiB, with the window at the same place. XNU's
-cache routines clean these pages by address, as they do in the window. UniXNU's patch alone flushes the whole data cache
-each time a program first runs code from one.
+window, `above` it or `not used`. The kernel reads every page below the window once and stops a run at the first page
+that refuses the read. With `tb321fu-memory-test=1` it then writes a value made from its address to every 8 bytes of
+these pages and reads all of them back, about 0.9 s a GiB (2026-12-30). `memory test:` gives the pages, the wrong pages,
+the first wrong one and the time. After one wrong page the kernel takes none of them and keeps its 8 GiB. Which pages
+the kernel may use depends on the tablet's firmware, so one start with the test is enough for each firmware, and
+`routine` does not take the argument. The test covers the pages below the window, not those of the window. The kernel
+pings the watchdog every 256 MiB meanwhile. `scripts/ufs-cases/MemoryTest.cpp` runs the values of the test at every
+build. `memory-outside=0` leaves this memory alone: the kernel has 8 GiB, with the window at the same place. XNU's cache
+routines clean these pages by address, as they do in the window. UniXNU's patch alone flushes the whole data cache each
+time a program first runs code from one.
 
 UniXNU's GPU driver keeps a bit for each page of its own buffers, to find one that comes back as an import. Its bits
-cover the window and the addresses below 4 GiB. `package/gpu/OwnedPage.h` gives the second part to the 4 GiB below the
+cover the window and the addresses below 4 GiB. `package/gpu/OwnedPage.h` gives the second part to the 8 GiB below the
 window instead, and `scripts/ufs-cases/OwnedPage.cpp` checks that no two pages share a bit.
 
 ## Stages
@@ -1445,16 +1450,16 @@ the log stream job off, and no other stage takes that value. It alone may carry 
 `tb321fu-wifi=1`, 2 or 3, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-load alone carries `tb321fu-load=1`, with which
 the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may
 carry `fb-half-keep=0`, `tb321fu-app-protect=0` and `memory-outside=0` (Kernel), the first five also `tb321fu-kick=1`,
-`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` (Kernel), and all six carry
-`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
-is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
-from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
-stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
-check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
-kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
-`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
-(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
-`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` and `tb321fu-memory-test=1` (Kernel),
+and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`,
+and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four
+test stages start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every
+image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake
+from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to
+7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`,
+`tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program
+with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title
+and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1709,47 +1714,48 @@ or answers, in order of time. A request for descriptors with no answer to it poi
 `kinds` note shows all kinds (`4 of 4`) and `log show` ended with 0. No request at all proves nothing alone, since debug
 messages are not read. The `last` note holds the last three messages up to 75 s. Texts are cut at 66 or 84 characters,
 and paths of users up to the first space, quoted text other than an identifier of Apple's, mail addresses, long numbers
-and the names of the account and the computer are replaced by `~` or `#`. At 180 s of uptime it notes in
-`kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process id and age of
-`usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of reports (`.ips`) of
-this boot for each program, by name alone. Report folders it cannot read count as errors. The `crash:` notes hold the
-newest crash report of up to four programs, reports of earlier boots included: the date, the program, the signal, the
-exception and the first six functions of the thread that crashed, each with its library, or the offset in the library
-when the report has no name for it. Library names are cut at 16 characters and function names at 26. For a crash inside
-libdispatch one more note gives the number of functions on that thread and names libdispatch's own below the first six,
-up to 44 characters each, with their places counted from 0, or `none`, and two more hold the reason libdispatch gives,
-up to 140 characters, and the registers x0 to x28 of the thread, or one when the report has no registers. For any other
-crash with text in the report or SIGTRAP one note gives the text the libraries left there, up to 180 characters with
-paths of users, up to the first space, quote or semicolon, and mail addresses replaced, and after SIGTRAP the registers
-x0 to x8. Nothing else of a report is noted. A report without an exception is skipped, and one that cannot be read has
-only its date and the program. With no crash to tell, one note gives the number of programs with reports. The reader is
-stopped after 12 s at the latest. When it fails, its result code comes first. The `dock:` note tells about Safari's tile
-in the first user's saved Dock, within 22 s: the file type and the path it holds and whether that path is there, whether
-macOS's default path is, where LaunchServices has Safari for root, where a new bookmark of the default path leads, and
-the path the tile's bookmark holds and where it leads. When the script behind the note crashes, the note keeps what it
-had read, and the notes after it follow. `default` stands for the default path, `cryptex:` for
-`/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads `elsewhere`. The
-job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon Containers` of
-each user and of root with the list of the last start and notes how many are gone, have another inode or are new, with
-the names of the first two kinds, the errors and the folders read. The list is `/private/var/db/tb321fu-containers`,
-mode 600; a start whose folders gave an error or no entry leaves it as it is. Then it counts `usermanagerd`'s messages
-in the log of this boot about its persona file: how often it read the file, how often it could not, and how often it
-found no personas for a user and began to make new ones. The number of all its messages and the result of `log show`
-follow. With 0 for the first two and a result of 0 the log holds neither message, which does not show whether the file
-was read. Last at this time it notes how many of `containermanagerd`'s messages are about a deleted container, with the
-first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends after 32 s at the latest and the log
-queries after 42 and 110 s. At 430 s of uptime, before the long scroll of `wide.txt`, it notes the space on Data again,
-the pages stored in and occupied by the compressor, the pages swapped in and out, the files of `/private/var/vm` with
-their size, and the ten programs that used the most CPU time since they started, added up by name. Without `fb-turn`,
-`tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s, after the marks of `restart.txt`, for files over 64 MiB on
-Data that were written in this boot, at background priority and for 22 s at most. It notes their number, the result of
-`find`, which is not 0 when the search was stopped or could not read everything, and the space they take for each
-folder, down to the fourth level, with all users, `/private/var/folders` and `/private/tmp` as one folder each. The
-notes are written at most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it
-writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with
-`tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it
-restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing without
-one of those arguments.
+and the names of the account and the computer are replaced by `~` or `#`. At 180 s of uptime it notes the memory sizes
+XNU gives programs, the most they may lock, the swap in use and the memory size `system_profiler` shows, within 17 s. It
+also notes in `kern.tb321fu_note` the space used and free on Data, the files of `/private/var/db/keybags`, the process
+id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and the Finder started, and the number of
+reports (`.ips`) of this boot for each program, by name alone. Report folders it cannot read count as errors. The
+`crash:` notes hold the newest crash report of up to four programs, reports of earlier boots included: the date, the
+program, the signal, the exception and the first six functions of the thread that crashed, each with its library, or the
+offset in the library when the report has no name for it. Library names are cut at 16 characters and function names at
+26. For a crash inside libdispatch one more note gives the number of functions on that thread and names libdispatch's
+own below the first six, up to 44 characters each, with their places counted from 0, or `none`, and two more hold the
+reason libdispatch gives, up to 140 characters, and the registers x0 to x28 of the thread, or one when the report has no
+registers. For any other crash with text in the report or SIGTRAP one note gives the text the libraries left there, up
+to 180 characters with paths of users, up to the first space, quote or semicolon, and mail addresses replaced, and after
+SIGTRAP the registers x0 to x8. Nothing else of a report is noted. A report without an exception is skipped, and one
+that cannot be read has only its date and the program. With no crash to tell, one note gives the number of programs with
+reports. The reader is stopped after 12 s at the latest. When it fails, its result code comes first. The `dock:` note
+tells about Safari's tile in the first user's saved Dock, within 22 s: the file type and the path it holds and whether
+that path is there, whether macOS's default path is, where LaunchServices has Safari for root, where a new bookmark of
+the default path leads, and the path the tile's bookmark holds and where it leads. When the script behind the note
+crashes, the note keeps what it had read, and the notes after it follow. `default` stands for the default path,
+`cryptex:` for `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads
+`elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon
+Containers` of each user and of root with the list of the last start and notes how many are gone, have another inode or
+are new, with the names of the first two kinds, the errors and the folders read. The list is
+`/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it is. Then
+it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file, how
+often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
+messages and the result of `log show` follow. With 0 for the first two and a result of 0 the log holds neither message,
+which does not show whether the file was read. Last at this time it notes how many of `containermanagerd`'s messages are
+about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends
+after 32 s at the latest and the log queries after 42 and 110 s. At 430 s of uptime, before the long scroll of
+`wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages swapped in
+and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time since they
+started, added up by name. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s, after the
+marks of `restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22
+s at most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
+everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
+and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
+writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
+5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
+at 780 s, with 6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job
+does nothing without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight
@@ -1757,7 +1763,7 @@ threads start one process after another. Each process maps 300 of the files, 60 
 records, sorts and links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is
 renamed at the end. The first 10 minutes take 304 MiB of memory a process: 5 minutes on all cores, then 5 with seven
 threads and their processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. The
-next 10 minutes take 1632 MiB, 12.75 GiB for all eight and so more than the kernel has, with 12 GiB or with the 8 of
+next 10 minutes take 1632 MiB, 12.75 GiB for all eight and so more than macOS leaves free, with 13 GiB or with the 8 of
 `memory-outside=0`, and the last 5 minutes 32 MiB with a sync of each file. After each of these processes come four that
 read three files and write one, and after every 96 of them, 480 in the last part, one that joins the last 96 files to
 one of 500 MiB, syncs it and reads it again from the disk. A process that takes over 400 s is ended and counts as an

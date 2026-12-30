@@ -37,7 +37,7 @@ index 887c77d..98fc42f 100644
    Check = "memory window";
    if (ExcludedOffset == MAX_UINTN) {
 -    Status = AllocateWindow (&Kernel, WindowSize, &Address);
-+    Status = AllocateWindow (&Kernel, WindowSize, (OutsideOffset != MAX_UINTN) ? SIZE_4GB : 0, &Address);
++    Status = AllocateWindow (&Kernel, WindowSize, (OutsideOffset != MAX_UINTN) ? SIZE_8GB : 0, &Address);
      Allocated = WindowSize;
    } else {
      PlaceImage (BLOCK_SIZE + (Kernel.Base & (BLOCK_SIZE - 1)), &Kernel, TreeSize, RamdiskBytes, TrustCacheSize, AddonSize, PolicySize, &Layout);
@@ -102,7 +102,7 @@ new file mode 100644
 index 0000000..bb9eae7
 --- /dev/null
 +++ b/Test/test-window-place.py
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,59 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: BSD-2-Clause-Patent
 +import ctypes
@@ -145,12 +145,13 @@ index 0000000..bb9eae7
 +    def place(start, end, size, below):
 +        return lib.place(start, end, BLOCK, OFFSET, size, below)
 +
-+    base, top, window, below = 0x8C0000000, 0xC00000000, 8 * GIB, 4 * GIB
++    base, top, window, below = 0x8C0000000, 0xC00000000, 8 * GIB, 8 * GIB
 +    for start, end, reach, wanted in (
-+            (base, top, 0, base + OFFSET), (base, top, below, 0x9C0004000), (base, 0xBC0004000, below, 0x9C0004000),
++            (base, top, 0, base + OFFSET), (base, top, below, 0x9FFE04000), (base, 0xBC0004000, below, 0x9C0004000),
 +            (base, 0xBC0003000, below, 0x9BFE04000), (base, 0xB40000000, below, 0x93FE04000),
 +            (base, 0xAC0004000, below, base + OFFSET), (base, 0xAC0003000, below, 0), (base, base, below, 0),
-+            (base + MIB, top, below, 0x9C0004000), (base + MIB, 0xAC0204000, below, 0x8C0204000),
++            (base, 0xD00000000, below, 0xAC0004000), (base, top, 4 * GIB, 0x9C0004000),
++            (base + MIB, top, below, 0x9FFE04000), (base + MIB, 0xAC0204000, below, 0x8C0204000),
 +            (base + MIB, 0xAC0204000, 0, 0x8C0204000), (2**64 - MIB, 2**64 - 1, below, 0)):
 +        assert place(start, end, window, reach) == wanted, (hex(start), hex(end), hex(place(start, end, window, reach)))
 +

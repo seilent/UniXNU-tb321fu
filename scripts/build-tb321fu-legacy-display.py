@@ -98,6 +98,11 @@ VIEWS = {
          '    *at=gPhysSize/4096+page/4096;\n'
          '    return true;\n',
          '    return tb321fu::ownedPage(page,gPhysBase,gPhysSize,kOwnedLowPages,at);\n', 1),
+        ("/* The bits of the kernel's own range, then those of the first 4 GiB below it (DRAM a kernel adopts outside "
+         'its range). */\nconst uint64_t kOwnedLowPages=UINT64_C(1)<<20;\n',
+         'const uint64_t kOwnedLowPages=UINT64_C(1)<<21;\n', 1),
+        ("/* The page's bit; false for a page that has none (neither in the kernel's range nor below it "
+         'within 4 GiB). */\n', '', 1),
         ('/* Frees of an owned BO whose first pages a user task still maps: [0] count, [1] the last '
          "mapping's page number. */\n"
          'extern "C" {volatile uint32_t native_adreno_free_user_mapped[2];}\n'

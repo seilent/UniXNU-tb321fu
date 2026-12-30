@@ -65,6 +65,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-measure': (('2',), ('7y-restart',)),
             'tb321fu-app-protect': (('0',), HOLD_STAGES),
             'memory-outside': (('0',), HOLD_STAGES),
+            'tb321fu-memory-test': (('1',), KEPT_STAGES),
             'tb321fu-kick': (('1',), KEPT_STAGES),
             'tb321fu-dock': (('1',), KEPT_STAGES),
             'tb321fu-stress': (('1',), KEPT_STAGES),

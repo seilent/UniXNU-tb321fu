@@ -72,7 +72,7 @@ HOLD = (b'tb321fu clock: %llu at the start, kept file error %d, set to %llu\n',
         b'watchdog bites within %u s\n')
 MEMORY = (b'memory outside: memory %llx %llx, window %llx %llx\n', b'memory outside: run %llx %llx, %s\n',
           b'memory outside: page %llx refused, %d\n', b'memory test: %u pages, wrong %u, first %llx, %llu ms\n',
-          b'memory outside the span: %u pages adopted, %u refused\n')
+          b'memory outside the span: %u pages adopted, %u refused\n', b'tb321fu-memory-test\0')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0',
              b'AppleKeyStore: selector %u returned %#x for %s pid %d\n',
              b'AppleKeyStore: 64 refused calls printed, later new ones are not\n')

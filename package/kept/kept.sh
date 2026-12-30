@@ -908,6 +908,15 @@ deletion_note() {
     /bin/rm -f "$said"
 }
 
+size_note() {
+    note "hw.memsize, hw.memsize_usable, hw.physmem, hw.usermem, wire limit, swap: $(/usr/sbin/sysctl -n hw.memsize \
+        hw.memsize_usable hw.physmem hw.usermem vm.global_user_wire_limit vm.swapusage 2>&1 |
+        /usr/bin/paste -s -d , -)"
+    (note "memory shown by macOS: $(/usr/sbin/system_profiler SPHardwareDataType |
+        /usr/bin/awk -F ': ' '/^ *Memory: / { print $2 }')") &
+    bounded "$!" 15
+}
+
 memory_notes() {
     data_note
     note "swap: $(/usr/bin/vm_stat | /usr/bin/awk -F: '
@@ -992,6 +1001,7 @@ if [ -z "$noted" ]; then
         stall_notes
         wait_until 180
         store_notes
+        size_note
         crash_notes
         tile_note
         container_note
