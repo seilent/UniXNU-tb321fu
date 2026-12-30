@@ -1036,7 +1036,8 @@ def main():
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
                 gpu_source.with_name('Gpu.h'), metal_source, heat_source, heat_source.with_name('Heat.h'), tour_source,
                 tour_source.with_name('TourScript.h'), wifi_source, wifi_source.with_name('Wifi.h'), tasks_source,
-                picture_source, picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
+                tasks_source.with_name('FrameReports.h'), picture_source,
+                picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
                 *sorted(headers.glob('*.h')), *sorted((hid_headers / 'IOHIDFamily').glob('*.h')),
                 Path(__file__).resolve()])

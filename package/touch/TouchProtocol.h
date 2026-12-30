@@ -58,6 +58,7 @@ static const uint32_t kErrorClear = 0x3f705;
 static const uint8_t kIdleKey = 0xaa, kErrorKey = 0xa5, kResetError = 0xfe, kRestartKey = 0x55, kPenMode = 0x7b;
 static const unsigned kFaultFrames = 3, kQuickReloads = 5;
 static const uint32_t kReloadMs = 2000, kSlowReloadMs = 60000, kSteadyMs = 10000;
+static const uint32_t kPaceMs = 16, kPaceIdleMs = 25;
 
 enum Kind { kFrameContacts, kFrameFault, kFrameIdle, kFrameSum, kFrameStatus };
 
@@ -356,6 +357,64 @@ static inline Change reportPack(Slots &state, const Frame &frame, uint8_t *repor
     state.down = now;
     report[kReportBytes - 1] = (uint8_t)change.filled;
     return change;
+}
+
+enum { kSendHeld = 1, kSendFrame = 2 };
+
+struct Swaps {
+    uint32_t count, last;
+};
+
+struct Pace {
+    Frame held;
+    uint64_t at;
+    uint32_t since, swaps;
+    uint16_t down;
+    bool waiting;
+};
+
+static inline uint16_t frameIds(const Frame &frame)
+{
+    uint16_t ids = 0;
+    for (unsigned index = 0; index < frame.count; index++) {
+        ids |= (uint16_t)(1u << frame.contacts[index].id);
+    }
+    return ids;
+}
+
+static inline unsigned paceFrame(Pace &state, const Frame &frame, bool hold, const Swaps &swaps, uint32_t now,
+                                 uint64_t at)
+{
+    const uint16_t ids = frameIds(frame);
+    if (hold && ids && ids == state.down) {
+        state.since = state.waiting ? state.since : now;
+        state.held = frame;
+        state.at = at;
+        state.waiting = true;
+        return 0;
+    }
+    const bool lifted = state.waiting && (state.down & ~ids);
+    state.down = ids;
+    state.swaps = swaps.count;
+    state.waiting = false;
+    return lifted ? kSendHeld | kSendFrame : kSendFrame;
+}
+
+static inline uint32_t paceLeft(const Pace &state, uint32_t now, uint32_t most)
+{
+    const uint32_t held = now - state.since, left = held < kPaceMs ? kPaceMs - held : 1;
+    return left < most ? left : most;
+}
+
+static inline bool paceDue(Pace &state, const Swaps &swaps, uint32_t now)
+{
+    const bool idle = (int32_t)(now - swaps.last) >= (int32_t)kPaceIdleMs;
+    if (!state.waiting || (swaps.count == state.swaps && now - state.since < kPaceMs && !idle)) {
+        return false;
+    }
+    state.swaps = swaps.count;
+    state.waiting = false;
+    return true;
 }
 
 static const unsigned kTapsPerSecond = 5, kTapsPerBoot = 400;

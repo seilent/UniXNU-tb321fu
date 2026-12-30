@@ -26,6 +26,7 @@
 #include <string.h>
 #include <sys/errno.h>
 #include <vm/pmap.h>
+#include "FrameReports.h"
 
 #define TASKS_ALLPROCLIST 1U
 #define TASKS_NOWAITTRANS 4U
@@ -46,6 +47,7 @@
 #define TASKS_GRID_NS (NSEC_PER_SEC / 60)
 #define TASKS_REST_NS (100ULL * NSEC_PER_MSEC)
 #define TASKS_LATE_NS (25ULL * NSEC_PER_MSEC)
+#define TASKS_LEAD_NS (5ULL * NSEC_PER_MSEC)
 #define TASKS_HELD_BYTES (512U * 1024U)
 #define TASKS_HELD_TRIES 40
 #define TASKS_HELD_PAUSE_MS 50
@@ -165,11 +167,12 @@ enum { TASKS_WAITS = 24, TASKS_WAITS_SHOWN = 6, TASKS_ROW = 480 };
 extern void native_tb321fu_mark_row(const char *row);
 extern int native_tb321fu_note(const char *text);
 static struct tasks_waits {
-	uint32_t frames;
+	uint32_t frames, reports[3];
 	uint64_t off;
 	struct tb321fu_waker by[TASKS_WAITS];
 } tasks_waits[2];
 static uint32_t tasks_waits_fresh;
+static uint64_t tasks_report_first, tasks_report_newest;
 extern unsigned int vm_page_free_count, vm_page_free_target;
 static uint32_t tasks_events[2];
 static uint64_t tasks_ticks[TASKS_EVENTS], tasks_shown[TASKS_EVENTS];
@@ -285,8 +288,32 @@ tasks_waits_fold(struct tasks_waits *waits, const struct tb321fu_waker *one)
 	}
 }
 
+void
+native_tb321fu_tasks_report(int down)
+{
+	const uint64_t now = mach_absolute_time();
+	uint64_t none = 0;
+	__atomic_store_n(&tasks_report_newest, down ? now : 0, __ATOMIC_RELEASE);
+	__atomic_compare_exchange_n(&tasks_report_first, &none, now, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static enum frame_reports
+tasks_reports(uint64_t begin)
+{
+	static uint64_t newest;
+	struct frame_times times;
+	nanoseconds_to_absolutetime(TASKS_LEAD_NS, &times.lead);
+	nanoseconds_to_absolutetime(TASKS_GRID_NS, &times.period);
+	nanoseconds_to_absolutetime(TASKS_REST_NS, &times.rest);
+	const uint64_t first = __atomic_exchange_n(&tasks_report_first, 0, __ATOMIC_ACQ_REL);
+	const enum frame_reports found = frame_reports_of(begin, newest, first, &times);
+	newest = __atomic_load_n(&tasks_report_newest, __ATOMIC_ACQUIRE);
+	return found;
+}
+
 static void
-tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], unsigned late, uint64_t off)
+tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], unsigned late, uint64_t off,
+    enum frame_reports reports)
 {
 	if (!__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
 		return;
@@ -297,13 +324,14 @@ tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], unsigned late
 	struct tasks_waits *const waits = &tasks_waits[late];
 	waits->frames++;
 	waits->off += off;
+	waits->reports[reports]++;
 	for (unsigned i = 0; i < TB321FU_WAKERS && wakers[i].count; i++) {
 		tasks_waits_fold(waits, &wakers[i]);
 	}
 }
 
 static void
-tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting)
+tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting, enum frame_reports reports)
 {
 	static uint64_t before;
 	const struct tb321fu_wake wake = tb321fu_wake_longest;
@@ -332,7 +360,7 @@ tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting)
 	start->wakes[by]++;
 	start->slept[by] += wake.slept;
 	start->off += gap > ran ? gap - ran : 0;
-	tasks_waits_add(wakers, gap > late, gap > ran ? gap - ran : 0);
+	tasks_waits_add(wakers, gap > late, gap > ran ? gap - ran : 0, reports);
 	start->after += accepted > wake.at ? accepted - wake.at : 0;
 	start->tick += tasks_near(tasks_ticks, wake.at, near);
 	start->shown += tasks_near(tasks_shown, wake.at, near);
@@ -379,7 +407,7 @@ tasks_bin(uint32_t submitted, int known, uint32_t waiting)
 	tasks_bins[4 + bin] += now > spent ? now - spent : 0;
 	tasks_bins[8 + bin] += known ? submitted - submits : 0;
 	tasks_bins[12] += !known;
-	tasks_start(accepted, accepted - last, now > spent ? now - spent : 0, waiting);
+	tasks_start(accepted, accepted - last, now > spent ? now - spent : 0, waiting, tasks_reports(last));
 	last = accepted;
 	spent = now;
 	submits = known ? submitted : submits;
@@ -881,6 +909,21 @@ tasks_waits_row(const char *name, unsigned late)
 	native_tb321fu_mark_row(row);
 }
 
+static void
+tasks_reports_row(const char *name)
+{
+	const struct tasks_waits *const near = &tasks_waits[0], *const late = &tasks_waits[1];
+	const uint32_t held[2] = {near->reports[FRAME_WITHOUT_REPORT] + near->reports[FRAME_WITH_REPORT],
+	    late->reports[FRAME_WITHOUT_REPORT] + late->reports[FRAME_WITH_REPORT]};
+	if (__atomic_load_n(&tasks_waits_fresh, __ATOMIC_ACQUIRE) || held[0] + held[1] == 0) {
+		return;
+	}
+	char row[160];
+	snprintf(row, sizeof(row), "%.24s, began without a touch report: %u of %u frames up to 25 ms, %u of %u later", name,
+	    near->reports[FRAME_WITHOUT_REPORT], held[0], late->reports[FRAME_WITHOUT_REPORT], held[1]);
+	native_tb321fu_mark_row(row);
+}
+
 void
 native_tb321fu_tasks_mark_lines(const char *name)
 {
@@ -921,6 +964,7 @@ native_tb321fu_tasks_mark_lines(const char *name)
 	printf("tb321fu mark: %.24s, crowd%s coming %u rest %u\n", name, crowd, coming, rest);
 	tasks_waits_row(name, 0);
 	tasks_waits_row(name, 1);
+	tasks_reports_row(name);
 }
 
 static int

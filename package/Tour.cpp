@@ -27,6 +27,7 @@ extern "C" void native_tb321fu_heat_read(int hottest[3], uint32_t *valid, uint32
 extern "C" void native_tb321fu_picture(const char *name);
 extern "C" void native_tb321fu_tour_start(void);
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" bool native_tb321fu_tour_framed(void);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
@@ -431,6 +432,12 @@ uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y)
 {
     const tour::Step *step = __atomic_load_n(&touching, __ATOMIC_ACQUIRE);
     return step && tour::touchPlace(*step, now, *x, *y) ? tour::touchEvery(*step) : 0;
+}
+
+bool native_tb321fu_tour_framed(void)
+{
+    const tour::Step *step = __atomic_load_n(&touching, __ATOMIC_ACQUIRE);
+    return step && step->framed;
 }
 
 void native_tb321fu_tour_start(void)

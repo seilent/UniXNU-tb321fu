@@ -55,6 +55,7 @@ extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *i
 extern "C" int native_tb321fu_tasks_copy_thread(void);
 extern "C" void native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known, uint32_t waiting);
 extern "C" void native_tb321fu_tasks_event(int shown);
+extern "C" void native_touch_swap(void);
 extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired);
 extern "C" void native_tb321fu_tasks_swap_cores(void);
 extern "C" void native_tb321fu_tasks_swap_thread(int *pid, uint64_t *tid, int *state, uint32_t *hint,
@@ -553,6 +554,7 @@ void native_legacy_swap_validation_observed(bool accepted, unsigned reason, cons
         const bool known = native_adreno_fences(&submitted, &retired);
         const uint32_t waiting = native_legacy_swap_accepted_count - 1 - native_legacy_retirement_calls;
         native_tb321fu_tasks_swap_accepted(submitted, known, waiting);
+        native_touch_swap();
     } else {
         __atomic_fetch_add(&native_legacy_swap_rejected_count, 1, __ATOMIC_RELAXED);
         native_legacy_swap_rejected_reason = reason;

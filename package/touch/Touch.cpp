@@ -4,6 +4,7 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <kern/clock.h>
+#include <kern/sched_prim.h>
 #include <kern/thread.h>
 #include <libkern/OSKextLib.h>
 #include <libkern/c++/OSMetaClass.h>
@@ -26,6 +27,9 @@ static_assert(sizeof(IOHIDDevice) == TB321FU_HID_DEVICE_SIZE, "IOHIDDevice as th
 extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
+extern "C" bool native_tb321fu_tour_framed(void);
+extern "C" void native_tb321fu_tasks_report(int down);
+extern "C" void native_touch_swap(void);
 extern "C" unsigned native_legacy_turn(void);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" void native_tb321fu_touch_counts(uint32_t out[8]);
@@ -159,6 +163,8 @@ static uint32_t panelWidth, panelHeight;
 static Window gccVote, gccSe4, gccAhb, tlmm[kPinCount], se4, wrapper;
 static Gpi gpi;
 static Counts counts;
+static touch::Swaps swaps;
+static bool paced;
 static char uuid[40];
 static uint8_t *touchFirmware;
 static uint64_t apartMost;
@@ -939,7 +945,7 @@ static void tapLine(const touch::Tap &tap)
 }
 
 static void contactsUse(const touch::Frame &parsed, touch::Slots &slots, touch::Taps &taps, Tb321fuTouch *device,
-                        IOBufferMemoryDescriptor *report, unsigned &lines)
+                        IOBufferMemoryDescriptor *report, unsigned &lines, uint64_t at)
 {
     uint8_t bytes[touch::kReportBytes];
     const touch::Change change = touch::reportPack(slots, parsed, bytes);
@@ -964,9 +970,33 @@ static void contactsUse(const touch::Frame &parsed, touch::Slots &slots, touch::
         return;
     }
     memcpy(report->getBytesNoCopy(), bytes, sizeof(bytes));
-    if (device->handleReport(report, kIOHIDReportTypeInput, 0) == kIOReturnSuccess) {
+    const IOReturn status = at ? device->handleReportWithTime(at, report, kIOHIDReportTypeInput, 0)
+                               : device->handleReport(report, kIOHIDReportTypeInput, 0);
+    if (status == kIOReturnSuccess) {
         counts.reports++;
+        if (paced) {
+            native_tb321fu_tasks_report(slots.down != 0);
+        }
     }
+}
+
+static touch::Swaps swapsRead(void)
+{
+    const uint32_t count = __atomic_load_n(&swaps.count, __ATOMIC_ACQUIRE);
+    return {count, __atomic_load_n(&swaps.last, __ATOMIC_RELAXED)};
+}
+
+static void turnWait(const touch::Pace &pace)
+{
+    if (!pace.waiting) {
+        IOSleep(kPollMs);
+        return;
+    }
+    assert_wait_timeout(&swaps, THREAD_UNINT, touch::paceLeft(pace, uptimeMs(), kPollMs), NSEC_PER_MSEC);
+    if (swapsRead().count != pace.swaps) {
+        thread_wakeup(&swaps);
+    }
+    thread_block(nullptr);
 }
 
 static bool frameTake(const uint8_t *frame, touch::Frame &held)
@@ -1003,6 +1033,7 @@ static void touchLoop(uint32_t started, uint32_t product)
     touch::Taps taps = {};
     touch::Frame held = {}, whole = {};
     touch::Recovery recovery = {};
+    touch::Pace pace = {};
     uint16_t tourX = 0, tourY = 0;
     uint32_t tourAt = 0;
     bool toured = false;
@@ -1017,8 +1048,13 @@ static void touchLoop(uint32_t started, uint32_t product)
     if (PE_parse_boot_argn("tb321fu-touch-reset", &trialSeconds, sizeof(trialSeconds)) && trialSeconds) {
         trial.next = now + trialSeconds * 1000;
     }
+    uint32_t follow = 0;
+    if (PE_parse_boot_argn("tb321fu-touch-frame", &follow, sizeof(follow)) && follow == 1) {
+        __atomic_store_n(&paced, true, __ATOMIC_RELEASE);
+        note("tb321fu touch: moves follow the accepted frames, %u ms held at most\n", touch::kPaceMs);
+    }
     for (;;) {
-        IOSleep(kPollMs);
+        turnWait(pace);
         now = uptimeMs();
         const uint32_t status = mmioRead(tlmm[kIrq], kIntrStatus), level = mmioRead(tlmm[kIrq], kIo);
         if ((level & kIoIn) && !(io & kIoIn)) {
@@ -1050,15 +1086,25 @@ static void touchLoop(uint32_t started, uint32_t product)
         const bool due = !stopped && touch::recoveryDue(recovery, now);
         fresh = touch::recoveryLift(recovery, stopped, held) || fresh;
         const uint32_t every = native_tb321fu_tour_touch(now, &tourX, &tourY);
-        const bool touring = every != 0;
+        const bool touring = every != 0, framed = paced && (!touring || native_tb321fu_tour_framed());
+        const uint64_t taken = framed ? mach_absolute_time() : 0;
         if (fresh || touring != toured || (touring && now - tourAt >= every)) {
             whole = held;
             if (touring && whole.count < touch::kContacts) {
                 whole.contacts[whole.count++] = {(uint8_t)touch::kContacts, tourX, tourY};
             }
-            contactsUse(whole, slots, taps, device, report, lines);
+            const unsigned send = touch::paceFrame(pace, whole, framed, swapsRead(), now, taken);
+            if (send & touch::kSendHeld) {
+                contactsUse(pace.held, slots, taps, device, report, lines, pace.at);
+            }
+            if (send & touch::kSendFrame) {
+                contactsUse(whole, slots, taps, device, report, lines, taken);
+            }
             toured = touring;
             tourAt = now;
+        }
+        if (touch::paceDue(pace, swapsRead(), now)) {
+            contactsUse(pace.held, slots, taps, device, report, lines, pace.at);
         }
         if (due) {
             const bool good = reload(recovery.byte);
@@ -1551,6 +1597,16 @@ void native_tb321fu_touch_counts(uint32_t out[8])
     out[5] = counts.good;
     out[6] = counts.way;
     out[7] = static_cast<uint32_t>(counts.command);
+}
+
+void native_touch_swap(void)
+{
+    if (!__atomic_load_n(&paced, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    __atomic_store_n(&swaps.last, uptimeMs(), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&swaps.count, 1, __ATOMIC_RELEASE);
+    thread_wakeup(&swaps);
 }
 
 uint32_t native_tb321fu_touch_reports(void)

@@ -15,7 +15,7 @@ struct Step {
     uint32_t at, length, pass, every;
     int32_t x, y, toX, toY;
     Kind kind;
-    bool inside;
+    bool inside, framed;
     char name[kNameBytes];
 };
 
@@ -147,6 +147,11 @@ static inline bool lineTake(Cursor cursor, bool wide, Step &step)
             cursor.at++;
         }
         good = good && (cursor.at == cursor.end || numberTake(cursor, 100, step.every));
+        while (good && cursor.at < cursor.end && isBlank(*cursor.at)) {
+            cursor.at++;
+        }
+        step.framed = good && cursor.at < cursor.end;
+        good = good && (!step.framed || (wordTake(cursor, word) && wordIs(word, "frame")));
     } else {
         good = false;
     }
