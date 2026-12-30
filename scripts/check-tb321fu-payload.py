@@ -75,11 +75,13 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-touch-frame': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-wifi': (('1', '2', '3', *DRIVER_LEVELS), KEPT_STAGES[2:3]),
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
+            'tb321fu-xprotect': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'tb321fu-kernel-bypass': (('1',), KEPT_STAGES),
             'tb321fu-l3': (('0',), HOLD_STAGES),
             'tb321fu-small-cores': (('0',), HOLD_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
+ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:]}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
@@ -218,6 +220,8 @@ def argument_failures(arguments, stage):
         values.setdefault(name, []).append(value)
     wanted = expected(stage)
     optional = {name: wants for name, (wants, stages) in OPTIONAL.items() if stage in stages}
+    if stage == 'routine':
+        optional.update(ROUTINE)
     required = {name: wants for name, pairs in REQUIRED.items() for wants, stages in pairs if stage in stages}
     allowed = {'-v', 'vc-text', *wanted, *optional, *required, 'autoreset'} | (
         {'uefi-watchdog-hang'} if stage == '3' else {'-noprogress'} if stage in HOLD_STAGES else set())
@@ -242,6 +246,8 @@ def argument_failures(arguments, stage):
         failures.append('-noprogress takes no value and stands in place of -v')
     if 'tb321fu-wifi-hang' in values and values.get('tb321fu-wifi') != ['1']:
         failures.append('tb321fu-wifi-hang without tb321fu-wifi=1')
+    if 'tb321fu-xprotect' in values and values.get('tb321fu-wifi') != ['8']:
+        failures.append('tb321fu-xprotect without tb321fu-wifi=8')
     if values.get('tb321fu-tour') == ['5'] and 'fb-turn' not in values:
         failures.append('tb321fu-tour=5 needs fb-turn, since its places are those of the turned display')
     if stage == 'routine' and values.get('vsync') == ['120'] and 'vsync-fixed' not in values:

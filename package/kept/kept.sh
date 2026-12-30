@@ -1177,6 +1177,60 @@ lease_note() {
     note "lease yes at $(($(/bin/date +%s) - boot)) s"
 }
 
+port_note() {
+    said=/private/var/db/tb321fu-ports
+    /bin/rm -f "$said"
+    (umask 077 && exec /usr/sbin/lsof +c 0 -nP -i -sTCP:LISTEN -F cPn >"$said" 2>/dev/null) &
+    bounded "$!" 15
+    rc=$?
+    for kind in TCP UDP; do
+        note "open ports, $kind, lsof rc $rc: $(/usr/bin/awk -v kind="$kind" '
+            /^c/ { name = substr($0, 2) }
+            /^P/ { mine = substr($0, 2) == kind }
+            /^n/ && mine && !/->/ {
+                port = $0; sub(/.*:/, "", port)
+                local = /^n(127\.|\[::1\]:)/
+                if (port !~ /^[0-9]+$/ || seen[name, port, local]++) next
+                if (local) { own++; next }
+                if (!(name in ports)) order[++names] = name
+                ports[name] = ports[name] " " port; count++
+            }
+            END {
+                printf "%d for other devices, %d for this one alone", count, own
+                for (n = 1; n <= names; n++) list = list (n == 1 ? "; " : ", ") order[n] ports[order[n]]
+                if (length(list) > 300) {
+                    list = substr(list, 1, 300)
+                    sub(/,? [^ ]*$/, " and more", list)
+                }
+                print list
+            }' "$said")"
+    done
+    /bin/rm -f "$said"
+}
+
+xprotect_note() {
+    if [ -z "$(/usr/sbin/ipconfig getoption en0 lease_time 2>/dev/null)" ]; then
+        note 'xprotect, not run, no lease'
+        return
+    fi
+    wait_until 180
+    if [ "$(($(/bin/date +%s) - boot))" -gt 220 ]; then
+        note 'xprotect, not run, a late lease'
+        return
+    fi
+    said=/private/var/db/tb321fu-xprotect
+    for step in 'version 10' 'check 30' 'update 240' 'version 10'; do
+        /bin/rm -f "$said"
+        begun=$(/bin/date +%s)
+        (umask 077 && exec /usr/bin/xprotect "${step% *}" >"$said" 2>&1 </dev/null) &
+        bounded "$!" "${step#* }"
+        note "xprotect ${step% *}, rc $?, $(($(/bin/date +%s) - begun)) s: $(/usr/bin/paste -s -d ';' "$said" | /usr/bin/cut -c 1-250)"
+    done
+    /bin/rm -f "$said"
+    note "xprotect lists, KiB: $(/usr/bin/du -sk /private/var/protected/xprotect \
+        /Library/Apple/System/Library/CoreServices/XProtect.bundle 2>&1 | /usr/bin/tr '\t' ' ' | /usr/bin/paste -s -d ';' -)"
+}
+
 desk_note() {
     note "desktop, $1, $(($(/bin/date +%s) - boot)) s: $(/bin/ps -axwwo pid=,etime=,time=,comm= | /usr/bin/awk '
         { name = $4; sub(/.*\//, "", name) }
@@ -1335,7 +1389,10 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
     vnode_notes 120 1440 &
-    case $arguments in *" tb321fu-wifi=8 "*) lease_note 500 & ;; esac
+    case $arguments in
+    *" tb321fu-xprotect=1 "*) { lease_note 500; xprotect_note; } & ;;
+    *" tb321fu-wifi=8 "*) lease_note 500 & ;;
+    esac
     {
         wait_until 110
         stall_notes
@@ -1353,6 +1410,8 @@ if [ -z "$noted" ]; then
                 asset_note
                 case $arguments in
                 *" tb321fu-wifi=8 "*)
+                    wait_until 446
+                    port_note
                     wait_until 518
                     update_count downloads 40 10
                     asset_note

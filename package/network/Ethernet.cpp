@@ -4,6 +4,7 @@
 #include <libkern/OSKextLib.h>
 #include <libkern/c++/OSMetaClass.h>
 #include <kern/thread.h>
+#include <pexpert/pexpert.h>
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-anon-enum-enum-conversion"
 #define __PRIVATE_SPI__
@@ -12,6 +13,7 @@
 #include <IOKit/network/IONetworkMedium.h>
 #include <IOKit/network/IOOutputQueue.h>
 #include "Address.h"
+#include "LinkRule.h"
 #pragma clang diagnostic pop
 
 static_assert(sizeof(IOEthernetController) == TB321FU_ETHERNET_CONTROLLER_SIZE,
@@ -25,7 +27,6 @@ bool native_wifi_output(mbuf_t frame);
 }
 
 static const UInt64 kSpeed = 1000ULL * 1000 * 1000;
-static const uint32_t kEnabled = 1, kNoRadio = 2;
 
 class Tb321fuEthernet : public IOEthernetController {
     OSDeclareDefaultStructors(Tb321fuEthernet)
@@ -38,7 +39,7 @@ class Tb321fuEthernet : public IOEthernetController {
         uint32_t told;
         do {
             told = __atomic_load_n(&linkState, __ATOMIC_ACQUIRE);
-            if (told == kEnabled) {
+            if (network::linkShown(told)) {
                 setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, medium, kSpeed);
             } else {
                 setLinkStatus(kIONetworkLinkValid, nullptr);
@@ -66,22 +67,22 @@ public:
     }
     IOReturn enable(IONetworkInterface *) override
     {
-        __atomic_fetch_or(&linkState, kEnabled, __ATOMIC_ACQ_REL);
+        __atomic_fetch_or(&linkState, network::kEnabled, __ATOMIC_ACQ_REL);
         linkTell();
         return kIOReturnSuccess;
     }
     IOReturn disable(IONetworkInterface *) override
     {
-        __atomic_fetch_and(&linkState, ~kEnabled, __ATOMIC_ACQ_REL);
+        __atomic_fetch_and(&linkState, ~network::kEnabled, __ATOMIC_ACQ_REL);
         linkTell();
         return kIOReturnSuccess;
     }
     void linkSet(bool up)
     {
         if (up) {
-            __atomic_fetch_and(&linkState, ~kNoRadio, __ATOMIC_ACQ_REL);
+            __atomic_fetch_and(&linkState, ~network::kNoRadio, __ATOMIC_ACQ_REL);
         } else {
-            __atomic_fetch_or(&linkState, kNoRadio, __ATOMIC_ACQ_REL);
+            __atomic_fetch_or(&linkState, network::kNoRadio, __ATOMIC_ACQ_REL);
         }
         linkTell();
     }
@@ -124,6 +125,10 @@ bool Tb321fuEthernet::start(IOService *provider)
 {
     if (!IOEthernetController::start(provider)) {
         return false;
+    }
+    unsigned level = 0;
+    if (PE_parse_boot_argn("tb321fu-wifi", &level, sizeof(level))) {
+        linkState = network::linkFirst(level);
     }
     OSDictionary *media = OSDictionary::withCapacity(1);
     IONetworkMedium *automatic = IONetworkMedium::medium(IOMediumType(kIOMediumEthernetAuto), kSpeed);

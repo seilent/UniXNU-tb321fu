@@ -103,10 +103,40 @@ static void links ()
   }
 }
 
+static void ends ()
+{
+  using network::LinkStep;
+  using network::linkFirst;
+  using network::linkShown;
+  using network::linkStep;
+  const uint32_t enabled = network::kEnabled, silent = network::kNoRadio;
+  for (unsigned level = 0; level < 10; level++) {
+    const bool radio = level >= 6;
+    uint32_t state = linkFirst (level);
+    assert (!linkShown (state));
+    state |= enabled;
+    assert (linkShown (state) == !radio);
+    if (!radio) {
+      continue;
+    }
+    assert (linkStep (0, false, true, true) == LinkStep::None && !linkShown (state));
+    assert (linkStep (network::kLinkUp, false, true, true) == LinkStep::None && !linkShown (state));
+    assert (linkStep (network::kLinkUp, false, false, false) == LinkStep::Wait && !linkShown (state));
+    assert (linkStep (network::kLinkUp, false, false, true) == LinkStep::Up);
+    state &= ~silent;
+    assert (linkShown (state) && !linkShown (state & ~enabled));
+    assert (linkStep (0, true, true, true) == LinkStep::Down);
+    state |= silent;
+    assert (!linkShown (state) && !linkShown ((state & ~enabled) | enabled));
+  }
+}
+
 int main ()
 {
   lists ();
   links ();
+  ends ();
   puts ("PASS: frames: 200000 steps on a frame list against a plain queue, none lost without a count; a join "
-        "raises en0 only after both settings notes, and the end of the driver takes it down");
+        "raises en0 only after both settings notes, en0 has no link before it and after a failed start, and the end of "
+        "the driver takes it down");
 }

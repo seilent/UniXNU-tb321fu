@@ -11,6 +11,8 @@
 
 using namespace tb321fu;
 
+static_assert(network::kRadioLevel == WIFI_STATION, "the first level that has a station");
+
 extern "C" int native_tb321fu_note(const char *text);
 extern "C" bool native_ethernet_link(bool up);
 extern "C" void native_ethernet_input(mbuf_t chain);

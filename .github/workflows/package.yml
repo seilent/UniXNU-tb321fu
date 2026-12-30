@@ -382,9 +382,11 @@ jobs:
               for stage, right in (('7u', table is None), ('7v', takes), *((stage, takes) for stage in check.HOLD_STAGES)):
                   if bool(check.outside_failures(blob, stage)) == right:
                       raise SystemExit(f'the payload check {"refuses" if right else "takes"} {table} at stage {stage}')
-          wanted = [len(check.firmware_wanted('7y-restart', lines)) for lines in (
-              ['-v'], ['-v tb321fu-wifi=3'], ['-v tb321fu-wifi=4 smp=1'], ['-v', 'tb321fu-wifi=8'], ['xtb321fu-wifi=4'])]
-          if wanted != [4, 4, 7, 7, 4]:
+          wanted = [len(check.firmware_wanted(stage, lines)) for stage, lines in (
+              ('7y-restart', ['-v']), ('7y-restart', ['-v tb321fu-wifi=3']), ('7y-restart', ['-v tb321fu-wifi=4 smp=1']),
+              ('7y-restart', ['-v', 'tb321fu-wifi=8']), ('7y-restart', ['xtb321fu-wifi=4']), ('routine', ['-noprogress']),
+              ('routine', ['-noprogress tb321fu-wifi=8']))]
+          if wanted != [4, 4, 7, 7, 4, 4, 7]:
               raise SystemExit(f'the payload check asks for {wanted} firmware files with and without a Wi-Fi driver level')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
           for stage, cores, other, plain in (('7w-first', '124', '380', True), ('7w', '380', '124', True),
@@ -446,9 +448,13 @@ jobs:
               wrong.append({**given, 'tb321fu-desk-end': '0'})
               wifi = {**given, 'tb321fu-wifi': '1'}
               up = [{**given, 'tb321fu-wifi': level} for level in ('2', '3', '4', '5', '6', '7', '8')]
-              (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, *up])
+              (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, *up[:-1]])
+              (right if stage in ('7y-restart', 'routine') else wrong).append(up[-1])
               wrong += [{**given, 'tb321fu-wifi': '9'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
                         *({**line, 'tb321fu-wifi-hang': '1'} for line in up)]
+              listed = {**up[-1], 'tb321fu-xprotect': '1'}
+              (right if stage == '7y-restart' else wrong).append(listed)
+              wrong += [{**listed, 'tb321fu-xprotect': '0'}, {**listed, 'tb321fu-wifi': '7'}, {**given, 'tb321fu-xprotect': '1'}]
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}
@@ -809,6 +815,8 @@ jobs:
           for pin in check.WIFI_FIRMWARE:
               (wireless / Path(pin[0]).name).write_bytes(b'other')
           blobs['kept with Wi-Fi firmware'] = (*stays, 'firmware', wireless)
+          blobs['routine with Wi-Fi firmware'] = (*plain, 'firmware', wireless)
+          blobs['routine with Wi-Fi firmware and no awake job'] = (*agents, 'firmware', wireless)
           for name, pairs in blobs.items():
               runtime.script('addon-add-dir.py', shims, work / 'hold.bin', *pairs)
               blobs[name] = (work / 'hold.bin').read_bytes()
@@ -820,13 +828,19 @@ jobs:
                   if (not refused) != (name == own):
                       raise SystemExit(f'stage {stage} with the addon "{name}": {refused}')
           others = tuple((*pin[:2], 5, hashlib.sha256(b'other').hexdigest()) for pin in check.WIFI_FIRMWARE)
-          for name, pins, takes in (('kept with Wi-Fi firmware', others, True),
-                                    ('kept with Wi-Fi firmware', check.WIFI_FIRMWARE, False), ('kept', others, False),
-                                    ('kept with Wi-Fi firmware', (*others[:2], (*others[2][:3], '0' * 64)), False)):
-              refused = check.shim_failures(blobs[name], trust, True, firmware=pins, awake=True,
-                                            hold=check.HOLD_FILES['7y-restart'])[0]
+          for stage, name, pins, takes in (
+                  ('7y-restart', 'kept with Wi-Fi firmware', others, True),
+                  ('7y-restart', 'kept with Wi-Fi firmware', check.WIFI_FIRMWARE, False),
+                  ('7y-restart', 'kept', others, False),
+                  ('7y-restart', 'kept with Wi-Fi firmware', (*others[:2], (*others[2][:3], '0' * 64)), False),
+                  ('routine', 'routine with Wi-Fi firmware', others, True),
+                  ('routine', 'routine with Wi-Fi firmware', check.WIFI_FIRMWARE, False),
+                  ('routine', 'routine', others, False),
+                  ('routine', 'routine with Wi-Fi firmware and no awake job', others, False)):
+              refused = check.shim_failures(blobs[name], trust, stage in check.LOG_STAGES, firmware=pins, awake=True,
+                                            hold=check.HOLD_FILES[stage])[0]
               if (not refused) != takes:
-                  raise SystemExit(f'the payload check with Wi-Fi firmware pins and the addon "{name}": {refused}')
+                  raise SystemExit(f'stage {stage} with Wi-Fi firmware pins and the addon "{name}": {refused}')
           if any(not check.shim_failures(blobs[name], trust, True, awake=True, tour=scripted)[0]
                  for name in ('kept', 'load', 'routine') for scripted in (False, True)):
               raise SystemExit('the payload check takes the jobs of a kept store at another stage')
@@ -1240,7 +1254,8 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note update_count asset_note lease_note vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note update_count asset_note lease_note port_note xprotect_note vnode_notes desk_note \
+            desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
             s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g
@@ -1343,6 +1358,53 @@ jobs:
             NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
             tail -n 1 "$work/notes"
           }
+          python3 -c 'import socket, time
+          seen, own = socket.create_server(("", 47111)), socket.create_server(("127.0.0.1", 47113))
+          other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+          other.bind(("", 47112))
+          time.sleep(60)' &
+          process=$!
+          sleep 3
+          sed 's/ 300)/ 30000)/; s/%\.400s/%.30000s/' "$work/assets.sh" >"$work/ports.sh"
+          NOTES=$work/live-notes sh -c '. "$1"; port_note' notes "$work/ports.sh"
+          kill "$process"
+          tail -n 2 "$work/live-notes" | tee "$work/live-ports"
+          rows='kern\.tb321fu_note=kept, open ports,' ports='[1-9][0-9]* for other devices, [0-9]+ for this one alone;.* '
+          grep -Eqx "$rows TCP, lsof rc [01]: ${ports}47111([ ,].*)?" "$work/live-ports"
+          grep -Eqx "$rows UDP, lsof rc [01]: ${ports}47112([ ,].*)?" "$work/live-ports"
+          [ "$(grep -c 47113 "$work/live-ports" || true)" = 0 ]
+          printf '%s\n' "printf '%s\\n' p1 cone f3 PTCP 'n*:22' f4 PTCP 'n[::]:22' f5 PTCP 'n10.0.0.2:22->10.0.0.9:4' \\" \
+            "  f6 PUDP 'n*:*' f7 PUDP 'n*:5353' p2 'ctwo words' f3 PTCP 'n127.0.0.1:631' f4 PTCP 'n[::1]:631' \\" \
+            "  f5 PTCP 'n10.0.0.2:7000' f6 PTCP 'n*:7001' f7 PUDP 'n10.0.0.2:68->10.0.0.9:67' f8 PICMP 'n*:1'" >"$work/lsof"
+          sed "s#/usr/sbin/lsof#sh $work/lsof#" "$work/notes.sh" >"$work/ports.sh"
+          NOTES=$work/notes sh -c '. "$1"; port_note' notes "$work/ports.sh"
+          rows='kern.tb321fu_note=kept, open ports,'
+          printf '%s\n' "$rows TCP, lsof rc 0: 3 for other devices, 1 for this one alone; one 22, two words 7000 7001" \
+            "$rows UDP, lsof rc 0: 1 for other devices, 0 for this one alone; one 5353" | diff - <(tail -n 2 "$work/notes")
+          printf '%s\n' 'echo cone; echo PTCP; for port in $(seq 10001 10100); do echo "n*:$port"; done' >"$work/lsof"
+          NOTES=$work/notes sh -c '. "$1"; port_note' notes "$work/ports.sh"
+          printf '%s\n' "$rows TCP, lsof rc 0: 100 for other devices, 0 for this one alone; one $(seq -s ' ' 10001 10049 |
+            sed 's/ $//') and more" | diff - <(tail -n 2 "$work/notes" | sed -n 1p)
+          /usr/bin/xprotect help || true
+          /usr/bin/xprotect version || true
+          echo 'case $1 in version) echo "Version: 7"; echo "Installed: x" ;; check) echo none; exit 3 ;; update) sleep 2; echo done ;; esac' \
+            >"$work/xprotect"
+          echo '[ -z "$LEASE" ] || echo 3600' >"$work/ipconfig"
+          sed "s#/usr/bin/xprotect#sh $work/xprotect#; s#/usr/sbin/ipconfig#sh $work/ipconfig#" "$work/notes.sh" >"$work/lists.sh"
+          : >"$work/lists"
+          for lease in ',200' 'yes,300' 'yes,200'; do
+            LEASE=${lease%,*} NOTES=$work/lists boot=$(date -v-"${lease#*,}"S +%s) sh -c '. "$1"; xprotect_note' notes "$work/lists.sh"
+          done
+          cat "$work/lists"
+          rows='kern\.tb321fu_note=kept, xprotect' version='version, rc 0, [0-9] s: Version: 7;Installed: x'
+          printf '%s\n' "$rows, not run, no lease" "$rows, not run, a late lease" "$rows $version" "$rows check, rc 3, [0-9] s: none" "$rows update, rc 0, [0-9] s: done" \
+            "$rows $version" "$rows lists, KiB: .+" >"$work/wanted"
+          [ "$(grep -c . "$work/lists")" = 7 ]
+          line=0
+          while IFS= read -r row; do
+            line=$((line + 1))
+            sed -n "${line}p" "$work/lists" | grep -Eqx "$row"
+          done <"$work/wanted"
           rows='kern.tb321fu_note=kept, containers:' none='gone 0, other inode 0'
           [ "$(row container_note)" = "$rows 5 now, 0 at the last start, $none, new 5, errors 0, folders 3" ]
           mv "$home/Containers/one" "$work/one"

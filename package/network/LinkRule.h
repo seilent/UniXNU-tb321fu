@@ -4,8 +4,19 @@
 
 namespace network {
 
+static const uint32_t kEnabled = 1, kNoRadio = 2, kRadioLevel = 6;
 static const uint32_t kLinkDown = 1, kLinkUp = 2;
 static const uint32_t kUpdatesRead = 1, kSwitchesRead = 2, kSettingsRead = kUpdatesRead | kSwitchesRead;
+
+static inline uint32_t linkFirst(uint32_t level)
+{
+    return level >= kRadioLevel ? kNoRadio : 0;
+}
+
+static inline bool linkShown(uint32_t state)
+{
+    return state == kEnabled;
+}
 
 enum class LinkStep { None, Wait, Down, Up };
 
