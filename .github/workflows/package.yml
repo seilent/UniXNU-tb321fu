@@ -1264,6 +1264,10 @@ jobs:
           mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
           sed -i '' "s#/Users/\* /private/var/root#$work/home/* $work/root#; s#/private/var/db/tb321fu-#$work/tb321fu-#
             s#/usr/bin/log show#sh $work/log#; s#bounded \"\$!\" 108#bounded \"\$!\" 3#" "$work/notes.sh"
+          sed "s#sh $work/log#/usr/bin/log show#" "$work/notes.sh" >"$work/assets.sh"
+          NOTES=$work/live-notes boot=$(date -v-2M +%s) sh -c '. "$1"; asset_note' notes "$work/assets.sh"
+          tail -n 1 "$work/live-notes" | tee /dev/stderr |
+            grep -E 'assets to [0-9]+ s: log show rc (0|137|143), reader rc 0, .*; downloads begun [0-9]+ by the service' >/dev/null
           row() {
             NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
             tail -n 1 "$work/notes"
@@ -1631,13 +1635,33 @@ jobs:
             )%@: Failed to start downloading updates. Error: %@" \
             "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" "$rows $texts" |
             diff - <(sed '1d; s/^kern\.tb321fu_note=kept, updates to [0-9]* s: //' "$work/notes")
+          {
+            echo "cat <<'LOG'"
+            daemon=/usr/libexec/mobileassetd service=/a/com.apple.MobileAsset.DownloadService.Builtin
+            logged() {
+              entry "$1.000000" Default /a/M "$3$4" "$3$5" "$2" com.apple.mobileassetd
+            }
+            managed='managed asset download | assetType:' type='%{public}@'
+            logged 45 "$daemon" "[StartDownload]: Starting service $managed" com.apple.MobileAsset.Font7 "$type"
+            logged 46 "$service" 'Starting download for task | ' 'Client:Ann' 'Client:%{public}@'
+            logged 46 "$service" '[Manager]: Started download for task | ' 'URL:https://one.example/ann' "URL:$type"
+            logged 47 "$daemon" "[StartDownload]: Starting daemon $managed" com.apple.MobileAsset.Font7 "$type"
+            logged 48 "$daemon" "[StartDownload]: Starting service $managed" com.apple.MobileAsset.Siri-One "$type"
+            logged 49 "$service" '[Progress]: Forwarding progress(first event) | ' Ann "$type"
+            logged 49 "$daemon" '[Progress]: Forwarding progress(first event) | ' Ann "$type"
+            logged 50 "$service" '[Manager]: Download for task completed successfully(Skipping move) | ' Ann "$type"
+            logged 51 "$daemon" 'Catalog Download Started with taskID: ' 7 "$type"
+            logged 52 "$daemon" '[SU_PREFS] Background download allowed: ' 'YES  automaticCheckEnabled: YES dataInstall: NO' \
+              "$type  automaticCheckEnabled: $type dataInstall: $type"
+            echo LOG
+          } >"$work/log"
           export TZ=UTC
           NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
             sh -c '. "$1"; asset_note' notes "$work/notes.sh"
           tail -n 1 "$work/notes"
           [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s:/:/')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 1, $(
-            )2 MiB, errors 0; 13 messages, 4 name a download in 4 kinds; 47 s x1 suhelperd: download to %@; 50 s x1 softwareupdated: $(
-            )%@: Failed to start downloading updates. Error: %@" ]
+            )2 MiB, errors 0; downloads begun 1 by the service, 1 by mobileassetd; service with bytes 1, done 1, lists 1; $(
+            )background download allowed YES, check YES, data NO; types 2, Font7 x2, Siri-One x1" ]
           unset TZ
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           rows='kern.tb321fu_note=kept, container deletions:'

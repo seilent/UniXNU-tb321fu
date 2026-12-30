@@ -1959,27 +1959,28 @@ messages. The lists of settings and updates that a check reads from Apple do not
 files over 1 MiB in macOS's folders for updates, documentation and settings left out, and how many folders could not be
 read. One more note has the fixed text of the first three kinds that were counted. The first six kinds of all messages
 on checks and installs follow with their fixed text. The five settings for updates do not cover what `mobileassetd`
-fetches: models for Siri and Apple Intelligence, fonts and wallpapers. One note has the number of its messages, how many
-of them name a download, the two most frequent kinds of those, and the number and size of the files made in this boot in
-`/System/Library/AssetsV2` and in the two folders for moving wallpapers. The return code of `find` in it is 1 when one
-of the folders is missing. With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it counts both once
-more at 518 s, after the last scroll of `wide.txt` and before the restart. When that note is missing, the start says
-nothing about the time after the first count. With `tb321fu-wifi=8` it also notes `lease yes` with the uptime of the
-first DHCP lease or, at 500 s, `lease no`, with no address. The notes are written at most once in a boot: a job that
-launchd starts again writes only how the desktop is then and a minute later, for the first two such starts, which it
-counts with `again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from
-`launchctl print` the state, the number of starts and the last end of the first two, with the processor time of audiomxd
-and configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with
-`launchctl reboot logout`, then ends WindowServer with SIGKILL at 360, 420 and 480 s, to show whether macOS comes back
-to its login window and draws it whole. It notes the same before the log out, 45 s after each step and at 555 s. Before
-the last kill it asks launchd for `NATIVE_METAL_DISABLE_UBWC=1` in the environment of WindowServer, with which the Metal
-bundle leaves its textures uncompressed, and a note tells whether launchd and the new process name it, and whether macOS
-shows the other variables of that process at all. An image for this argument needs `fb-turn` and `tb321fu-tour=3` and
-takes `tour/ends.txt` as its `wide.txt`, which only takes a picture before and after each step. The job restarts at 570
-s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from
-2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780
-s, with 6 it restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does
-nothing without one of those arguments.
+fetches: models for Siri and Apple Intelligence, fonts and wallpapers. One note has how many downloads its download
+service and it itself began, how many of the service's got bytes and how many are done, how many lists of assets it
+fetched, whether it takes a download in the background as allowed, the four most frequent types of asset, and the number
+and size of the files made in this boot in `/System/Library/AssetsV2` and in the two folders for moving wallpapers. The
+return code of `find` in it is 1 when one of the folders is missing. With `tb321fu-load=1` it does none of this, and
+with `tb321fu-wifi=8` it counts both once more at 518 s, after the last scroll of `wide.txt` and before the restart.
+When that note is missing, the start says nothing about the time after the first count. With `tb321fu-wifi=8` it also
+notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no address. The notes are
+written at most once in a boot: a job that launchd starts again writes only how the desktop is then and a minute later,
+for the first two such starts, which it counts with `again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer,
+loginwindow and logind run, and from `launchctl print` the state, the number of starts and the last end of the first
+two, with the processor time of audiomxd and configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to
+log the user out with `launchctl reboot logout`, then ends WindowServer with SIGKILL at 360, 420 and 480 s, to show
+whether macOS comes back to its login window and draws it whole. It notes the same before the log out, 45 s after each
+step and at 555 s. Before the last kill it asks launchd for `NATIVE_METAL_DISABLE_UBWC=1` in the environment of
+WindowServer, with which the Metal bundle leaves its textures uncompressed, and a note tells whether launchd and the new
+process name it, and whether macOS shows the other variables of that process at all. An image for this argument needs
+`fb-turn` and `tb321fu-tour=3` and takes `tour/ends.txt` as its `wide.txt`, which only takes a picture before and after
+each step. The job restarts at 570 s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of
+uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or
+5 it restarts or shuts down at 780 s, with 6 it restarts at 1570 s, when the menu of the test script did not. The
+package run checks that the job does nothing without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25

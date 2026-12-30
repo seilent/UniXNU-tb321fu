@@ -1102,15 +1102,36 @@ asset_note() {
         { errors++ }
         END { printf "%d, %d MiB, errors %d", files, bytes / 1048576, errors }' "$said")"
     (umask 077 && exec /usr/bin/log show --info --start "$since" --style ndjson \
-        --predicate "process == 'mobileassetd'" >"$said" 2>&1) &
+        --predicate "process IN {'mobileassetd', 'com.apple.MobileAsset.DownloadService.Builtin'} AND $(
+            )(formatString CONTAINS '[StartDownload]: Starting ' OR formatString CONTAINS 'progress(first event)' $(
+            )OR formatString CONTAINS '[Manager]: Started download for task' OR formatString CONTAINS '[SU_PREFS]' $(
+            )OR formatString CONTAINS '[Manager]: Download for task completed successfully' $(
+            )OR formatString CONTAINS 'Catalog Download Started')" >"$said" 2>&1) &
     bounded "$!" 25
     rc=$?
     (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
         function run(given) {
-            const rows = read(given[0], given[1]), own = rows.filter((row) => /download/i.test(fixedOf(row)))
-            const kinds = kindsOf(own, (row) => short(program(row), 20), fixedText, codeText)
-            const most = kinds.slice().sort((one, two) => two.times - one.times).slice(0, 2)
-            console.log(`+ ${rows.length} messages, ${own.length} name a download in ${kinds.length} kinds` + told(most))
+            const rows = read(given[0], given[1]), from = "com.apple.MobileAsset.DownloadService.Builtin"
+            const having = (text, by) => rows.filter((row) =>
+                String(row.formatString).includes(text) && (!by || program(row) === by))
+            const daemon = having("[StartDownload]: Starting daemon managed asset download")
+            const typed = [...daemon, ...having("[StartDownload]: Starting service managed asset download")]
+            const types = new Map()
+            for (const row of typed) {
+                const found = String(row.eventMessage).match(/com\.apple\.MobileAsset\.([\w.-]+)/)
+                const type = found ? found[1] : "no type"
+                types.set(type, (types.get(type) || 0) + 1)
+            }
+            const most = [...types].sort((one, two) => two[1] - one[1]).slice(0, 4)
+            const wish = having("[SU_PREFS] Background download allowed").map((row) => String(row.eventMessage).match(
+                /allowed: (\w+) +automaticCheckEnabled: (\w+) +dataInstall: (\w+)$/)).filter((found) => found).pop()
+            const begun = having("[Manager]: Started download for task", from).length
+            console.log(`+ downloads begun ${begun} by the service, ${daemon.length} by mobileassetd; service with bytes ${
+                    having("progress(first event)", from).length}, done ${
+                    having("[Manager]: Download for task completed successfully", from).length}, lists ${
+                    having("Catalog Download Started").length}; background download allowed ${
+                    wish ? `${wish[1]}, check ${wish[2]}, data ${wish[3]}` : "not said"}; types ${
+                    types.size}${most.map(([type, times]) => `, ${short(type, 24)} x${times}`).join("")}`)
         }' "$said" "$boot" >"$said.text" 2>&1) &
     bounded "$!" 10
     note "assets to $until s: log show rc $rc, reader rc $?, $fresh; $(
