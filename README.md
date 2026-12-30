@@ -522,14 +522,19 @@ the kernel prints them all as `call-trace:` lines, so they are in the last part 
 skips its setup when the device tree calls the storage ephemeral, as this port's did (Payload).
 
 `tb321fu-exit-note.patch` gives `package/CallTrace.c` every process that ends. It notes the first ten that the kernel
-killed for memory, those killed as idle left out, and the first eight ends of WindowServer and loginwindow, whatever
-ended them: `ended at <n> s: <name> <pid>, status <n>, reason <n> code <n>, band <n>`. The status is that of `wait`, 0x9
-for SIGKILL. Reason 1 has the `JETSAM_REASON` number of XNU's `sys/kern_memorystatus.h` as its code: 1 to 17 for memory,
-except 3 for vnodes, and 100 for a limit of CPU time. Reason 2 is a signal with its number as the code, and 0 none. The
-band is the priority in which XNU looks for a process to kill. The kernel writes these notes itself, so they are there
-when the job of the notes was killed too. Past the 180th note they are only in the kernel log. In the first start with
-the load and 8 GiB (2026-12-31) WindowServer, loginwindow and that job ended in the part with large processes, no record
-says why, and loginwindow did not come back.
+killed for memory, those killed as idle left out, and the first eight ends of WindowServer, loginwindow and logind,
+whatever ended them: `ended at <n> s: <name> <pid>, status <n>, reason <n> code <n>, band <n>`. The status is that of
+`wait`, 0x9 for SIGKILL. Reason 1 has the `JETSAM_REASON` number of XNU's `sys/kern_memorystatus.h` as its code: 1 to 17
+for memory, except 3 for vnodes, and 100 for a limit of CPU time. Reason 2 is a signal with its number as the code, and
+0 none. The band is the priority in which XNU looks for a process to kill. The kernel writes these notes itself, so they
+are there when the job of the notes was killed too. Past the 180th note they are only in the kernel log. In the first
+start with the load and 8 GiB (2026-12-31) WindowServer, loginwindow and that job ended in the part with large
+processes, no record says why, and loginwindow did not come back. In 27.3's code `logind` starts loginwindow. When
+loginwindow ends, `logind` starts it again, with no second try when that start fails. When `logind` itself ends, launchd
+starts it again, and the file `/var/run/com.apple.logind.didRunThisBoot` tells it that this is not the first start of
+the boot: it then waits for the loginwindow processes that still run and starts no new one, even when none runs. When
+both end together, no login window comes back. My guess is that this happened in that start: the log does not show
+whether `logind` ended. `tb321fu-no-jetsam.patch` takes away the memory kills that are the likely cause.
 
 macOS also takes some reports from a process that lives on: XNU copies the process, which stops only for the copy, and
 hands the copy to `ReportCrash`. `tb321fu-corpse-cause.patch` prints a `tb321fu corpse:` line before each try, also one
@@ -1944,14 +1949,14 @@ before the restart. When that note is missing, the start says nothing about the 
 `tb321fu-wifi=8` it also notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no
 address. The notes are written at most once in a boot: a job that launchd starts again writes only how the desktop is
 then and a minute later, for the first two such starts, which it counts with `again` lines in
-`/Users/Shared/tb321fu-kept`: whether WindowServer and loginwindow run, and from `launchctl print` the state, the number
-of starts and the last end of each. With `tb321fu-desk-end=1` the job ends WindowServer with SIGKILL at 300 s and notes
-the same before it and at 305, 320, 360 and 395 s, to show whether macOS comes back to its login window. When no desktop
-comes back, the test script cannot restart from the menu, and the job restarts at 780 s. With `uefi-watchdog-hang=` it
-writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with
-`tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it
-restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing without
-one of those arguments.
+`/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from `launchctl print` the state,
+the number of starts and the last end of the first two. With `tb321fu-desk-end=1` the job ends WindowServer with SIGKILL
+at 300 s and notes the same before it and at 305, 320, 360 and 395 s, to show whether macOS comes back to its login
+window. When no desktop comes back, the test script cannot restart from the menu, and the job restarts at 780 s. With
+`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
+on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
+6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing
+without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25
@@ -1999,14 +2004,15 @@ log's slots gives the bytes removed, the files left, the way and the mark, and a
 same job turns macOS's automatic updates off once for each Data, since an update of macOS would replace the system this
 port is made for. The job writes `false` to five settings of `/Library/Preferences/com.apple.SoftwareUpdate.plist`:
 download, installs of macOS, of critical updates, of configuration data and of Background Security Improvements. The
-setting for the check itself, `AutomaticCheckEnabled`, was missing at the first read after the writes in a start of 27.3
-(2026-12-31), while these five stayed, so macOS may still ask Apple for updates by itself. The job does not write that
-setting. The file `/private/var/db/tb321fu-updates` marks this as done, and with the mark the job changes no setting
-again. macOS shows its update settings in System Settings, and one turned on there later stays on. Every start reads the
-five values from the file and notes `once, updates read:` with them and the number of those that are on. A setting
-missing from the file counts as on. With `tb321fu-wifi=8` the kernel takes `en0`'s link up after a join only once this
-note is there (Kernel). When a value could not be turned off the first time, the note begins `once, updates not read:`
-and the link stays down. Every addon of a package run carries the job, and stages 7p-first to 7x require it (Payload).
+setting for the check itself, `AutomaticCheckEnabled`, has no effect: 27.3 removes it from the file and takes the check
+as on. Only Apple's internal builds have a setting that can change that. The job does not write `AutomaticCheckEnabled`,
+and macOS still asks Apple for updates by itself. The file `/private/var/db/tb321fu-updates` marks the five settings as
+written, and with the mark the job changes no setting again. macOS shows its update settings in System Settings, and one
+turned on there later stays on. Every start reads the five values from the file and notes `once, updates read:` with
+them and the number of those that are on. A setting missing from the file counts as on. With `tb321fu-wifi=8` the kernel
+takes `en0`'s link up after a join only once this note is there (Kernel). When a value could not be turned off the first
+time, the note begins `once, updates not read:` and the link stays down. Every addon of a package run carries the job,
+and stages 7p-first to 7x require it (Payload).
 
 ## Boot image
 

@@ -39,7 +39,7 @@ void native_exit_note(proc_t p, int status);
 extern int native_tb321fu_note(const char *text);
 
 static const char traced[] = "usermanagerd";
-static const char *const desktop[] = {"WindowServer", "loginwindow"};
+static const char *const desktop[] = {"WindowServer", "loginwindow", "logind"};
 static struct failed_call *calls;
 static struct failed_lookup *lookups;
 static unsigned call_count, lookup_count, kill_count, desktop_count;

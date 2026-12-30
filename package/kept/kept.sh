@@ -1024,7 +1024,7 @@ lease_note() {
 desk_note() {
     note "desktop, $1, $(($(/bin/date +%s) - boot)) s: $(/bin/ps -axwwo pid=,etime=,comm= | /usr/bin/awk '
         { name = $3; sub(/.*\//, "", name) }
-        name == "WindowServer" || name == "loginwindow" { print name, $1, $2 }' | /usr/bin/paste -s -d , -)"
+        name == "WindowServer" || name ~ /^login(window|d)$/ { print name, $1, $2 }' | /usr/bin/paste -s -d , -)"
     said=/private/var/db/tb321fu-desk
     for job in loginwindow WindowServer; do
         /bin/rm -f "$said"
