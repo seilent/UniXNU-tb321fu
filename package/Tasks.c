@@ -289,7 +289,7 @@ tasks_waits_fold(struct tasks_waits *waits, const struct tb321fu_waker *one)
 }
 
 void
-native_tb321fu_tasks_report(int down)
+native_tb321fu_tasks_touched(int down)
 {
 	const uint64_t now = mach_absolute_time();
 	uint64_t none = 0;

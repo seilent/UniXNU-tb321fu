@@ -28,7 +28,7 @@ extern "C" volatile int native_legacy_meta_status;
 extern "C" volatile uint32_t native_legacy_swap_accepted_count;
 extern "C" uint32_t native_tb321fu_tour_touch(uint32_t now, uint16_t *x, uint16_t *y);
 extern "C" bool native_tb321fu_tour_framed(void);
-extern "C" void native_tb321fu_tasks_report(int down);
+extern "C" void native_tb321fu_tasks_touched(int down);
 extern "C" void native_touch_swap(void);
 extern "C" unsigned native_legacy_turn(void);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
@@ -975,7 +975,7 @@ static void contactsUse(const touch::Frame &parsed, touch::Slots &slots, touch::
     if (status == kIOReturnSuccess) {
         counts.reports++;
         if (paced) {
-            native_tb321fu_tasks_report(slots.down != 0);
+            native_tb321fu_tasks_touched(slots.down != 0);
         }
     }
 }
