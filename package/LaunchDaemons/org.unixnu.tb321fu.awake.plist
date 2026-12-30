@@ -98,15 +98,17 @@ assistants_off() {
         for name in 'assistant.support Assistant Enabled' 'assistant.support Dictation Enabled' \
             'assistant.public Dictation Enabled' 'CloudSubscriptionFeatures.optIn device' \
             ${account:+"CloudSubscriptionFeatures.optIn $account"}; do
-            rows=$((rows + 1)) file=$home/Library/Preferences/com.apple.${name%% *} key=${name#* }
+            rows=$((rows + 1)) domain=com.apple.${name%% *} key=${name#* }
+            file=$home/Library/Preferences/$domain
             setting "$file" "$key"
             if [ "$value" = none ] || { [ -z "$known" ] &amp;&amp; [ "$value" != false ]; }; then
-                for try in 1 2 3 4 5 6 7 8 9 10; do
-                    set -- /usr/bin/sudo -n -H -u "#$uid" /usr/bin/defaults write "$file" "$key" -bool false
-                    /bin/launchctl asuser "$uid" "$@" &gt;/dev/null 2&gt;&amp;1 || "$@"
-                    setting "$file" "$key"
-                    [ "$value" != false ] || break
-                    /bin/sleep 1
+                for way in "/bin/launchctl asuser $uid" '' "/bin/launchctl asuser $uid" ''; do
+                    $way /usr/bin/sudo -n -H -u "#$uid" /usr/bin/defaults write "$domain" "$key" -bool false
+                    for try in 1 2 3 4; do
+                        setting "$file" "$key"
+                        [ "$value" != false ] || break 2
+                        /bin/sleep 1
+                    done
                 done
                 if [ "$value" = false ]; then off=$((off + 1)); else missed=$((missed + 1)); fi
             fi

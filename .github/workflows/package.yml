@@ -1068,6 +1068,7 @@ jobs:
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' }}
         run: |
           set -euo pipefail
+          trap 'echo "line $LINENO failed: $BASH_COMMAND"' ERR
           work=$RUNNER_TEMP/kept
           mkdir -p "$work"
           for script in kept/kept.sh logstream/logstream.sh; do sh -n "device/package/$script"; done
@@ -1097,6 +1098,15 @@ jobs:
           { sed -n '/^prefs=/p; /^keys=/,/SplatEnabled/p; /^updates_read() {$/,/^}$/p; /^updates_off() {$/,/^}$/p' "$once/both.sh"; echo updates_off; } |
             sed "s#/Library/Preferences/#$prefs/#" >"$prefs/job.sh"
           sed 's#/usr/bin/defaults#false#' "$prefs/job.sh" >"$prefs/fails.sh"
+          same() {
+            [ "$1" != "$2" ] || return 0
+            printf 'line %s, wanted: %s\ngot: %s\n' "${BASH_LINENO[0]}" "$1" "$2"
+            for file in "$once"/tb321fu-* "$prefs"/*.plist ${own:+"$own".assistant.*.plist "$own".CloudSub*.plist}; do
+              ls -ld "$file" || true
+              [ ! -f "$file" ] || plutil -p "$file" || cat "$file"
+            done
+            return 1
+          }
           updates() {
             : >"$prefs/notes"
             NOTES=$prefs/notes sh "$prefs/$1.sh"
@@ -1106,32 +1116,37 @@ jobs:
             printf 'AutomaticDownload %s, AutomaticallyInstallMacOSUpdates %s, ' "$2" "$1"
             printf 'CriticalUpdateInstall %s, ConfigDataInstall %s, SplatEnabled %s' "$1" "$1" "${3:-$1}"
           }
-          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), 5 on, not turned off" ]
+          same "kern.tb321fu_note=once, updates not read: $(values none none), 5 on, not turned off" "$(updates fails)"
           [ ! -e "$once/tb321fu-updates" ]
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), 0 on, turned off" ]
+          same "kern.tb321fu_note=$read$(values false false), 0 on, turned off" "$(updates job)"
           [ -s "$once/tb321fu-updates" ]
           defaults write "$prefs/com.apple.SoftwareUpdate" AutomaticDownload -bool true
           sleep 3
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false true), 1 on, left as set" ]
+          same "kern.tb321fu_note=$read$(values false true), 1 on, left as set" "$(updates job)"
           defaults delete "$prefs/com.apple.SoftwareUpdate" SplatEnabled
           sleep 3
           for again in 1 2; do
-            [ "$(updates job)" = "kern.tb321fu_note=$read$(values false true none), 2 on, left as set" ]
+            same "kern.tb321fu_note=$read$(values false true none), 2 on, left as set" "$(updates job)"
             sleep 3
           done
           rm "$prefs/com.apple.SoftwareUpdate.plist"
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values none none), 5 on, left as set" ]
+          same "kern.tb321fu_note=$read$(values none none), 5 on, left as set" "$(updates job)"
           sleep 3
           [ ! -e "$prefs/com.apple.SoftwareUpdate.plist" ]
-          homes=$once/homes own=$once/homes/one/Library/Preferences/com.apple read='once, assistants read: '
-          mkdir -p "${own%/*}" "$homes/Shared"
+          homes=$once/homes own=$HOME/Library/Preferences/com.apple read='once, assistants read: '
+          mkdir -p "$homes/Shared"
+          rm -f "${own%/*}/MobileMeAccounts.plist"
+          for domain in assistant.support assistant.public CloudSubscriptionFeatures.optIn; do
+            defaults delete "com.apple.$domain" 2>/dev/null || true
+          done
+          sleep 3
           sudo chown root "$homes/Shared"
           grep -Fq "\"$read\"" device/package/Tour.cpp
           { sed -n '/^assistants=/p; /^setting() {$/,/^}$/p; /^assistants_off() {$/,/^}$/p' "$once/both.sh"; echo assistants_off; } |
-            sed "s#/Users/\*#$homes/*#; s#/sbin/ifconfig#sh $once/ifconfig#; s#sh $work/note \(-n \)*net#sh $once/traces \1net#" \
+            sed "s#/Users/\*#$HOME $homes/*#; s#/sbin/ifconfig#sh $once/ifconfig#; s#sh $work/note \(-n \)*net#sh $once/traces \1net#" \
               >"$prefs/switches.sh"
           sed 's#/usr/bin/sudo#false#' "$prefs/switches.sh" >"$prefs/held.sh"
-          sed "s#/Users/\*#$homes/Shared#; s#$homes/\*#$homes/Shared#" "$prefs/switches.sh" >"$prefs/nobody.sh"
+          sed "s#in $HOME $homes/\*#in $homes/Shared#" "$prefs/switches.sh" >"$prefs/nobody.sh"
           sudo /sbin/ifconfig feth77 create
           sudo /sbin/ifconfig feth77 expensive
           /sbin/ifconfig -v feth77 | grep 'eflags=.*EXPENSIVE'
@@ -1144,29 +1159,40 @@ jobs:
           switch() {
             plutil -extract "$2" raw -o - "$own.$1.plist"
           }
-          [ "$(updates nobody)" = 'kern.tb321fu_note=once, assistants not read: users 0, switches 0, on 0, turned off 0; en0 expensive yes, connections logged 0,0' ]
-          [ "$(updates held)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 4, on 4, turned off 0; en0 expensive yes, connections logged 0,0' ]
-          [ ! -e "$once/tb321fu-assistants" ]
-          defaults write "$own.assistant.support" 'Assistant Enabled' -bool true
+          switches() {
+            : >"$prefs/notes"
+            sudo env NOTES="$prefs/notes" sh "$prefs/$1.sh"
+            cat "$prefs/notes"
+          }
+          traced='; en0 expensive yes, connections logged 0,0'
+          told='kern.tb321fu_note=once, assistants not read: users'
+          same "$told 0, switches 0, on 0, turned off 0$traced" "$(switches nobody)"
+          same "$told 1, switches 4, on 4, turned off 0$traced" "$(switches held)"
+          same none "$(cat "$once/tb321fu-assistants" 2>/dev/null || echo none)"
+          defaults write com.apple.assistant.support 'Assistant Enabled' -bool true
           sleep 3
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 4, on 0, turned off 4; en0 expensive yes, connections logged 0,0" ]
-          [ "$(switch assistant.support 'Assistant Enabled') $(switch assistant.support 'Dictation Enabled') $(
-            )$(switch assistant.public 'Dictation Enabled') $(switch CloudSubscriptionFeatures.optIn device)" = 'false false false false' ]
-          [ "$(cat "$once/tb321fu-assistants")" = "$(id -u)" ]
-          defaults write "$own.assistant.support" 'Assistant Enabled' -bool true
+          same true "$(switch assistant.support 'Assistant Enabled')"
+          same "kern.tb321fu_note=${read}users 1, switches 4, on 0, turned off 4$traced" "$(switches switches)"
+          same 'false false false false' "$(switch assistant.support 'Assistant Enabled') $(switch assistant.support 'Dictation Enabled') $(
+            )$(switch assistant.public 'Dictation Enabled') $(switch CloudSubscriptionFeatures.optIn device)"
+          same "$(id -u)" "$(cat "$once/tb321fu-assistants")"
+          same "$(id -u)" "$(stat -f %u "$own.assistant.support.plist")"
+          defaults write com.apple.assistant.support 'Assistant Enabled' -bool true
           plutil -create xml1 "${own%/*}/MobileMeAccounts.plist"
           plutil -insert Accounts -json '[{"AccountDSID":"12345"}]' "${own%/*}/MobileMeAccounts.plist"
           sleep 3
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 1, turned off 1; en0 expensive yes, connections logged 0,0" ]
-          [ "$(switch assistant.support 'Assistant Enabled') $(switch CloudSubscriptionFeatures.optIn 12345)" = 'true false' ]
-          defaults write "$own.CloudSubscriptionFeatures.optIn" 12345 -bool true
+          same "kern.tb321fu_note=${read}users 1, switches 5, on 1, turned off 1$traced" "$(switches switches)"
+          same 'true false' "$(switch assistant.support 'Assistant Enabled') $(switch CloudSubscriptionFeatures.optIn 12345)"
+          defaults write com.apple.CloudSubscriptionFeatures.optIn 12345 -bool true
           sleep 3
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes, connections logged 0,0" ]
+          same "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0$traced" "$(switches switches)"
           mkdir "$homes/two"
-          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes, connections logged 0,0" ]
-          rm "$once/tb321fu-assistants"
+          same "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0$traced" "$(switches switches)"
+          rm -f "$once/tb321fu-assistants"
           mkdir "$once/tb321fu-assistants"
-          [ "$(updates switches)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 5, on 0, turned off 2; en0 expensive yes, connections logged 0,0' ]
+          same "$told 1, switches 5, on 0, turned off 2$traced" "$(switches switches)"
+          rm "${own%/*}/MobileMeAccounts.plist"
+          told='kern.tb321fu_note=once, dock icons:'
           login() {
             : >"$once/notes"
             : >"$once/order"
@@ -1175,36 +1201,36 @@ jobs:
             cat "$once/notes"
           }
           printf 12345 >"$icons"
-          [ "$(login)" = "awake -d -i; $told 0 bytes, 0 left, no app volume, not marked" ]
+          same "awake -d -i; $told 0 bytes, 0 left, no app volume, not marked" "$(login)"
           [ -f "$icons" ]
           [ ! -e "$once/tb321fu-dock-icons" ]
           echo app >"$once/app"
           chmod 555 "${icons%/*}"
-          [ "$(login)" = "awake -d -i; $told 0 bytes, 1 left, before the dock, not marked" ]
+          same "awake -d -i; $told 0 bytes, 1 left, before the dock, not marked" "$(login)"
           [ -f "$icons" ]
           [ ! -e "$once/tb321fu-dock-icons" ]
           chmod 755 "${icons%/*}"
-          [ "$(login '' 3)" = "awake -d -i; $told 5 bytes, 0 left, dock not looked up, not marked" ]
+          same "awake -d -i; $told 5 bytes, 0 left, dock not looked up, not marked" "$(login '' 3)"
           [ ! -e "$icons" ]
           [ ! -e "$once/tb321fu-dock-icons" ]
-          [ "$(login '' 1)" = "awake -d -i; $told 0 bytes, 0 left, before the dock, not marked" ]
+          same "awake -d -i; $told 0 bytes, 0 left, before the dock, not marked" "$(login '' 1)"
           [ ! -e "$once/tb321fu-dock-icons" ]
           printf 12345 >"$icons"
-          [ "$(login '' 1)" = "awake -d -i; $told 5 bytes, 0 left, before the dock, marked" ]
+          same "awake -d -i; $told 5 bytes, 0 left, before the dock, marked" "$(login '' 1)"
           [ ! -e "$icons" ]
           [ -s "$once/tb321fu-dock-icons" ]
           [ "$(tr '\n' ' ' <"$once/order")" = 'awake dock ' ]
           printf 12345 >"$icons"
-          [ "$(login)" = 'awake -d -i; ' ]
+          same 'awake -d -i; ' "$(login)"
           [ -f "$icons" ]
           rm "$icons"
           : >"$once/tb321fu-dock-icons"
           sleep 60 &
           dock=$!
-          [ "$(login "$dock")" = "awake -d -i; $told 0 bytes, 0 left, dock running without a file, not marked" ]
+          same "awake -d -i; $told 0 bytes, 0 left, dock running without a file, not marked" "$(login "$dock")"
           [ ! -s "$once/tb321fu-dock-icons" ]
           printf 12345 >"$icons"
-          [ "$(login "$dock" 0 again)" = "awake -d -i; $told 10 bytes, 0 left, the dock restarted, marked" ]
+          same "awake -d -i; $told 10 bytes, 0 left, the dock restarted, marked" "$(login "$dock" 0 again)"
           [ ! -e "$icons" ]
           [ -s "$once/tb321fu-dock-icons" ]
           [ "$(cut -c1 "$once/states" | tr -d '\nSR')" = T ]
@@ -1223,7 +1249,8 @@ jobs:
           rm -f "$work/notes"
           NOTES=$work/notes boot=$(date -v-1H +%s) sh -c '. "$1"; store_notes' notes "$work/notes.sh"
           cat "$work/notes"
-          [ "$(grep -c '^kern\.tb321fu_note=kept, ' "$work/notes")" = 4 ] && [ "$(grep -c . "$work/notes")" = 4 ]
+          [ "$(grep -c '^kern\.tb321fu_note=kept, ' "$work/notes")" = 4 ]
+          [ "$(grep -c . "$work/notes")" = 4 ]
           grep -Eqx "kern\.tb321fu_note=kept, data [0-9]+ KiB used, [0-9]+ free$slid" "$work/notes"
           rm "$work/notes"
           NOTES=$work/notes sh -c '. "$1"; memory_notes' notes "$work/notes.sh"
