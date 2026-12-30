@@ -1651,8 +1651,10 @@ jobs:
             logged 49 "$daemon" '[Progress]: Forwarding progress(first event) | ' Ann "$type"
             logged 50 "$service" '[Manager]: Download for task completed successfully(Skipping move) | ' Ann "$type"
             logged 51 "$daemon" 'Catalog Download Started with taskID: ' 7 "$type"
-            logged 52 "$daemon" '[SU_PREFS] Background download allowed: ' 'YES  automaticCheckEnabled: YES dataInstall: NO' \
-              "$type  automaticCheckEnabled: $type dataInstall: $type"
+            logged 44 "$daemon" 'Background updates ' 'are allowed' '%{public}s allowed'
+            logged 52 "$daemon" '[SU_PREFS] Background updates are ' 'not allowed' "$type"
+            logged 53 /usr/libexec/one 'Cannot download ' 'Ann Ann unless the download is user-initiated (x).' \
+              "$type $type unless the download is user-initiated (x)."
             echo LOG
           } >"$work/log"
           export TZ=UTC
@@ -1661,7 +1663,7 @@ jobs:
           tail -n 1 "$work/notes"
           [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s:/:/')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 1, $(
             )2 MiB, errors 0; downloads begun 1 by the service, 1 by mobileassetd; service with bytes 1, done 1, lists 1; $(
-            )background download allowed YES, check YES, data NO; types 2, Font7 x2, Siri-One x1" ]
+            )background updates not allowed, refused by the settings 1; types 2, Font7 x2, Siri-One x1" ]
           unset TZ
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           rows='kern.tb321fu_note=kept, container deletions:'
