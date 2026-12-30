@@ -895,16 +895,25 @@ words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build. No start
 
 The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack, and nothing calls it yet. `scripts/wifi_bsd.py`
 fetches the 84 files `package/wifi/bsd/pins.txt` lists from the OpenBSD commit in `upstream.toml`, and refuses a file
-with another sha256 or license or with an advertising clause. The kernel build compiles them unchanged with the kernel's
-C flags, less its overflow checks, headers and definitions. `package/wifi/bsd/include` holds the OpenBSD kernel headers
-the files include that are not among the 84, with only the declarations they use.
+with another sha256 or license or with an advertising clause. The kernel build applies the patches of `patches/qwz` to a
+copy and compiles it with the kernel's C flags, less its overflow checks, headers and definitions.
+`package/wifi/bsd/include` holds the OpenBSD kernel headers the files include that are not among the 84, with only the
+declarations they use.
 
 `include/shim/prefix.h` renames the functions and variables of these files to start with `qwzk_`, and `kern.h` gives
 `bsearch` that name in the object, since names like `malloc` and `m_freem` are XNU's as well. The build refuses a name
 without the prefix, an import other than `memcpy`, `memmove`, `memset`, `memcmp`, `bzero` and the two names of the stack
 protector, a stack frame over 2 KiB and one of no fixed size. `Dma.c`, `Pci.c`, `Run.c`, `Mbuf.c`, `Net.c` and `Base.c`
 define the 141 functions and variables of the OpenBSD kernel the driver uses and 7 more. The functions are empty in this
-version.
+version, and `ether_sprintf` returns a fixed text.
+
+The driver must not print a network name, a hardware address or a key. `0002-no-network-names.patch` empties
+`ieee80211_print_essid`, the one function that prints a name. The build reads every message of the patched files that is
+not debug output, about 650 calls, and refuses a text argument it does not know as harmless, a number whose name speaks
+of an address, a name or a key, and a file that turns debug output on. In the built objects `ether_sprintf` and
+`ieee80211_print_essid` may only return, with no call and no load. `0001-ring-positions.patch` checks the ring positions
+from the chip that the driver acts on. A wrong one calls `panic`, where the driver could loop for ever before. `panic`
+is an endless loop in this version.
 
 The Adreno 750 GPU has no chip id register: its identity comes from the device tree. With `tb321fu-gpu=<n>` the late
 probe also starts `package/gpu/Gpu.cpp` on a thread of its own. The thread climbs the GPU's power ladder to level `<n>`,
@@ -1976,8 +1985,9 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   the SDK's headers, with the texts in `LICENSES/Apache-2.0.txt` and `LLVM-exception.txt`.
 - BSD-3-Clause-Clear, BSD-3-Clause, BSD-2-Clause, ISC, MIT and public domain: the 84 files of openbsd/src@1c14508b that
   `package/wifi/bsd/pins.txt` lists with the license each names. The kernel build fetches and links them, and each keeps
-  its notice. BSD-3-Clause-Clear are `qwz.c`, `qwzreg.h`, `qwzvar.h` and `if_qwz_pci.c`, Copyright (c) 2018-2021 The
-  Linux Foundation and (c) 2021-2022 Qualcomm Innovation Center, Inc., two of them also with the ISC notice of Stefan
+  its notice. `patches/qwz` changes three of them, `qwz.c`, `if_qwz_pci.c` and `net80211/ieee80211_proto.c`, under their
+  licenses. BSD-3-Clause-Clear are `qwz.c`, `qwzreg.h`, `qwzvar.h` and `if_qwz_pci.c`, Copyright (c) 2018-2021 The Linux
+  Foundation and (c) 2021-2022 Qualcomm Innovation Center, Inc., two of them also with the ISC notice of Stefan
   Sperling. The BSD files are Copyright (c) Atsushi Onoe, Sam Leffler (Errno Consulting), David Young, Aaron D. Gifford,
   Artur Grabowski, Niels Provos, Damien Bergamini, the WIDE Project and The Regents of the University of California. The
   ISC files are Copyright (c) Damien Bergamini, Stefan Sperling, Christian Ehrhardt, Reyk Floeter, David Gwynne, Theo

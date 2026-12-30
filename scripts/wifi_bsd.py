@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 import http.client
 import re
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -20,6 +21,24 @@ FLAGS = ('-std=gnu11', '-nostdinc', '-ffreestanding', '-fno-builtin', '-fno-comm
          '-fstack-usage', '-D_KERNEL', '-DINET6', '-DWIFI_BSD_SIDE', '-Wall', '-Wno-unused', '-Wno-unknown-attributes',
          '-Wno-ignored-attributes', '-Werror=implicit-function-declaration', '-Werror=int-conversion',
          '-Werror=incompatible-pointer-types', '-Werror=return-type', '-Werror=implicit-int')
+
+CALL = re.compile(r'(?<![\w.>])(v?printf|uprintf|addlog|log|panic|snprintf)\s*\(')
+CONVERSION = re.compile(r'%[-+ #0]*(\*|\d+)?(?:\.(\*|\d+)?)?(?:hh|h|ll|l|z|j|t)?([A-Za-z%])')
+LITERAL = r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\''
+CHOICE = rf'[^"\'?:]*(?:\?\s*\(*(?:{LITERAL})\s*:\s*\(*[^"\'?:]*)+(?:{LITERAL})\)*'
+TEXTS = re.compile(r'[\w.>-]*\b(?:dv_xname|if_xname|sc_bus_str|bdf_ext)|sc->hw_params\.(?:name|fw\.dir)|__func__|'
+                   r'ATH12K_\w+|amss_path|filename|path|variant|intrstr|subtype_name|'
+                   r'ether_sprintf\((?:\(\w+ \*\))?[\w>.-]+\)|'
+                   r'(?:ieee80211_(?:state|phymode)|qmi_data_type)_name\[[\w>.-]+\]|'
+                   rf'qwz_\w+_(?:str|print|name)\([\w>.-]+\)|{LITERAL}|{CHOICE}|'
+                   r'ic->ic_uapsd_ac != 0 \? \(\(ni->ni_flags & IEEE80211_NODE_UAPSD\) .*')
+PRIVATE = re.compile(r'ssid|nwid|addr|[ds]host|mac(?!hine)|key|nonce|ptk|gtk|pmk|psk|\bk[ce]k\b|pass|secret|\*|\[',
+                     re.I)
+NUMBERS = {'install_key_compl.status', 'install_key_compl.vdev_id', 'sizeof(*hdr)', 'sizeof(*tlv)',
+           'payload_len + sizeof(*hdr)', 'wmi_tlv_policies[tlv_tag].min_len', 'dma_caps[i].module_id'}
+DEBUG = re.compile(r'^[ \t]*#[ \t]*define[ \t]+(?!IFF_DEBUG\b|ETHERTYPE_UBDEBUG\b)\w*DEBUG\b', re.M)
+SILENT, SPEAKING = ('_qwzk_ether_sprintf', '_qwzk_ieee80211_print_essid'), '_qwzk_ieee80211_ifattach'
+QUIET = {'adrp', 'adr', 'add', 'nop', 'hint', 'bti', 'ret'}
 
 
 def licenses(text):
@@ -109,6 +128,68 @@ def frame_failures(text):
             if kind != 'static' or int(size) > FRAME_MOST]
 
 
+def compiled(text):
+    text = re.sub(r'/\*.*?\*/', lambda comment: re.sub(r'[^\n]', ' ', comment[0]), text, flags=re.S)
+    kept, stack = [], []
+    for line in text.split('\n'):
+        word = re.match(r'\s*#\s*(ifdef|ifndef|if|else|elif|endif)\b\s*(.*)', line)
+        if word and word[1] in ('if', 'ifdef', 'ifndef'):
+            debug = 'DEBUG' in word[2] and word[1] != 'if'
+            off = debug and word[1] == 'ifdef' or word[1] == 'if' and word[2].strip() == '0'
+            stack.append([off, off or debug])
+        elif word and word[1] == 'endif':
+            stack.pop()
+        elif word and stack[-1][1]:
+            stack[-1][0] = not stack[-1][0]
+        kept.append('' if word or any(off for off, _ in stack) else line)
+    return '\n'.join(kept)
+
+
+def arguments(text, at):
+    parts, depth = [''], 1
+    while True:
+        literal = re.compile(LITERAL).match(text, at)
+        piece = literal[0] if literal else text[at]
+        depth += (piece in '([{') - (piece in ')]}') if len(piece) == 1 else 0
+        if not depth:
+            return [' '.join(part.split()) for part in parts]
+        if piece == ',' and depth == 1:
+            parts.append('')
+        else:
+            parts[-1] += piece
+        at += len(piece)
+
+
+def printed_failures(name, text):
+    found, text = [], compiled(text)
+    for call in CALL.finditer(text):
+        where = f'{name}:{text.count(chr(10), 0, call.start()) + 1}'
+        values = arguments(text, call.end())[{'log': 1, 'snprintf': 2}.get(call[1], 0):]
+        text_format = values.pop(0)
+        pieces = re.findall(r'"((?:[^"\\]|\\.)*)"', text_format)
+        if not re.fullmatch(rf'(?:(?:{LITERAL})\s*)+', text_format):
+            found.append(f'{where}: {call[1]} takes a format that is no literal')
+            continue
+        for width, precision, kind in CONVERSION.findall(''.join(pieces)):
+            wanted = 0 if kind == '%' else 1 + [width, precision].count('*')
+            taken, values = values[:wanted], values[wanted:]
+            if len(taken) < wanted:
+                found.append(f'{where}: a format asks for more arguments than it gets')
+            for index, value in enumerate(taken, 1):
+                text_wanted = kind in 'scpS' and index == wanted
+                if not (TEXTS.fullmatch(value) if text_wanted else value in NUMBERS or not PRIVATE.search(value)):
+                    found.append(f'{where}: prints {value}')
+        found += [f'{where}: {value} belongs to no part of the format' for value in values]
+    return found
+
+
+def spoken_failures(disassembly, name):
+    body = [line.split()[1] for line in disassembly.splitlines() if re.match(r'\s*[0-9a-f]+:\s+\S', line)]
+    if not body:
+        return [f'{name} has no instruction']
+    return [f'{name} holds {word}, more than a fixed answer' for word in sorted(set(body) - QUIET)]
+
+
 def self_test():
     good = b'/* Permission to use, copy, modify, and distribute this software */'
     clause, plain = good + b'\n/* All advertising\n * materials mentioning features */', b'int x;'
@@ -126,7 +207,26 @@ def self_test():
               (name_failures({'_qwzk_a'}, {'_memcpy', '_qwzk_a'}), []), (len(name_failures({'_m_free'}, set())), 1),
               (len(name_failures({'_qwzk_a'}, {'_tsleep', '_qwzk_b'})), 2),
               (frame_failures('a.c:1:2:f\t2048\tstatic\n'), []), (len(frame_failures('a.c:1:2:f\t2064\tstatic\n')), 1),
-              (len(frame_failures('a.c:1:2:f\t16\tdynamic\n')), 1)]
+              (len(frame_failures('a.c:1:2:f\t16\tdynamic\n')), 1),
+              (spoken_failures('_f:\n   0:\tadrp\tx0\n   4: \tret\n', 'f'), []),
+              (len(spoken_failures('_f:\n', 'f')), 1),
+              (len(spoken_failures('   0:\tldrb\tw1, [x0]\n   4: \tret\n', 'f')), 1)]
+    for text, wanted in (
+            ('printf("%s: %d\\n", sc->sc_dev.dv_xname, error);', 0),
+            ('printf("%s", ether_sprintf(ni->ni_macaddr));', 0),
+            ('printf("%s", on ? "none" : ssid);', 1), ('printf("%s (%s)", __func__, on ? "a, b" : "c");', 0),
+            ('printf("%s", on ? "none" : len ? ssid : "zero");', 1), ('printf("%02x", p[i]);', 1),
+            ('printf("%s", ether_sprintf(a) ? essid : f(b));', 1), ('printf("%d", a, essid);', 1),
+            ('printf("%" PRIx64, a);', 1), ('printf("%s", ni->ni_essid);', 1),
+            ('log(LOG_ERR, "%.*s", len, essid);', 1), ('printf("%02x", ni->ni_macaddr[0]);', 1),
+            ('printf("%c", *p);', 1), ('printf("%x", *p);', 1), ('printf("%s", on ? ssid : "none");', 1),
+            ('snprintf(buf, sizeof(buf), "%s", k->k_key);', 1), ('printf(text);', 1), ('panic("%d %d", a);', 1),
+            ('#ifdef X_DEBUG\nprintf("%s", essid);\n#else\nprintf("%s", ssid);\n#endif', 1),
+            ('#if 0\nprintf("%s", essid);\n#endif\n/* printf("%s", essid); */ DPRINTF(("%s", essid));', 0)):
+        cases.append((len(printed_failures('a.c', text)), wanted))
+    for text, wanted in (('#define IEEE80211_DEBUG 1', True),
+                         ('#define IFF_DEBUG 4\n#define A_DEBUG_B\n#ifdef QWZ_DEBUG', False)):
+        cases.append((bool(DEBUG.search(text)), wanted))
     for got, wanted in cases:
         if got != wanted:
             raise SystemExit(f'wifi_bsd: self test: got {got!r}, wanted {wanted!r}')
@@ -142,11 +242,26 @@ def names(nm, path):
     return defined, imports
 
 
-def build(record, target, nm, pin, bsd, source, out):
+def build(record, target, nm, objdump, pin, bsd, patches, cache, out):
     cases = self_test()
     rows = [line.split() for line in (bsd / 'pins.txt').read_text().splitlines()]
-    fetch(pin, rows, source)
+    fetch(pin, rows, cache)
     out.mkdir(parents=True)
+    source = out / 'source'
+    for name, *_ in rows:
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cache / name, source / name)
+    subprocess.run(['git', 'init', '-q', str(source)], check=True)
+    series = [line for line in (patches / 'series').read_text().split('\n') if line and not line.startswith('#')]
+    for patch in series:
+        subprocess.run(['git', '-C', str(source), 'apply', str(patches / patch)], check=True)
+    texts = {name: (source / name).read_text() for name, *_ in rows}
+    told = [why for name, text in texts.items() for why in printed_failures(name, text)]
+    texts |= {path.name: path.read_text() for path in sorted(bsd.rglob('*.[ch]'))}
+    told += [f'{name}: {on[0].strip()} turns debug messages on' for name, text in texts.items()
+             for on in DEBUG.finditer(text)]
+    if told:
+        raise SystemExit('the Wi-Fi files print a name, an address or a key:\n' + '\n'.join(told))
     units = {f'wifi-{name[:-2].replace("/", "-")}': source / name for name, *_ in rows if name.endswith('.c')}
     units |= {f'wifi-shim-{path.stem}': path for path in sorted(bsd.glob('*.c'))}
     kept = recipe(record)
@@ -177,9 +292,22 @@ def build(record, target, nm, pin, bsd, source, out):
         failures += frame_failures(usage)
         largest = max([largest, *(int(line.rsplit('\t', 2)[1]) for line in usage.splitlines())])
     failures += name_failures(defined, imports)
+
+    def spoken(symbol):
+        holder = next((output for output, _ in results if symbol in names(nm, output)[0]), None)
+        if holder is None:
+            return ['no object defines ' + symbol]
+        command = [str(objdump), '-d', '--no-show-raw-insn', f'--disassemble-symbols={symbol}', str(holder)]
+        return spoken_failures(subprocess.check_output(command, text=True), symbol)
+
+    failures += [why for symbol in SILENT for why in spoken(symbol)]
+    if not spoken(SPEAKING):
+        failures.append(f'the check of a fixed answer takes {SPEAKING}')
     if failures:
         raise SystemExit('the Wi-Fi objects:\n' + '\n'.join(failures))
     text = (f'wifi: {len(rows)} files of {pin["git"]} at {pin["commit"][:8]}, each with its sha256 and license, '
+            f'{len(series)} patches, no name, address or key in the arguments of their messages and ' +
+            ' and '.join(SILENT) + ' with a fixed answer or none, '
             f'{len(units)} units with the kernel C recipe less its headers and definitions, {len(defined)} names all '
             f'with the prefix {PREFIX}, imports {", ".join(sorted(imports - defined))}, largest frame {largest} bytes, '
             f'{cases} self tests')

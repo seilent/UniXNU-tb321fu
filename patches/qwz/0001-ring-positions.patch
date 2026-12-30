@@ -1,0 +1,155 @@
+--- a/dev/ic/qwz.c
++++ b/dev/ic/qwz.c
+@@ -7119,6 +7119,18 @@
+ 	return desc;
+ }
+ 
++static uint32_t
++qwz_hal_srng_position(struct qwz_softc *sc, struct hal_srng *srng, uint32_t at)
++{
++	if (at >= srng->ring_size || at % srng->entry_size != 0) {
++		printf("%s: ring %d: position %u of %u, entry size %u\n",
++		    sc->sc_dev.dv_xname, srng->ring_id, at, srng->ring_size,
++		    srng->entry_size);
++		panic("bad ring position");
++	}
++	return at;
++}
++
+ int
+ qwz_hal_srng_dst_num_free(struct qwz_softc *sc, struct hal_srng *srng,
+     int sync_hw_ptr)
+@@ -7130,7 +7142,8 @@
+ 	tp = srng->u.dst_ring.tp;
+ 
+ 	if (sync_hw_ptr) {
+-		hp = *srng->u.dst_ring.hp_addr;
++		hp = qwz_hal_srng_position(sc, srng,
++		    *srng->u.dst_ring.hp_addr);
+ 		srng->u.dst_ring.cached_hp = hp;
+ 	} else {
+ 		hp = srng->u.dst_ring.cached_hp;
+@@ -7393,8 +7406,8 @@
+ 	lockdep_assert_held(&srng->lock);
+ #endif
+ 	if (srng->ring_dir == HAL_SRNG_DIR_SRC) {
+-		srng->u.src_ring.cached_tp =
+-			*(volatile uint32_t *)srng->u.src_ring.tp_addr;
++		srng->u.src_ring.cached_tp = qwz_hal_srng_position(sc, srng,
++			*(volatile uint32_t *)srng->u.src_ring.tp_addr);
+ 	} else {
+ 		/*
+ 		 * Volatile load: hp_addr lives in the rdp DMA-shared
+@@ -7405,8 +7418,8 @@
+ 		 * drained) until the FW's TX desc pool exhausted and
+ 		 * QURT asserted.
+ 		 */
+-		srng->u.dst_ring.cached_hp =
+-			*(volatile uint32_t *)srng->u.dst_ring.hp_addr;
++		srng->u.dst_ring.cached_hp = qwz_hal_srng_position(sc, srng,
++			*(volatile uint32_t *)srng->u.dst_ring.hp_addr);
+ 
+ 		bus_dmamap_sync(sc->sc_dmat, QWZ_DMA_MAP(sc->hal.rdpmem), 0,
+ 		    QWZ_DMA_LEN(sc->hal.rdpmem), BUS_DMASYNC_POSTREAD);
+@@ -20978,7 +20991,8 @@
+ 	hp = srng->u.src_ring.hp;
+ 
+ 	if (sync_hw_ptr) {
+-		tp = *srng->u.src_ring.tp_addr;
++		tp = qwz_hal_srng_position(sc, srng,
++		    *(volatile uint32_t *)srng->u.src_ring.tp_addr);
+ 		srng->u.src_ring.cached_tp = tp;
+ 	} else {
+ 		tp = srng->u.src_ring.cached_tp;
+@@ -21198,6 +21212,11 @@
+ 	    &nbytes) == 0) {
+ 		struct qwz_rx_data *rx_data = transfer_context;
+ 
++		if (rx_data == NULL || rx_data->m == NULL) {
++			printf("%s: rx ce pipe %d: more buffers than posted\n",
++			    sc->sc_dev.dv_xname, pipe->pipe_num);
++			panic("bad ring position");
++		}
+ 		bus_dmamap_unload(sc->sc_dmat, rx_data->map);
+ 		m = rx_data->m;
+ 		rx_data->m = NULL;
+--- a/dev/pci/if_qwz_pci.c
++++ b/dev/pci/if_qwz_pci.c
+@@ -3684,6 +3684,19 @@
+ 	return addr + offset;
+ }
+ 
++static void
++qwz_pci_ring_position(struct qwz_softc *sc, uint64_t base, uint64_t size,
++    uint64_t at)
++{
++	if (at < base || at >= base + size ||
++	    (at - base) % sizeof(struct qwz_mhi_ring_element) != 0) {
++		printf("%s: mhi ring: position %lld of %llu\n",
++		    sc->sc_dev.dv_xname, (long long)(at - base),
++		    (unsigned long long)size);
++		panic("bad ring position");
++	}
++}
++
+ void
+ qwz_mhi_state_change(struct qwz_pci_softc *psc, int ee, int mhi_state)
+ {
+@@ -3804,6 +3817,7 @@
+ 	uint32_t tre1, chid;
+ 	size_t i;
+ 
++	qwz_pci_ring_position(&psc->sc_sc, base, cmd_ring->size, ptr);
+ 	e = qwz_pci_cmd_ring_get_elem(cmd_ring, ptr);
+ 	if (e == NULL)
+ 		return;
+@@ -3863,10 +3877,10 @@
+ 	DNPRINTF(QWZ_D_MHI, "%s: device wp=0x%llx\n", __func__, wp);
+ 
+ 	base = QWZ_DMA_DVA(ring->dmamem);
+-	if (ring->rp == rp || rp < base || rp >= base + ring->size)
+-		return 0;
+-	if (wp < base || wp >= base + ring->size)
++	if (ring->rp == rp)
+ 		return 0;
++	qwz_pci_ring_position(sc, base, ring->size, rp);
++	qwz_pci_ring_position(sc, base, ring->size, wp);
+ 
+ 	bus_dmamap_sync(sc->sc_dmat, QWZ_DMA_MAP(ring->dmamem),
+ 	    0, QWZ_DMA_LEN(ring->dmamem), BUS_DMASYNC_POSTREAD);
+@@ -3958,11 +3972,7 @@
+ 		/* PTR contains the entry that was last written */
+ 		evrp = letoh64(e->ptr);
+ 		rp = evrp;
+-		if (rp < base || rp >= base + ring->size) {
+-			printf("%s: invalid ptr 0x%llx\n",
+-			    __func__, rp);
+-			break;
+-		}
++		qwz_pci_ring_position(sc, base, ring->size, rp);
+ 		/* Point rp to next empty slot */
+ 		if (rp + sizeof(*e) >= base + ring->size)
+ 			rp = base;
+@@ -3975,6 +3985,11 @@
+ 			    __LINE__, ring->rp, ring->wp, rp);
+ 			e = qwz_pci_xfer_ring_get_elem(ring, ring->rp);
+ 			xfer = qwz_pci_xfer_ring_get_data(ring, ring->rp);
++			if (xfer->m == NULL) {
++				printf("%s: mhi channel %u: more transfers "
++				    "than sent\n", sc->sc_dev.dv_xname, chid);
++				panic("bad ring position");
++			}
+ 
+ 			if (ring->rp == evrp)
+ 				len = evlen;
+@@ -4089,8 +4104,9 @@
+ 	DNPRINTF(QWZ_D_MHI, "%s: device wp=0x%llx\n", __func__, wp);
+ 
+ 	base = QWZ_DMA_DVA(ring->dmamem);
+-	if (ring->rp == rp || rp < base || rp >= base + ring->size)
++	if (ring->rp == rp)
+ 		return 0;
++	qwz_pci_ring_position(sc, base, ring->size, rp);
+ 
+ 	bus_dmamap_sync(sc->sc_dmat, QWZ_DMA_MAP(ring->dmamem),
+ 	    0, QWZ_DMA_LEN(ring->dmamem), BUS_DMASYNC_POSTREAD);

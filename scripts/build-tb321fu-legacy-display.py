@@ -1021,7 +1021,7 @@ def main():
     wifi_bsd, openbsd = device / 'package/wifi/bsd', tomllib.loads((device / 'upstream.toml').read_text())['openbsd']
     wifi_script, wifi_cache = device / 'scripts/wifi_bsd.py', tree / '.cache' / f'openbsd-{openbsd["commit"][:8]}'
     wifi_objects, wifi_imports, wifi_text = helper('wifi_bsd', wifi_script).build(
-        c_record, target, nm, openbsd, wifi_bsd, wifi_cache, out / 'wifi')
+        c_record, target, nm, tool('llvm-objdump'), openbsd, wifi_bsd, device / 'patches/qwz', wifi_cache, out / 'wifi')
     passed(wifi_text)
     source = device / 'package/Display.cpp'
     display = out / 'Display.o'
@@ -1066,6 +1066,7 @@ def main():
                 tour_source.with_name('TourScript.h'), wifi_source, wifi_source.with_name('Wifi.h'), pcie_source,
                 pcie_source.with_name('PcieWords.h'), pcie_source.with_name('DmaWords.h'), window_source,
                 messages_source, wifi_script, *sorted(path for path in wifi_bsd.rglob('*') if path.is_file()),
+                *sorted((device / 'patches/qwz').iterdir()),
                 *sorted(path for path in wifi_cache.rglob('*') if path.is_file()), tasks_source,
                 tasks_source.with_name('FrameReports.h'), tasks_source.with_name('Rows.h'), picture_source,
                 picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
