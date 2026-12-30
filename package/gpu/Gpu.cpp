@@ -13,6 +13,7 @@
 #include "NativeAdrenoCpInit.h"
 #include "NativeAdrenoGpuContext.h"
 #include "../touch/TouchProtocol.h"
+#include "../wifi/PcieWords.h"
 
 using namespace tb321fu;
 
@@ -2720,6 +2721,53 @@ const char *tb321fu::vrmRead(VrmRead *rows, unsigned count, uint32_t status[2])
             status[1] |= told;
         }
         row.done = row.address && !verdict;
+    }
+    unmapWindow(rsc);
+    return verdict;
+}
+
+const char *tb321fu::vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2])
+{
+    status[0] = UINT32_MAX;
+    status[1] = 0;
+    if (!native_gpu_ladder[1]) {
+        return "refused (ladder not ended)";
+    }
+    uint32_t addresses[wifi::kRailVotes] = {};
+    bool right = count <= wifi::kRailVotes;
+    for (unsigned index = 0; right && index < count; index++) {
+        right = wifi::railVoteRight(votes[index]);
+    }
+    if (!right) {
+        return "refused (vote not a raise)";
+    }
+    uint8_t *copy = dbCopy();
+    if (!copy) {
+        return "refused (cmd-db unmapped)";
+    }
+    for (unsigned index = 0; right && index < count; index++) {
+        Entry entry = {};
+        right = !findEntry(copy, kCmdDbBytes, votes[index].name, kVrmSlave, entry) && entry.address;
+        addresses[index] = entry.address + 4 * votes[index].word;
+    }
+    IOFreeData(copy, kCmdDbBytes);
+    if (!right) {
+        return "refused (rail absent)";
+    }
+    if (!rscLayout(ladder, 1)) {
+        return "refused (rsc layout)";
+    }
+    Window rsc = {};
+    if (!mapWindow(rsc, kRscDrv2, kRscBytes, true)) {
+        return "refused (rsc unmapped)";
+    }
+    const char *verdict = nullptr;
+    for (unsigned index = 0; !verdict && index < count; index++) {
+        const Command command = {kMsgWrite, addresses[index], votes[index].value};
+        uint32_t irq = 0, told = 0;
+        verdict = tcsSend(ladder, rsc, &command, 1, irq, &told);
+        status[0] &= told;
+        status[1] |= told;
     }
     unmapWindow(rsc);
     return verdict;

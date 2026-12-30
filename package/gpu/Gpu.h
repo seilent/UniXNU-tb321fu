@@ -15,6 +15,10 @@ namespace touch {
 struct Paths;
 }
 
+namespace wifi {
+struct RailVote;
+}
+
 extern "C" volatile uint32_t native_gpu_dcvs[15];
 extern "C" volatile uint32_t native_gpu_ladder[2];
 
@@ -153,6 +157,7 @@ const char *addonText(const char *name, size_t nameBytes, uint32_t mode, uint32_
                       uint32_t &bytes);
 const char *bcmFloor(const char *name, Floor &floor);
 const char *vrmRead(VrmRead *rows, unsigned count, uint32_t status[2]);
+const char *vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2]);
 const char *bcmPaths(touch::Paths &paths);
 
 }

@@ -421,8 +421,10 @@ jobs:
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               wifi = {**given, 'tb321fu-wifi': '1'}
-              (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}])
-              wrong += [{**given, 'tb321fu-wifi': '2'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'}]
+              link = {**given, 'tb321fu-wifi': '2'}
+              (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, link])
+              wrong += [{**given, 'tb321fu-wifi': '3'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
+                        {**link, 'tb321fu-wifi-hang': '1'}]
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}

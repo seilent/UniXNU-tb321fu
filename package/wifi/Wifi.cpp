@@ -2,10 +2,11 @@
 #include <IOKit/IOLib.h>
 #include <kern/thread.h>
 #include <pexpert/pexpert.h>
-#include "Wifi.h"
+#include "PcieWords.h"
 #include "../gpu/Gpu.h"
 
 using namespace tb321fu;
+using wifi::announce;
 
 extern "C" void tb321fu_access_open(void);
 extern "C" void tb321fu_access_close(void);
@@ -39,7 +40,7 @@ static uint32_t marked(const Window &window, uint32_t offset)
     return value;
 }
 
-static void announce(const char *block)
+void wifi::announce(const char *block)
 {
     const uint32_t rounds = boot_log_rounds;
     printf("tb321fu wifi: next %.16s\n", block);
@@ -96,13 +97,14 @@ static void clocksRead(void)
            rchng[0], rchng[1], pipe, reference);
 }
 
-static void railsRead(void)
+static wifi::Rails railsRead(void)
 {
+    wifi::Rails rails = {};
     VrmRead rows[wifi::kRails] = {};
     uint32_t status[2] = {};
     char text[320] = "";
     size_t at = 0;
-    unsigned proven = 0, whole = 0, listed = 0;
+    unsigned whole = 0, listed = 0;
     announce("rpmh");
     for (unsigned index = 0; index < wifi::kRails; index++) {
         rows[index].name = wifi::kRail[index].name;
@@ -117,23 +119,27 @@ static void railsRead(void)
         const VrmRead &row = rows[index];
         const wifi::Reading read = wifi::reading(row.words);
         if (!row.done) {
-            printf("tb321fu wifi: rail %.8s %.8s\n", row.name, row.address || !listed ? "not read" : "absent");
+            printf("tb321fu wifi: rail %.8s %.8s\n", row.name,
+                   row.address || (verdict && !listed) ? "not read" : "absent");
             at += static_cast<size_t>(snprintf(text + at, sizeof(text) - at, ", %.8s none", row.name));
             continue;
         }
         whole++;
-        proven += wifi::atVoltage(wifi::kRail[index], read);
+        rails.read[index] = read;
+        rails.done |= 1u << index;
+        rails.proven += wifi::atVoltage(wifi::kRail[index], read);
         printf("tb321fu wifi: rail %.8s %u mV on %u mode %u, at %05x words %08x %08x %08x\n", row.name,
                read.millivolts, read.on, read.mode, row.address, row.words[0], row.words[1], row.words[2]);
         at += static_cast<size_t>(snprintf(text + at, sizeof(text) - at, ", %.8s %u %u %u", row.name, read.millivolts,
                                            read.on, read.mode));
     }
     printf("tb321fu wifi: rails, %u of %u read, %u at their voltage or more, status %08x %08x, %.40s\n", whole,
-           wifi::kRails, proven, status[0], status[1], verdict ? verdict : "ok");
+           wifi::kRails, rails.proven, status[0], status[1], verdict ? verdict : "ok");
     char line[400];
-    snprintf(line, sizeof(line), "wifi rails %.8s, %.40s, mV on mode%s", proven ? "proven" : "unproven",
+    snprintf(line, sizeof(line), "wifi rails %.8s, %.40s, mV on mode%s", rails.proven ? "proven" : "unproven",
              verdict ? verdict : "ok", text);
     native_tb321fu_note(line);
+    return rails;
 }
 
 static void wifiMain(void *, wait_result_t)
@@ -156,15 +162,24 @@ static void wifiMain(void *, wait_result_t)
     }
     pinsRead();
     clocksRead();
-    railsRead();
-    if (hang) {
+    const wifi::Rails rails = railsRead();
+    if (hang && level == 1) {
         announce("hang test");
         tb321fu_access_open();
         for (;;) {
             __asm__ volatile("yield");
         }
     }
-    printf("tb321fu wifi: level 1 ended, nothing changed\n");
+    if (level == 1) {
+        printf("tb321fu wifi: level 1 ended, nothing changed\n");
+        thread_terminate(current_thread());
+        return;
+    }
+    const char *verdict = wifi::linkRead(rails);
+    if (verdict) {
+        refuse(verdict);
+    }
+    printf("tb321fu wifi: level 2 ended\n");
     thread_terminate(current_thread());
 }
 

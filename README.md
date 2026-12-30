@@ -168,20 +168,20 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the
   touch banks, so ShengUfs's two touch streams are compiled in. `_native_tb321fu_wifi_start`, `_native_touch_settled`,
   `_tb321fu_access_open` and `_tb321fu_access_close` are defined, `native_legacy_display_late_probe` calls the first,
-  and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang` strings and the 12 `tb321fu wifi:` line formats, so
-  the Wi-Fi reads are compiled in. `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` are
-  defined, so the link resolves the kit references the storage build finds in `NativeUfs.o`. The kernel holds the name
-  and the sha256 of the touch firmware that `check-tb321fu-payload.py` pins, and `package/touch/Touch.cpp` gives its
-  mode and size. The check also reads the GPU's performance levels and the bandwidth table from `Gpu.cpp`, works out
-  each level's bandwidth word as Linux does, and refuses a level whose peak bandwidth the table lacks and a table whose
-  levels 1, 8 and 11 do not give `097f0101`, `37550105` and `3fff0106`. The kernel collection holds
-  IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily, IOTimeSyncFamily, IOHIDFamily and
-  AppleMultitouchDriver, and the check prints whether it holds IOGraphicsFamily. The check prints which fileset entry's
-  defined symbols hold the metaclass of IOHIDDevice, IOHIDEventService, IOHIDEventDriver and AppleMultitouchDevice, and
-  the entries with no symbol table, and refuses a collection without IOHIDDevice. For `flush_dcache64` the check prints
-  the operation of the first `dc` that a backward branch loops over, `civac`, `cvac` or `none`, following its calls and
-  tail branches. `scripts/pack-tb321fu-kernel.py` expands the stream again and compares it with `kernel.macho` before it
-  writes it.
+  and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang` strings and the 13 `tb321fu wifi:` line formats of
+  `Wifi.cpp`, so the Wi-Fi reads are compiled in. `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and
+  `ArmSmmu4KValidateContextReadback` are defined, so the link resolves the kit references the storage build finds in
+  `NativeUfs.o`. The kernel holds the name and the sha256 of the touch firmware that `check-tb321fu-payload.py` pins,
+  and `package/touch/Touch.cpp` gives its mode and size. The check also reads the GPU's performance levels and the
+  bandwidth table from `Gpu.cpp`, works out each level's bandwidth word as Linux does, and refuses a level whose peak
+  bandwidth the table lacks and a table whose levels 1, 8 and 11 do not give `097f0101`, `37550105` and `3fff0106`. The
+  kernel collection holds IOMobileGraphicsFamily, IOSurface, IOCryptoAcceleratorFamily, IONetworkingFamily,
+  IOTimeSyncFamily, IOHIDFamily and AppleMultitouchDriver, and the check prints whether it holds IOGraphicsFamily. The
+  check prints which fileset entry's defined symbols hold the metaclass of IOHIDDevice, IOHIDEventService,
+  IOHIDEventDriver and AppleMultitouchDevice, and the entries with no symbol table, and refuses a collection without
+  IOHIDDevice. For `flush_dcache64` the check prints the operation of the first `dc` that a backward branch loops over,
+  `civac`, `cvac` or `none`, following its calls and tail branches. `scripts/pack-tb321fu-kernel.py` expands the stream
+  again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
   to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps
@@ -285,28 +285,28 @@ longer than 120 s, when XNU begins to stop cores for a sleep, when three pings i
 hardware access has not ended after 10 s, or, without a deadline, when user space gives no sign of life: no first one
 within 900 s, or none for 600 s. `osfmk/arm64/tb321fu_hold.h` holds these rules, and `scripts/ufs-cases/Hold.cpp` runs
 them at every build. `tb321fu_access_open` sets that mark and holds the thread on its core, `tb321fu_access_close`
-clears it, and one thread uses them, `package/wifi/Wifi.cpp` (below): an access that never returns may stop only its own
-core, which nothing else here would notice. A `tb321fu watchdog: no pings:` line names the reason, and a heat stop then
-panics, which stops every core. When the watchdog cannot be taken over, the kernel resets at once.
-`tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from that second on, so the restart comes 10 s later.
-With `tb321fu-hold=1` `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET and
-SYSTEM_OFF: it waits for the log on Data, 5 s at most, stops the other cores and makes the call. The call's number is in
-the `tb321fu power:` line before that wait, so the log holds it. In a panic it does nothing, so the panel keeps the
-kernel's text until the bite, or its last picture with `-noprogress`. The log window keeps the panic's text either way
-(below). The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data mount.
-At once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the medium,
-then counts a sign of life when a process named WindowServer has the process id of a minute ago. A write that does not
-come back, a missing WindowServer and one that restarts within about a minute each time therefore end the pings. A
-WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can start no new
-process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins. macOS's
-clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it right
-after the Data mount. The PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last four
-bytes of a PMIC memory, the cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is not
-taken when it is earlier than a day before the kernel's build, more than ten years after that, or over an hour behind
-the kept file, so a date set by hand further ahead in macOS stays. Without a sum the clock is set to 240 s after the
-time in the first line of the kept file, when that is later, and a missing or odd file changes nothing. A `tb321fu rtc:`
-line gives the counter, the offset and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only reads
-both, so a time set in macOS stays in the kept file alone.
+clears it, and one thread uses them, that of `package/wifi/Wifi.cpp` and `Pcie.cpp` (below): an access that never
+returns may stop only its own core, which nothing else here would notice. A `tb321fu watchdog: no pings:` line names the
+reason, and a heat stop then panics, which stops every core. When the watchdog cannot be taken over, the kernel resets
+at once. `tb321fu-heat-test=<s>` takes 100 degrees off the restart's limit from that second on, so the restart comes 10
+s later. With `tb321fu-hold=1` `osfmk/arm64/tb321fu_power.c` also gives XNU a restart and a power off, PSCI SYSTEM_RESET
+and SYSTEM_OFF: it waits for the log on Data, 5 s at most, stops the other cores and makes the call. The call's number
+is in the `tb321fu power:` line before that wait, so the log holds it. In a panic it does nothing, so the panel keeps
+the kernel's text until the bite, or its last picture with `-noprogress`. The log window keeps the panic's text either
+way (below). The sign of life comes from a second kernel thread, `package/Beat.c`, which starts right after the Data
+mount. At once and then every minute it writes the time into `/private/var/db/tb321fu-time` on Data and waits for the
+medium, then counts a sign of life when a process named WindowServer has the process id of a minute ago. A write that
+does not come back, a missing WindowServer and one that restarts within about a minute each time therefore end the
+pings. A WindowServer that hangs but lives does not, nor one that restarts more slowly, nor a system that can start no
+new process while WindowServer lives. `kern.tb321fu_beat` reads the count. The thread ends when a shutdown begins.
+macOS's clock starts at the kernel's build time in every boot, so with `tb321fu-hold=1` `package/KeptClock.c` sets it
+right after the Data mount. The PMK8550's RTC counts seconds, and Linux keeps the time at which it was zero in the last
+four bytes of a PMIC memory, the cell `rtc-offset@bc`. With an offset there the clock is set to their sum. The sum is
+not taken when it is earlier than a day before the kernel's build, more than ten years after that, or over an hour
+behind the kept file, so a date set by hand further ahead in macOS stays. Without a sum the clock is set to 240 s after
+the time in the first line of the kept file, when that is later, and a missing or odd file changes nothing. A `tb321fu
+rtc:` line gives the counter, the offset and `taken`, `not taken`, `no offset` or `refused (<reason>)`. The kernel only
+reads both, so a time set in macOS stays in the kept file alone.
 
 With `tb321fu-hold=1` and the watchdog a hold of the power key for 2 s restarts the tablet, from a kernel thread of its
 own, so neither the touch panel nor WindowServer has to work. `package/PowerKey.c` reads the PMK8550's power on
@@ -806,27 +806,45 @@ primary interface with the fixed address 02:00:00:00:00:01, reports the link up,
 The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds it to macOS 27.3's
 IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
-Wi-Fi is a WCN7850 behind the first PCIe controller, and the port has no driver for it. With `tb321fu-wifi=1` the late
-probe starts `package/wifi/Wifi.cpp` on a thread of its own, which only reads what the ABL and the port left. Without
-the argument nothing of it runs. The thread waits up to 180 s for the GPU ladder and for touch to be up or refused,
-since all three send through TCS 0. It refuses unless the ladder passed level 3 and touch came up or was refused by
-then, so it needs `tb321fu-touch=1`. It reads the chip's enable pins, its two clock switch pins and the controller's
-reset, clock request and wake pins (GPIO 16 to 19 and 94 to 96), the two supply switches of the controller and its PHY,
-their clock votes, branches, sources and resets in the GCC, and the PHY's reference clock in the TCSR. `vrmRead` in
-`package/gpu/Gpu.cpp` then asks RPMh for the voltage, enable and mode of the nine rails Linux turns on for the chip and
-the PHY and for the enable of its RF clock, `clka1`: the command of a vote without its write bit, one resource a send,
-with the answer in the TCS's response word, as Linux's `rpmh_read` does. Nothing is voted, and no register of the PCIe
-controller or its PHY is touched. A `tb321fu wifi: rail` line gives each rail, and a note repeats them in the log's
-slots. The rails count as read when one of the nine gives its MicroOS voltage or more: whether RPMh answers with a
-rail's state or only with the port's own vote is not known, so a 0 beside such a rail says only that the port votes
-nothing for it.
+Wi-Fi is a WCN7850 behind the first PCIe controller, and the port has no driver for it. With `tb321fu-wifi=1` or 2 the
+late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only reads what the ABL and the port left.
+With 1 it ends there. Without the argument nothing of it runs. The thread waits up to 180 s for the GPU ladder and for
+touch to be up or refused, since all three send through TCS 0. It refuses unless the ladder passed level 3 and touch
+came up or was refused by then, so it needs `tb321fu-touch=1`. It reads the chip's enable pins, its two clock switch
+pins and the controller's reset, clock request and wake pins (GPIO 16 to 19 and 94 to 96), the two supply switches of
+the controller and its PHY, their clock votes, branches, sources and resets in the GCC, and the PHY's reference clock in
+the TCSR. `vrmRead` in `package/gpu/Gpu.cpp` then asks RPMh for the voltage, enable and mode of the nine rails Linux
+turns on for the chip and the PHY and for the enable of its RF clock, `clka1`: the command of a vote without its write
+bit, one resource a send, with the answer in the TCS's response word, as Linux's `rpmh_read` does. Up to there nothing
+is voted, and no register of the PCIe controller or its PHY is touched. A `tb321fu wifi: rail` line gives each rail, and
+a note repeats them in the log's slots. The rails count as read when one of the nine gives its MicroOS voltage or more:
+whether RPMh answers with a rail's state or only with the port's own vote is not known, so a 0 beside such a rail says
+only that the port votes nothing for it.
 
-Every register read of the thread but the RPMh ones runs under the access mark of the hold rules above. The RPMh reads
-take the path of the GPU ladder's votes, whose wait ends after 1 s. Before each block's first read the thread prints the
-block's name and waits for two rounds of the log on Data, 5 s at most, so the log names the block a hang stopped at.
-`tb321fu-wifi-hang=1` tests the rule: after the reads the thread sets the mark and spins, the pings stop 10 s later and
-the bite lands in MicroOS. The line `tb321fu watchdog: no pings: an access stays open` shows that the rule ended the
-pings. `scripts/ufs-cases/WifiWords.cpp` runs the rail and switch rules of `package/wifi/Wifi.h` at every build.
+Every register access of the thread but the RPMh ones runs under the access mark of the hold rules above. The RPMh reads
+and votes take the path of the GPU ladder's votes, whose wait ends after 1 s. Before each block's first read the thread
+prints the block's name and waits for two rounds of the log on Data, 5 s at most, so the log names the block a hang
+stopped at. `tb321fu-wifi-hang=1`, beside `tb321fu-wifi=1` alone, tests the rule: after the reads the thread sets the
+mark and spins, the pings stop 10 s later and the bite lands in MicroOS. The line `tb321fu watchdog: no pings: an access
+stays open` shows that the rule ended the pings. `scripts/ufs-cases/WifiWords.cpp` runs the rail and switch rules of
+`package/wifi/Wifi.h` at every build.
+
+With `tb321fu-wifi=2` the thread goes on to `package/wifi/Pcie.cpp`, which turns the PCIe controller and the chip on,
+trains the link, reads the chip and turns all of it off again. It raises the rails that read low, each word on its own
+and never to less than was read, sends the smallest vote for the bus clocks SN4, SH1 and CN0, holds the chip's enable
+pin and the controller's reset pin low, turns on the two supply switches, GPLL0's vote, the clocks and the PHY's
+reference clock, resets and sets up the controller and its PHY with Linux's words, opens one window for the chip's
+configuration and one for its memory, enables the chip and waits up to 1 s for the link. Then it reads the chip's ids,
+the size of its memory window and the version word of its firmware interface, and wants a WCN7850 of revision 1. Bus
+mastering stays off at the port and at the chip, so nothing of theirs reaches memory. A step that fails names itself in
+`tb321fu wifi: not started (<step>)`, and the steps before it are taken back. The votes for the rails, the buses and
+GPLL0 stay until the reset. `tb321fu wifi: link gen` and a note give the result, and `off again` the supply switches
+after it.
+
+`package/wifi/PcieWords.h` holds the words and rules with no hardware access, and `scripts/ufs-cases/PcieWords.cpp` runs
+them at every build. Which rails may be raised depends on what a read of a rail means (above), so `kRailReads` and
+`kLowRails` there are set from the first reads on the tablet. Until then the thread refuses with `rail reads undecided`
+before it changes anything, and the kernel check asks for that text in place of the link's lines.
 
 The Adreno 750 GPU has no chip id register: its identity comes from the device tree. With `tb321fu-gpu=<n>` the late
 probe also starts `package/gpu/Gpu.cpp` on a thread of its own. The thread climbs the GPU's power ladder to level `<n>`,
@@ -1340,8 +1358,8 @@ stage of a rule, the rule holds for them too, `routine` without the console, the
 With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
-the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1` (Kernel),
-`tb321fu-wifi=1` and with it `tb321fu-wifi-hang=1` (Kernel). All five may carry `fb-half-keep=0` and
+the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
+`tb321fu-wifi=1` or 2, and with 1 `tb321fu-wifi-hang=1` (Kernel). All five may carry `fb-half-keep=0` and
 `tb321fu-app-protect=0` (Kernel), the first four also `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB
 console) and `tb321fu-repeat-tlbi=0` (Kernel), and all five carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot
 menu waits 5 s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only
@@ -1848,6 +1866,18 @@ Linux commit 7475ea8b and no line of any: the switches, clock words and resets f
 `drivers/soc/qcom/rpmh.c` and `rpmh-rsc.c`, the RF clock's enable from `drivers/clk/qcom/clk-rpmh.c` and the rails'
 words from `drivers/regulator/qcom-rpmh-regulator.c`, whose SPDX lines name GPL-2.0. The pin numbers and the rails'
 voltages are those of MicroOS's device tree.
+
+`package/wifi/Pcie.cpp` and `package/wifi/PcieWords.h` take facts from more files of the same Linux commit and no line
+of any: the controller's registers and order from `drivers/pci/controller/dwc/pcie-qcom.c`, `pcie-designware.c`,
+`pcie-designware.h` and `pcie-designware-host.c`, the configuration space from `drivers/pci/pci.h` and
+`include/uapi/linux/pci_regs.h`, the PHY's tables and order from `drivers/phy/qualcomm/phy-qcom-qmp-pcie.c`,
+`phy-qcom-qmp.h`, `phy-qcom-qmp-qserdes-com-v6.h`, `phy-qcom-qmp-qserdes-txrx-v6.h`, `phy-qcom-qmp-pcs-v5.h`,
+`phy-qcom-qmp-pcs-v6.h` and `phy-qcom-qmp-pcs-pcie-v6.h`, and the clock rules from `drivers/clk/qcom/clk-rcg.h`,
+`clk-rcg2.c`, `clk-branch.c` and `clk-alpha-pll.c`, whose SPDX lines name GPL-2.0, `pci_regs.h` with the syscall note,
+the pipe clock's mux from `clk-regmap-phy-mux.c` and the bus clocks from `drivers/interconnect/qcom/sm8650.c`, whose
+SPDX lines name GPL-2.0-only, and the addresses from `arch/arm64/boot/dts/qcom/sm8650.dtsi`, whose SPDX line names
+BSD-3-Clause. The chip's window register and version word come from OpenBSD's `sys/dev/pci/if_qwz_pci.c` at commit
+1c14508b, whose head holds an ISC and a BSD license, with no line of it.
 
 `package/Rtc.h` takes facts from four files of Linux v7.4-rc2 and no line of any: the arbiter's registers, its map and
 the owner rule from `drivers/spmi/spmi-pmic-arb.c`, the counter and its control register from

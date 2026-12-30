@@ -295,7 +295,23 @@ WIFI = (b'tb321fu-wifi\0', b'tb321fu-wifi-hang\0', b'tb321fu wifi: not started (
         b'tb321fu wifi: rail %.8s %.8s\n',
         b'tb321fu wifi: rail %.8s %u mV on %u mode %u, at %05x words %08x %08x %08x\n',
         b'tb321fu wifi: rails, %u of %u read, %u at their voltage or more, status %08x %08x, %.40s\n',
-        b'wifi rails %.8s, %.40s, mV on mode%s\0', b'tb321fu wifi: level 1 ended, nothing changed\n')
+        b'wifi rails %.8s, %.40s, mV on mode%s\0', b'tb321fu wifi: level 1 ended, nothing changed\n',
+        b'tb321fu wifi: level 2 ended\n')
+PCIE_WORDS = Path(__file__).resolve().parents[1] / 'package/wifi/PcieWords.h'
+PCIE_OPEN = 'static const RailReads kRailReads = RailReads::kOpen;' in PCIE_WORDS.read_text().splitlines()
+WIFI += (b'rail reads undecided\0',) if PCIE_OPEN else (
+    b'tb321fu wifi: vote %.8s word %u, %u to %u\n', b'tb321fu wifi: votes, no rail reads low\n',
+    b'tb321fu wifi: votes %u, status %08x %08x, %.40s\n',
+    b'tb321fu wifi: bus %.4s at %05x word %08x status %08x, %.40s\n',
+    b'tb321fu wifi: source %.8s %08x %08x, %.8s\n', b'tb321fu wifi: clock %05x reads %08x\n',
+    b'tb321fu wifi: parf type %08x control %08x\n', b'tb321fu wifi: parf %03x reads %08x\n',
+    b'tb321fu wifi: phy status %08x, %.8s\n',
+    b'tb321fu wifi: port %04x:%04x, express at %02x, viewport %08x\n',
+    b'tb321fu wifi: no link after %u ms, state %02x, word %08x\n', b'tb321fu wifi: chip reads %08x, link %08x\n',
+    b'tb321fu wifi: bar size word %08x, address %08x\n',
+    b'link gen %u x%u, chip %04x:%04x rev %02x subsystem %04x:%04x, bar %u MiB, version %08x\0',
+    b'tb321fu wifi: %s\n', b'wifi link %.8s, gen %u x%u, version %08x\0',
+    b'tb321fu wifi: off again, switches %08x %08x %08x\n')
 LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
@@ -935,6 +951,9 @@ def main():
     print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')
     print('touch: ' + ', '.join(repr(text) for text in TOUCH) + ' in the kernel; each with a changed byte refused')
     print('wifi: ' + ', '.join(repr(text) for text in WIFI) + ' in the kernel; each with a changed byte refused')
+    if PCIE_OPEN:
+        print(f'wifi: {PCIE_WORDS.name} leaves the rails undecided, so the link never starts and its lines are not '
+              'asked for')
     for pin, _ in PINS:
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')

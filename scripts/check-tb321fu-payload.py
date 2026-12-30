@@ -68,7 +68,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES)),
             'tb321fu-dock': (('1',), KEPT_STAGES),
             'tb321fu-stress': (('1',), KEPT_STAGES),
             'tb321fu-touch-frame': (('1',), KEPT_STAGES[2:3]),
-            'tb321fu-wifi': (('1',), KEPT_STAGES[2:3]),
+            'tb321fu-wifi': (('1', '2'), KEPT_STAGES[2:3]),
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
@@ -220,8 +220,8 @@ def argument_failures(arguments, stage):
                         'over macOS with neither')
     if '-noprogress' in values and ('-v' in values or values['-noprogress'][0]):
         failures.append('-noprogress takes no value and stands in place of -v')
-    if 'tb321fu-wifi-hang' in values and 'tb321fu-wifi' not in values:
-        failures.append('tb321fu-wifi-hang without tb321fu-wifi')
+    if 'tb321fu-wifi-hang' in values and values.get('tb321fu-wifi') != ['1']:
+        failures.append('tb321fu-wifi-hang without tb321fu-wifi=1')
     if values.get('tb321fu-tour') == ['5'] and 'fb-turn' not in values:
         failures.append('tb321fu-tour=5 needs fb-turn, since its places are those of the turned display')
     if stage == 'routine' and values.get('vsync') == ['120'] and 'vsync-fixed' not in values:
