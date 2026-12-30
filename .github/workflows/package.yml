@@ -390,6 +390,8 @@ jobs:
               wrong.append({**given, 'tb321fu-hold': '1'} if held == given else held)
               whole = {key: given[key] for key in given if key != 'cs-lazy'}
               wrong.append({**given, 'cs-lazy': '1'} if whole == given else whole)
+              logged = {key: given[key] for key in given if key != 'tb321fu-logstream'}
+              wrong += [{**given, 'tb321fu-logstream': '1'} if logged == given else logged, {**given, 'tb321fu-logstream': '2'}]
               wrong += [{**given, 'autoreset': '2401'}, {**given, 'data-reset': '2'}]
               if stage in check.HOLD_STAGES:
                   wrong += [{**given, 'autoreset': '900'}, {**given, 'tb321fu-tour': '1'}]
@@ -406,6 +408,7 @@ jobs:
               wrong += [{**bare, '-noprogress': '', '-v': ''}, {**bare, '-noprogress': '0'}]
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-keep': '0'})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-measure': '2'})
+              (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-logstream': '0'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-app-protect': '0'})
               wrong.append({**given, 'tb321fu-app-protect': '1'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-kick': '1'})

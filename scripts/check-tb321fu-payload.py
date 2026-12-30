@@ -82,6 +82,7 @@ REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), 
             'tb321fu-tour': ((('1',), TOUR_STAGES), (('2',), KEPT_STAGES[:2]), (('3', '5'), KEPT_STAGES[2:3]),
                              (('4',), KEPT_STAGES[3:])),
             'tb321fu-hold': ((('1',), HOLD_STAGES),),
+            'tb321fu-logstream': ((('1', '0'), KEPT_STAGES[2:3]),),
             'cs-lazy': ((('1',), HOLD_STAGES),),
             'uefi-watchdog-hang': ((('2460',), ('7y-first',)),),
             'tb321fu-heat-test': ((('600', '200'), ('7y-heat',)),),
@@ -182,7 +183,7 @@ def expected(stage):
     if stage in HOLD_STAGES:
         del wanted['vsync']
         wanted['autoreset'] = '0' if stage in ('7y-first', 'routine') else KEPT_AUTORESET
-    if stage in LOG_STAGES:
+    if stage in LOG_STAGES and stage != '7y-restart':
         wanted['tb321fu-logstream'] = '1'
     return wanted
 
