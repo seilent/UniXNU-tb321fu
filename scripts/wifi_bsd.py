@@ -244,12 +244,12 @@ def names(nm, path):
     return defined, imports
 
 
-def host_case(cases, unit, includes, out):
+def host_case(cases, units, includes, out):
     out.mkdir()
     checks = ['xcrun', 'clang', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
     flags = [flag for flag in FLAGS if flag not in ('-mgeneral-regs-only', '-fstack-usage')]
     objects = []
-    for source in (unit, cases / 'MbufCases.c'):
+    for source in (*units, cases / 'MbufCases.c', cases / 'ScanCases.c'):
         objects.append(out / f'{source.stem}.o')
         subprocess.run([*checks, *flags, *includes, '-c', str(source), '-o', str(objects[-1])], check=True)
     program = out / 'HostCases'
@@ -257,9 +257,9 @@ def host_case(cases, unit, includes, out):
                     '-o', str(program)], check=True)
     said = subprocess.run([str(program)], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     passed = [line for line in said.stdout.splitlines() if line.startswith('PASS: ')]
-    if said.returncode or len(passed) != 1:
-        raise SystemExit(f'the buffer cases of the Wi-Fi files:\n{said.stdout[-4000:]}')
-    return passed[0]
+    if said.returncode or len(passed) != len(units):
+        raise SystemExit(f'the cases of the Wi-Fi files:\n{said.stdout[-4000:]}')
+    return '\n  '.join(passed)
 
 
 def build(record, target, nm, objdump, pin, bsd, patches, cache, out, cases):
@@ -281,6 +281,7 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out, cases):
         raise SystemExit(f'patches/qwz adds or removes a file: {sorted(held ^ {name for name, *_ in rows})}')
     texts = {name: (source / name).read_text() for name, *_ in rows}
     told = [why for name, text in texts.items() for why in printed_failures(name, text)]
+    told += [why for name in ('Net.c', 'Scan.c') for why in printed_failures(name, (bsd / name).read_text())]
     texts |= {path.name: path.read_text() for path in sorted(bsd.rglob('*.[ch]'))}
     told += [f'{name}: {on[0].strip()} turns debug messages on' for name, text in texts.items()
              for on in DEBUG.finditer(text)]
@@ -291,7 +292,7 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out, cases):
     kept = recipe(record)
     includes = ['-I', str(bsd), '-I', str(bsd / 'include'), '-I', str(source), '-include',
                 str(bsd / 'include/shim/prefix.h')]
-    buffers = host_case(cases, bsd / 'Mbuf.c', includes, out / 'cases')
+    buffers = host_case(cases, (bsd / 'Mbuf.c', bsd / 'Scan.c'), includes, out / 'cases')
 
     def one(item):
         name, path = item

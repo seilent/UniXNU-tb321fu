@@ -567,7 +567,9 @@ static const char *driverOn(void)
     native_tb321fu_note(line);
     faultsPrint();
     if (!verdict && runLevel >= WIFI_STATION) {
-        wifi::driverWatch();
+        while (wifi::driverWatch()) {
+            faultsPrint();
+        }
         verdict = "driver gone";
     }
     return verdict;

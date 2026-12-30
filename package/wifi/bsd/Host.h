@@ -10,6 +10,9 @@ extern "C" {
 #endif
 
 WIFI_DRIVER_LOCKED void wifiHostSay(const char *line);
+WIFI_DRIVER_LOCKED void wifiHostNote(const char *line);
+WIFI_DRIVER_LOCKED void wifiHostLink(bool up);
+WIFI_STARTER_BOUNDED_OWN_FLAGS_ONLY void wifiHostLinkPass(void);
 WIFI_DRIVER_LOCKED int wifiHostFormat(char *text, size_t size, const char *format, va_list arguments);
 WIFI_DRIVER_LOCKED void *wifiHostTake(size_t bytes);
 WIFI_DRIVER_LOCKED void wifiHostGive(void *memory, size_t bytes);

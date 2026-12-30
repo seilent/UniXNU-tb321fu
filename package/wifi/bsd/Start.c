@@ -4,6 +4,7 @@
 #include <sys/errno.h>
 #include <sys/lock.h>
 #include <sys/socket.h>
+#include <sys/sockio.h>
 #include <sys/systm.h>
 #include <sys/malloc.h>
 #include <sys/device.h>
@@ -28,6 +29,7 @@
 #include <dev/ic/qwzreg.h>
 #include <dev/ic/qwzvar.h>
 #include "Inner.h"
+#include "Scan.h"
 
 #define CHIP_BOOT 0x28
 #define CHIP_BOOT_STAGE 0x28
@@ -35,6 +37,8 @@
 
 extern const struct cfattach qwz_pci_ca;
 int qwz_init(struct ifnet *);
+int qwz_ioctl(struct ifnet *, u_long, caddr_t);
+void qwz_free_firmware(struct qwz_softc *);
 int qwz_core_init(struct qwz_softc *);
 void qwz_core_init_cleanup(struct qwz_softc *, int);
 
@@ -94,10 +98,17 @@ chip_firmware(void)
 }
 
 static int
-chip_station(void)
+chip_station(bool up)
 {
-	const int error = qwz_init(&chip->sc_ic.ic_if);
+	struct ifnet *const ifp = &chip->sc_ic.ic_if;
+	int error;
 
+	if (up) {
+		ifp->if_flags |= IFF_UP;
+		error = qwz_ioctl(ifp, SIOCSIFFLAGS, NULL);
+	} else {
+		error = qwz_init(ifp);
+	}
 	ready = error == 0;
 	return error;
 }
@@ -111,7 +122,7 @@ wifiStart(enum wifi_level level, struct wifi_result *result)
 		error = level == WIFI_MHI ? chip_power() : chip_firmware();
 	}
 	if (error == 0 && level >= WIFI_STATION) {
-		error = chip_station();
+		error = chip_station(level >= WIFI_SCAN);
 	}
 	result->error = error;
 	if (chip == NULL) {
@@ -129,10 +140,9 @@ wifiStart(enum wifi_level level, struct wifi_result *result)
 const char *
 wifiFault(void)
 {
-	const int running = chip != NULL ? chip->sc_ic.ic_if.if_flags & (IFF_UP | IFF_RUNNING) : 0;
 	uint32_t boot;
 
-	if (chip == NULL || running == (IFF_UP | IFF_RUNNING)) {
+	if (chip == NULL) {
 		return NULL;
 	}
 	boot = bus_space_read_4(NULL, 0, CHIP_BOOT);
@@ -140,6 +150,16 @@ wifiFault(void)
 		return NULL;
 	}
 	return bus_space_read_4(NULL, 0, boot + CHIP_BOOT_STAGE) == CHIP_CRASHED ? "firmware crashed" : NULL;
+}
+
+void
+wifiScanDown(void)
+{
+	struct ifnet *const ifp = &chip->sc_ic.ic_if;
+
+	ifp->if_flags &= ~IFF_UP;
+	(void)qwz_ioctl(ifp, SIOCSIFFLAGS, NULL);
+	wifiReport();
 }
 
 void
@@ -151,6 +171,12 @@ wifiStop(void)
 	}
 	if (ready) {
 		ready = false;
+		if (chip->sc_ic.ic_if.if_flags & IFF_RUNNING) {
+			wifiScanDown();
+		}
 		qwz_core_deinit(chip);
+	}
+	if (chip != NULL) {
+		qwz_free_firmware(chip);
 	}
 }

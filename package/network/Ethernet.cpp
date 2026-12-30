@@ -23,11 +23,26 @@ volatile int native_ethernet_state;
 }
 
 static const UInt64 kSpeed = 1000ULL * 1000 * 1000;
+static const uint32_t kEnabled = 1, kNoRadio = 2;
 
 class Tb321fuEthernet : public IOEthernetController {
     OSDeclareDefaultStructors(Tb321fuEthernet)
     IOEthernetInterface *interface = nullptr;
     const IONetworkMedium *medium = nullptr;
+    uint32_t linkState = 0;
+
+    void linkTell()
+    {
+        uint32_t told;
+        do {
+            told = __atomic_load_n(&linkState, __ATOMIC_ACQUIRE);
+            if (told == kEnabled) {
+                setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, medium, kSpeed);
+            } else {
+                setLinkStatus(kIONetworkLinkValid, nullptr);
+            }
+        } while (told != __atomic_load_n(&linkState, __ATOMIC_ACQUIRE));
+    }
 
 public:
     using IOEthernetController::disable;
@@ -49,13 +64,24 @@ public:
     }
     IOReturn enable(IONetworkInterface *) override
     {
-        setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, medium, kSpeed);
+        __atomic_fetch_or(&linkState, kEnabled, __ATOMIC_ACQ_REL);
+        linkTell();
         return kIOReturnSuccess;
     }
     IOReturn disable(IONetworkInterface *) override
     {
-        setLinkStatus(kIONetworkLinkValid, nullptr);
+        __atomic_fetch_and(&linkState, ~kEnabled, __ATOMIC_ACQ_REL);
+        linkTell();
         return kIOReturnSuccess;
+    }
+    void linkSet(bool up)
+    {
+        if (up) {
+            __atomic_fetch_and(&linkState, ~kNoRadio, __ATOMIC_ACQ_REL);
+        } else {
+            __atomic_fetch_or(&linkState, kNoRadio, __ATOMIC_ACQ_REL);
+        }
+        linkTell();
     }
     IOReturn setPromiscuousMode(bool) override
     {
@@ -72,6 +98,8 @@ public:
 };
 
 OSDefineMetaClassAndStructors(Tb321fuEthernet, IOEthernetController)
+
+static Tb321fuEthernet *station;
 
 bool Tb321fuEthernet::start(IOService *provider)
 {
@@ -137,7 +165,7 @@ static void startController(void *, wait_result_t)
         refuse(4);
     }
     controller->registerService();
-    controller->release();
+    __atomic_store_n(&station, controller, __ATOMIC_RELEASE);
     native_ethernet_state = 1;
     printf("tb321fu net: Ethernet controller started, hardware address %02x:%02x:%02x:%02x:%02x:%02x\n",
            kStationAddress[0], kStationAddress[1], kStationAddress[2], kStationAddress[3], kStationAddress[4],
@@ -153,6 +181,17 @@ extern "C" bool native_ethernet_load(OSReturn *result)
         native_ethernet_state = -1;
         return false;
     }
+    return true;
+}
+
+extern "C" bool native_ethernet_link(bool up)
+{
+    Tb321fuEthernet *controller = __atomic_load_n(&station, __ATOMIC_ACQUIRE);
+    if (!controller) {
+        return false;
+    }
+    controller->linkSet(up);
+    printf("tb321fu net: link %.4s\n", up ? "up" : "down");
     return true;
 }
 

@@ -11,7 +11,8 @@
 #include <net/route.h>
 #include <netinet/in.h>
 #include <netinet/if_ether.h>
-#include "Shim.h"
+#include "Host.h"
+#include "Scan.h"
 
 u_int8_t etherbroadcastaddr[ETHER_ADDR_LEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 u_int8_t etheranyaddr[ETHER_ADDR_LEN];
@@ -52,6 +53,7 @@ static void second(void *argument)
 
 	if (ifp->if_timer != 0 && --ifp->if_timer == 0 && ifp->if_watchdog != NULL)
 		ifp->if_watchdog(ifp);
+	wifiScanSecond(ifp);
 	timeout_add_sec(&ifp->if_second, 1);
 }
 
@@ -99,6 +101,7 @@ void if_input(struct ifnet *ifp, struct mbuf_list *list)
 
 void if_link_state_change(struct ifnet *ifp)
 {
+	wifiHostLink(LINK_STATE_IS_UP(ifp->if_link_state));
 }
 
 int if_addgroup(struct ifnet *ifp, const char *name)

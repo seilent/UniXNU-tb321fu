@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include <setjmp.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,7 +8,9 @@
 #define SLABS 40
 
 int runMbufCases(unsigned int *lost);
+unsigned int runScanCases(void);
 
+static jmp_buf ended;
 static unsigned int slabs;
 static uint64_t state = 88172645463325252u;
 
@@ -28,6 +32,25 @@ unsigned int caseRandom(unsigned int bound)
     state ^= state >> 7;
     state ^= state << 17;
     return (unsigned int)((state >> 20) % bound);
+}
+
+__attribute__((noreturn)) void caseEnd(void)
+{
+    longjmp(ended, 1);
+}
+
+int caseEnded(void (*step)(void))
+{
+    if (setjmp(ended)) {
+        return 1;
+    }
+    step();
+    return 0;
+}
+
+int caseFormat(char *text, size_t size, const char *format, va_list arguments)
+{
+    return vsnprintf(text, size, format, arguments);
 }
 
 void *caseTake(size_t bytes)
@@ -57,5 +80,7 @@ int main(void)
 
     printf("PASS: mbufs: %d steps on packets against plain copies, %u failed for lack of memory, none lost\n", rounds,
            lost);
+    printf("PASS: scan: %u runs with networks, none, no end, a restart and an interface that stays up\n",
+           runScanCases());
     return 0;
 }

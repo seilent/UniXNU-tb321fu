@@ -383,7 +383,7 @@ jobs:
                   if bool(check.outside_failures(blob, stage)) == right:
                       raise SystemExit(f'the payload check {"refuses" if right else "takes"} {table} at stage {stage}')
           wanted = [len(check.firmware_wanted('7y-restart', lines)) for lines in (
-              ['-v'], ['-v tb321fu-wifi=3'], ['-v tb321fu-wifi=4 smp=1'], ['-v', 'tb321fu-wifi=6'], ['xtb321fu-wifi=4'])]
+              ['-v'], ['-v tb321fu-wifi=3'], ['-v tb321fu-wifi=4 smp=1'], ['-v', 'tb321fu-wifi=7'], ['xtb321fu-wifi=4'])]
           if wanted != [4, 4, 7, 7, 4]:
               raise SystemExit(f'the payload check asks for {wanted} firmware files with and without a Wi-Fi driver level')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
@@ -440,9 +440,9 @@ jobs:
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               wifi = {**given, 'tb321fu-wifi': '1'}
-              up = [{**given, 'tb321fu-wifi': level} for level in ('2', '3', '4', '5', '6')]
+              up = [{**given, 'tb321fu-wifi': level} for level in ('2', '3', '4', '5', '6', '7')]
               (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, *up])
-              wrong += [{**given, 'tb321fu-wifi': '7'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
+              wrong += [{**given, 'tb321fu-wifi': '8'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
                         *({**line, 'tb321fu-wifi-hang': '1'} for line in up)]
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]

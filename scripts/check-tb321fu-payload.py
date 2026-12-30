@@ -52,7 +52,7 @@ SMP_STAGES = ('7o-first', '7o', '7p-first', '7p', '7q-first', '7q', '7r-first', 
 LEVEL_STAGES = AWAKE_STAGES = ('7p-first', '7p', '7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 TOUCH_STAGES = ('7q-first', '7q', '7r-first', '7r', '7t-first', '7t', *DESK_STAGES)
 ROW_STAGES = ('7m-first', '7m', *HELD_STAGES, *SMP_STAGES)
-DRIVER_LEVELS = ('4', '5', '6')
+DRIVER_LEVELS = ('4', '5', '6', '7')
 OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-1])),
             'initproc-trace': (('1',), TRACE_STAGES[:-1]),
             'crash-trace': (('1',), TRACE_STAGES),

@@ -8,6 +8,12 @@
 
 using namespace tb321fu;
 
+extern "C" int native_tb321fu_note(const char *text);
+extern "C" bool native_ethernet_link(bool up);
+
+static const uint32_t kDown = 1, kUp = 2;
+static uint32_t linkWord;
+
 struct Firmware {
     const char *asked;
     Pin pin;
@@ -79,6 +85,24 @@ void wifiAddress(uint8_t address[6])
 void wifiHostSay(const char *line)
 {
     printf("tb321fu wifi: %s\n", line);
+}
+
+void wifiHostNote(const char *line)
+{
+    native_tb321fu_note(line);
+}
+
+void wifiHostLink(bool up)
+{
+    __atomic_store_n(&linkWord, up ? kUp : kDown, __ATOMIC_RELEASE);
+}
+
+void wifiHostLinkPass(void)
+{
+    uint32_t wanted = __atomic_load_n(&linkWord, __ATOMIC_ACQUIRE);
+    if (wanted && native_ethernet_link(wanted == kUp)) {
+        __atomic_compare_exchange_n(&linkWord, &wanted, 0u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
 }
 
 int wifiHostFormat(char *text, size_t size, const char *format, va_list arguments)

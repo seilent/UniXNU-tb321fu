@@ -5,6 +5,7 @@
 #include <kern/thread.h>
 #include "../DmaWords.h"
 #include "../Driver.h"
+#include "Host.h"
 #include "Inner.h"
 #include "WindowPool.h"
 
@@ -22,7 +23,7 @@ static thread_t holder, worker;
 static wifi::WindowPool<wifi::kWindowPages> pool;
 static Post posts[WIFI_POSTS];
 static uint32_t postFirst, postCount, work, change, running;
-static uint32_t gone, done, stopping, stopped, eventWaits, beats;
+static uint32_t gone, done, stopping, stopped, eventWaits, beats, report;
 static const volatile void *asleep;
 static bool roused;
 static const char *reason;
@@ -162,6 +163,11 @@ void wifiRouse(const volatile void *channel)
 void wifiWorkerCall(void)
 {
     thread_wakeup(&work);
+}
+
+void wifiReport(void)
+{
+    tell(report);
 }
 
 void wifiEventCall(void)
@@ -431,11 +437,15 @@ wifi::Counts wifi::driverCounts(void)
     return {read(counts.interrupts), read(counts.status), read(counts.full), read(counts.used), read(counts.peak)};
 }
 
-void wifi::driverWatch(void)
+bool wifi::driverWatch(void)
 {
     uint32_t last = seen(beats);
     uint64_t since = wifiNow();
     while (!waitFor(gone, true, kLookMs)) {
+        wifiHostLinkPass();
+        if (__atomic_exchange_n(&report, 0u, __ATOMIC_ACQ_REL)) {
+            return true;
+        }
         const uint32_t beat = seen(beats);
         if (beat != last) {
             last = beat;
@@ -444,4 +454,6 @@ void wifi::driverWatch(void)
             markGone("driver silent");
         }
     }
+    wifiHostLinkPass();
+    return false;
 }

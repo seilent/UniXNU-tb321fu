@@ -338,6 +338,8 @@ WIFI += (
     b'tb321fu wifi: smmu %08x, %08x %08x %08x %08x %08x, irqs %u status %08x, window %u KiB peak %u full %u\n',
     b'tb321fu wifi: no interrupt came, message word %08x\n',
     b'tb321fu wifi: driver off, %.60s, stop %.8s, threads %u\n',
+    b'wifi scan %u: %u access points, %u on 2.4 GHz, %u on 5 GHz, strongest %d dBm\0', b'scan time\0',
+    b'tb321fu net: link %.4s\n',
     b'tb321fu wifi: firmware %.32s, %u bytes, %.24s\n',
     *(text.encode() + b'\0' for pin, _ in WIFI_PINS for text in (pin[0], pin[3])),
     b'%s: ring %d: position %u of %u, entry size %u\n', b'%s: mhi ring: position %lld of %llu\n',

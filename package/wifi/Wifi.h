@@ -18,7 +18,7 @@ struct Switch {
     uint32_t vote, status;
 };
 
-static const unsigned kPins = 7, kRails = 10, kLevels = 6;
+static const unsigned kPins = 7, kRails = 10, kLevels = 7;
 static const uint8_t kPin[kPins] = {16, 17, 18, 19, 94, 95, 96};
 static const Rail kRail[kRails] = {{"smpi4", 852},   {"smpc2", 852},  {"smpc3", 976},  {"smpc1", 1256}, {"smpc6", 1856},
                                    {"ldob15", 1800}, {"ldoc3", 1200}, {"ldoi1", 880}, {"ldoi3", 1200}, {"clka1", 0}};

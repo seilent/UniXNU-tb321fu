@@ -24,6 +24,7 @@ WIFI_DRIVER_LOCKED void *wifiWindowMemory(uint32_t iova);
 WIFI_WORKER_LOCKED bool wifiRunTasks(void);
 WIFI_DRIVER_LOCKED uint64_t wifiRunTimeouts(uint64_t now);
 WIFI_DRIVER_LOCKED void wifiInterrupt(void);
+WIFI_DRIVER_LOCKED void wifiReport(void);
 WIFI_DRIVER_LOCKED const char *wifiFault(void);
 WIFI_WORKER_LOCKED void wifiStart(enum wifi_level level, struct wifi_result *result);
 WIFI_WORKER_LOCKED void wifiStop(void);

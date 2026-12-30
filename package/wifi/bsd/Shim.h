@@ -13,6 +13,7 @@
 #define WIFI_DRIVER_LOCKED
 #define WIFI_ANY_THREAD
 #define WIFI_STARTER
+#define WIFI_STARTER_BOUNDED_OWN_FLAGS_ONLY
 
 #define WIFI_POSTS 32
 #define WIFI_LONGEST_WAIT_NS 30000000000ULL
@@ -28,6 +29,7 @@ enum wifi_level {
 	WIFI_MHI = 4,
 	WIFI_QMI = 5,
 	WIFI_STATION = 6,
+	WIFI_SCAN = 7,
 };
 
 struct wifi_result {
