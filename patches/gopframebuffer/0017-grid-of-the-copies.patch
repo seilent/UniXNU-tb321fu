@@ -1,0 +1,150 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 002ec1a..e5cc134 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -84,6 +84,7 @@ extern "C" {volatile uint64_t native_legacy_half_copies[13];volatile uint32_t na
+ extern "C" {volatile uint64_t native_legacy_half_checks[13];volatile uint64_t native_legacy_half_first[5];}
+ extern "C" void native_legacy_held_observed(unsigned event,int status);
+ extern "C" {volatile uint64_t native_legacy_gpu_waits[3];}
++extern "C" {volatile uint64_t native_legacy_begins[NATIVE_LEGACY_BEGIN_SUMS];}
+ extern "C" {volatile uint64_t native_legacy_maps[12],native_legacy_copy_sums[9];}
+ extern "C" bool native_legacy_map_keep(void);
+ extern "C" unsigned native_legacy_turn(void);
+@@ -210,7 +211,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+         uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
+         uint32_t fence;bool known;uint64_t accepted;uint32_t pixel,x,y;
+     };
+-    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval,heldStarted,acceptedLast;bool heldEnding,heldEnded,heldBacking,heldKnown;
++    IOLock *heldLock;HeldFrame heldNext;uint64_t heldLast,heldInterval,heldBegan,heldStarted,acceptedLast;bool heldEnding,heldEnded,heldBacking,heldKnown,heldGrid;
+     const OriginalLegacySwapRequest *heldRequest;bool copyOwed;
+     native_legacy_map_slot mapSlots[NATIVE_LEGACY_KEPT_MAPS];IOMemoryMap *mapKept[NATIVE_LEGACY_KEPT_MAPS];
+     IOMemoryDescriptor *mapMemory[NATIVE_LEGACY_KEPT_MAPS];uint64_t mapSecond,mapSwept,mapTaken;bool mapKeep;
+@@ -855,6 +856,8 @@ public:
+         native_legacy_half_rate=rate;
+         if(!rate)return true;
+         nanoseconds_to_absolutetime(1000000000ull/rate,&heldInterval);
++        unsigned grid=1;PE_parse_boot_argn("fb-half-grid",&grid,sizeof(grid));
++        heldGrid=grid!=0;
+         mapKeep=native_legacy_map_keep();
+         nanoseconds_to_absolutetime(1000000000ull,&mapSecond);
+         heldLock=IOLockAlloc();
+@@ -886,9 +889,11 @@ public:
+         thread_terminate(current_thread());
+     }
+     void heldLoop() {
++        uint64_t aim=0;
+         IOLockLock(heldLock);
+         while(!heldEnding) {
+             if(!heldNext.request) {
++                aim=0;
+                 if(!mapsHeld()) {
+                     IOLockSleep(heldLock,&heldNext,THREAD_UNINT);
+                 } else if(mach_absolute_time()-mapSwept<mapSecond) {
+@@ -901,10 +906,12 @@ public:
+                 continue;
+             }
+             const uint64_t now=mach_absolute_time(),slot=native_legacy_half_slot(now,heldLast,heldInterval);
+-            if(slot>now){IOLockSleepDeadline(heldLock,&heldNext,slot,THREAD_UNINT);continue;}
++            if(slot>now){aim=slot;IOLockSleepDeadline(heldLock,&heldNext,slot,THREAD_UNINT);continue;}
+             const HeldFrame frame=heldNext;heldNext=HeldFrame();
+             const bool slotted=frame.backed || (heldLast && frame.handed-heldLast<heldInterval);
+-            heldLast=now;
++            heldLast=native_legacy_half_place(now,heldLast,heldInterval,heldGrid);
++            native_legacy_begin_sums(native_legacy_begins,heldBegan?toUs(now-heldBegan):0,aim!=0,aim?toUs(now-aim):0);
++            heldBegan=now;aim=0;
+             IOLockUnlock(heldLock);
+             copyHeld(frame,slotted,now);
+             IOLockLock(heldLock);
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index 4249f7c..ba58196 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -629,3 +629,26 @@ static inline uint64_t native_legacy_half_slot(uint64_t now, uint64_t last, uint
+     if (!interval || !last || now - last >= interval) return now;
+     return last + interval;
+ }
++
++static inline uint64_t native_legacy_half_place(uint64_t now, uint64_t last, uint64_t interval, int grid) {
++    if (!grid || !interval || !last || now - last < interval || now - last >= 2 * interval) return now;
++    return last + interval;
++}
++
++enum {
++    NATIVE_LEGACY_BEGIN_COPIES, NATIVE_LEGACY_BEGIN_17, NATIVE_LEGACY_BEGIN_18, NATIVE_LEGACY_BEGIN_25,
++    NATIVE_LEGACY_BEGIN_WAKES, NATIVE_LEGACY_BEGIN_LATE, NATIVE_LEGACY_BEGIN_WORST, NATIVE_LEGACY_BEGIN_SUMS
++};
++
++static inline void native_legacy_begin_sums(volatile uint64_t *sums, uint64_t gap, int slept, uint64_t late) {
++    sums[NATIVE_LEGACY_BEGIN_COPIES] = sums[NATIVE_LEGACY_BEGIN_COPIES] + 1;
++    if (gap < 200000) {
++        sums[NATIVE_LEGACY_BEGIN_17] = sums[NATIVE_LEGACY_BEGIN_17] + (gap >= 17000);
++        sums[NATIVE_LEGACY_BEGIN_18] = sums[NATIVE_LEGACY_BEGIN_18] + (gap >= 18000);
++        sums[NATIVE_LEGACY_BEGIN_25] = sums[NATIVE_LEGACY_BEGIN_25] + (gap >= 25000);
++    }
++    if (!slept) return;
++    sums[NATIVE_LEGACY_BEGIN_WAKES] = sums[NATIVE_LEGACY_BEGIN_WAKES] + 1;
++    sums[NATIVE_LEGACY_BEGIN_LATE] = sums[NATIVE_LEGACY_BEGIN_LATE] + late;
++    if (late > sums[NATIVE_LEGACY_BEGIN_WORST]) sums[NATIVE_LEGACY_BEGIN_WORST] = late;
++}
+diff --git a/Test/request-state.c b/Test/request-state.c
+index 06d1fda..df5db08 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -240,6 +240,55 @@ int main(void) {
+         assert(native_legacy_half_slot(last+slot,last,slot)==last+slot);
+         assert(native_legacy_half_slot(last+2*slot,last,slot)==last+2*slot);
+     }
++    {
++        enum {SLOT=320000,COPY=293760,SECONDS=10,TICKS=19200000,FIRST=1000};
++        static const struct {
++            uint32_t late,copies[2];
++        } rows[]={{0,{600,600}},{13440,{576,600}},{21120,{563,600}}};
++        for(unsigned row=0;row<sizeof(rows)/sizeof(rows[0]);++row)
++            for(int grid=0;grid<2;++grid) {
++                uint64_t last=FIRST,ready=FIRST+COPY,began=FIRST;
++                uint32_t copies=1;
++                for(;;) {
++                    const uint64_t slot=native_legacy_half_slot(ready,last,SLOT),now=slot+rows[row].late;
++                    if(now>=FIRST+(uint64_t)SECONDS*TICKS)break;
++                    assert(slot>ready&&now-began==(uint64_t)SLOT+(grid&&copies>1?0:rows[row].late));
++                    last=native_legacy_half_place(now,last,SLOT,grid);
++                    assert(last==(grid?FIRST+(uint64_t)copies*SLOT:now));
++                    began=now;ready=now+COPY;++copies;
++                }
++                assert(copies==rows[row].copies[grid]);
++            }
++        const uint64_t last=FIRST+5*SLOT,missed=last+SLOT+96000,pause=last+10*SLOT+123;
++        assert(native_legacy_half_slot(missed,last,SLOT)==missed);
++        assert(native_legacy_half_place(missed,last,SLOT,1)==last+SLOT);
++        assert(native_legacy_half_place(missed+COPY,last+SLOT,SLOT,1)==last+2*SLOT);
++        assert(native_legacy_half_place(missed+2*COPY,last+2*SLOT,SLOT,1)==last+3*SLOT);
++        assert(native_legacy_half_slot(missed+4*COPY,last+4*SLOT,SLOT)==last+5*SLOT);
++        assert(native_legacy_half_place(missed,last,SLOT,0)==missed);
++        assert(native_legacy_half_place(last+2*SLOT-1,last,SLOT,1)==last+SLOT);
++        assert(native_legacy_half_place(last+2*SLOT,last,SLOT,1)==last+2*SLOT);
++        for(int grid=0;grid<2;++grid) {
++            assert(native_legacy_half_place(pause,last,SLOT,grid)==pause);
++            assert(native_legacy_half_slot(pause+COPY,pause,SLOT)==pause+SLOT);
++            assert(native_legacy_half_place(pause,0,SLOT,grid)==pause&&native_legacy_half_place(pause,last,0,grid)==pause);
++        }
++        uint64_t place=FIRST,now=FIRST;
++        for(unsigned i=0;i<1000;++i) {
++            now+=SLOT+10000;
++            assert(native_legacy_half_slot(now,place,SLOT)==now);
++            place=native_legacy_half_place(now,place,SLOT,1);
++            assert(place<=now&&now-place<SLOT);
++        }
++        volatile uint64_t sums[NATIVE_LEGACY_BEGIN_SUMS]={0};
++        static const uint64_t gaps[]={0,16667,16999,17000,17999,18000,24999,25000,199999,200000,UINT64_MAX};
++        for(unsigned i=0;i<sizeof(gaps)/sizeof(gaps[0]);++i)native_legacy_begin_sums(sums,gaps[i],0,999);
++        native_legacy_begin_sums(sums,16667,1,700);
++        native_legacy_begin_sums(sums,16667,1,1100);
++        native_legacy_begin_sums(sums,16667,1,0);
++        static const uint64_t want[NATIVE_LEGACY_BEGIN_SUMS]={14,6,4,2,3,1800,1100};
++        for(unsigned i=0;i<NATIVE_LEGACY_BEGIN_SUMS;++i)assert(sums[i]==want[i]);
++    }
+     {
+         enum {W=1600,H=2560,ROW=W*4,CASES=6};
+         static const struct native_legacy_place places[CASES]={{0,0,W,H},{1,781,1598,998},{0,680,1600,1200},{1599,2559,1,1},

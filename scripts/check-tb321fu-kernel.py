@@ -108,6 +108,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'%.24s, waits late %u frames %u off %u slept %u ms, by%s\0',
         b'%.24s, maps new %u used %u freed %u other drops %u\0',
         b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
+        b'%.24s, copies begun %u, 17 ms or more apart %u 18 %u 25 %u, late wakes %u mean %u worst %u us\0',
         b'%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over %d %u\0',
         b'tb321fu mark: %s\n', b'[mark] %s\0', b'tb321fu note: %s\n', b'[note] %s\0',
         b'waits%s, %.16s %d: %u threads, %u idle\0', b'waits%s, %.16s %d: no stackshot, %d\0',
@@ -179,7 +180,8 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copier cpu %d, bound %d\n',
            b'tb321fu display: copier cpu %d not running, cpu_running %d',
            b'tb321fu display: kept maps, new %llu used %llu, dropped freed %llu unused %llu idle %llu short %llu '
-           b'oldest %llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n', b'fb-half-keep\0', b'fb-turn\0',
+           b'oldest %llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n', b'fb-half-keep\0',
+           b'fb-half-grid\0', b'fb-turn\0',
            b'tb321fu-app-protect\0', b'tb321fu app cryptex: %s\n\0',
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',

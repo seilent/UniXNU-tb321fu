@@ -61,6 +61,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'fb-half-rate': (('0',), HELD_STAGES),
             'fb-half-checks': (('1',), DESK_STAGES[:-1]),
             'fb-half-keep': (('0',), HOLD_STAGES),
+            'fb-half-grid': (('0',), HOLD_STAGES),
             'fb-turn': (('1', '3'), TURN_STAGES),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),

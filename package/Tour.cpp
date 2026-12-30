@@ -12,7 +12,7 @@
 
 extern "C" volatile uint64_t native_legacy_half_rows[11], native_legacy_half_copies[13], native_legacy_copy_count;
 extern "C" volatile uint64_t native_legacy_gpu_waits[3], native_legacy_maps[12], native_legacy_copy_sums[9];
-extern "C" volatile uint64_t native_legacy_frame_gaps[8], native_adreno_owner_time[4];
+extern "C" volatile uint64_t native_legacy_frame_gaps[8], native_legacy_begins[7], native_adreno_owner_time[4];
 extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" void native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[8], int *priority);
@@ -52,7 +52,7 @@ static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
-        bins[13], maps[12], sums[9];
+        bins[13], maps[12], sums[9], begins[7];
     uint32_t rejected, reports, cores[8];
     int priority;
 };
@@ -106,6 +106,12 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     }
     for (unsigned index = 0; index < 9; index++) {
         counts.sums[index] = native_legacy_copy_sums[index];
+    }
+    if (restart) {
+        native_legacy_begins[6] = 0;
+    }
+    for (unsigned index = 0; index < 7; index++) {
+        counts.begins[index] = native_legacy_begins[index];
     }
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
     native_tb321fu_tasks_placed(counts.placed, restart);
@@ -175,6 +181,14 @@ static void mapRows(const char *name, const Counts &from, const Counts &to)
              "map %u us", name, static_cast<uint32_t>(sums[0]), static_cast<uint32_t>(sums[1]),
              static_cast<uint32_t>(sums[2]), microseconds(sums[3]), microseconds(sums[4]), microseconds(sums[5]),
              microseconds(sums[6]), microseconds(sums[7]), microseconds(sums[8]));
+    native_tb321fu_mark_row(row);
+    uint32_t begins[6];
+    for (unsigned index = 0; index < 6; index++) {
+        begins[index] = static_cast<uint32_t>(to.begins[index] - from.begins[index]);
+    }
+    snprintf(row, sizeof(row), "%.24s, copies begun %u, 17 ms or more apart %u 18 %u 25 %u, late wakes %u mean %u "
+             "worst %u us", name, begins[0], begins[1], begins[2], begins[3], begins[4],
+             begins[4] ? begins[5] / begins[4] : 0, static_cast<uint32_t>(to.begins[6]));
     native_tb321fu_mark_row(row);
 }
 
