@@ -96,7 +96,7 @@ crash_notes() {
             if (!/^libdispatch/.test(frames[0])) {
                 const words = Object.entries(report.asi || {}).map(([image, texts]) =>
                     `${short(image, 20)}: ${[].concat(texts).join(" | ")}`).join("; ")
-                    .replace(/\/Users\/[^ \t\r\n"]*/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "~")
+                    .replace(/\/Users\/[^ \t\r\n";]*/g, "~").replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "~")
                 const trap = exception.signal === "SIGTRAP"
                 return !words && !trap ? lines : [...lines, `${name} said ${short(words || "nothing", 180)}${
                     !trap ? "" : x.length ? ["; x0", ...x.slice(0, 9)].join(" ") : ", no registers"}`]
@@ -313,6 +313,27 @@ dock_log() {
     /bin/rm -f "$1.text"
 }
 
+dock_cache() {
+    folder=$(/usr/bin/sudo -n -H -u "#$1" /usr/bin/getconf DARWIN_USER_CACHE_DIR 2>/dev/null)
+    cache=${folder%/}/com.apple.dock.iconcache
+    case $folder in
+    /*) ;;
+    *)
+        echo 'no folder'
+        return
+        ;;
+    esac
+    if [ ! -f "$cache" ]; then
+        echo none
+        return
+    fi
+    /usr/bin/stat -f '%z bytes of %Sm' -t '%m-%d %H:%M' "$cache"
+    if [ "$2" = remove ]; then
+        /bin/rm -f "$cache"
+        [ -e "$cache" ] || echo ', removed'
+    fi
+}
+
 dock_again() {
     wait_until 220
     user=$(/usr/bin/stat -f %u /dev/console) fresh= waited=0
@@ -337,7 +358,9 @@ dock_again() {
     stream=$!
     /bin/sleep 3
     pid=$(/usr/bin/pgrep -o -x -u "$user" Dock)
-    [ -z "$pid" ] || kill "$pid"
+    [ -z "$pid" ] || kill -STOP "$pid"
+    icons=$(dock_cache "$user" remove | /usr/bin/tr -d '\n')
+    [ -z "$pid" ] || kill -KILL "$pid"
     while [ "$waited" -lt 20 ]; do
         /bin/sleep 1
         waited=$((waited + 1)) fresh=$(/usr/bin/pgrep -o -x -u "$user" Dock)
@@ -345,6 +368,7 @@ dock_again() {
     done
     /bin/sleep 5
     note "dock restart: before $before; pid ${pid:-none} to ${fresh:-none}, $waited s; after $(dock_ask "$user")"
+    note "dock icons: before $icons; after $(dock_cache "$user" read)"
     bounded "$stream" 40
     streamed=$?
     dock_log "$log" "$streamed"

@@ -975,8 +975,8 @@ jobs:
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'if [ "$1" = -n ]; then echo 41; echo 2; else printf "%s\n" "$1" >>"$NOTES"; fi' >"$work/note"
           slid='; shared cache pages slid, errors: 41,2'
-          for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_again login_notes slid_pages data_note \
-            store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
+          for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
+            data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
             file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
@@ -1069,6 +1069,7 @@ jobs:
           asked='rc 0, LaunchServices has (default|cryptex|elsewhere), Info\.plist readable, kind [^,;]+'
           grep -F 'kept, dock ' "$work/notes" | tail -n 20
           grep -Eq "kept, dock restart: before $asked; pid [0-9]+ to [0-9]+, [0-9]+ s; after $asked\$" "$work/notes"
+          grep -Eq 'kept, dock icons: before ([0-9]+ bytes of .*, removed|none); after ([0-9]+ bytes of .*|none)$' "$work/notes"
           grep -Eq 'kept, dock log: log stream rc [0-9]+, reader rc 0$' "$work/notes"
           grep -Eq 'kept, dock log: [1-9][0-9]* messages of the Dock, [0-9]+ of others on Safari$' "$work/notes"
           grep -Eq 'kept, dock log: bookmarks [0-9]+ in [0-9]+ ways$' "$work/notes"
@@ -1117,7 +1118,7 @@ jobs:
             >"$reports/indexer-2026-12-30-033500.ips"
           touch -t 202612300335 "$reports/indexer-2026-12-30-033500.ips"
           printf '%s\n' "$head" '{"procName": "helper", "exception": {"type": "EXC_BREAKPOINT", "signal": "SIGTRAP",' \
-            '"subtype": "KERN_INVALID_ADDRESS at 0x10"}, "faultingThread": 0, "asi": {"One": ["no host at /Users/one/x", "end"]},' \
+            '"subtype": "KERN_INVALID_ADDRESS at 0x10"}, "faultingThread": 0, "asi": {"One": ["end", "no host at /Users/one/x"], "Two": ["more"]},' \
             "\"threads\": [{\"threadState\": {\"x\": [{\"value\": 10}$(printf ', {"value": %d}' $(seq 1 28))]}}]}" >"$work/user/helper-2026-12-30-033000.ips"
           touch -t 202612300330 "$work/user/helper-2026-12-30-033000.ips"
           printf '%s\n' "$head" '{"procName": "cut", ' >"$work/user/cut one-2026-12-30-032000.ips"
@@ -1128,7 +1129,7 @@ jobs:
             "$rows 12-30 03:35 indexer said BUG IN CLIENT: one | two; x0 fffffffffffffffd 1 2 3 4 5 6 7 8 9 a b" \
             "$rows 12-30 03:35 indexer x12 c d e f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c" \
             "$rows 12-30 03:30 helper, SIGTRAP, EXC_BREAKPOINT, KERN_INVALID_ADDRESS at 0x10: no frames" \
-            "$rows 12-30 03:30 helper said One: no host at ~ | end; x0 a 1 2 3 4 5 6 7 8" \
+            "$rows 12-30 03:30 helper said One: end | no host at ~; Two: more; x0 a 1 2 3 4 5 6 7 8" \
             "$rows 12-30 03:20 cut one, report not readable" >"$work/expected"
           crashes | diff "$work/expected" -
           for name in fourth fifth; do
