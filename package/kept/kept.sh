@@ -687,7 +687,7 @@ load_stacks() {
         -noProcessingWhileSampling -aggregateCallTreesByProcess -aggregateProcessesByExecutable \
         -o "$seen" >/dev/null 2>&1) &
     bounded "$!" 120
-    kernel_notes load "$seen" "$?"
+    kernel_notes load "$seen" "$?" "$(/usr/sbin/sysctl -n kern.uuid)"
     /bin/rm -f "$seen"
 }
 
@@ -696,13 +696,14 @@ kernel_notes() {
         note "load, kernel: no report, rc $3"
         return
     fi
-    LC_ALL=C /usr/bin/awk -v ours="$1" -v rc="$3" '
-        function drop(to,    own, name) {
+    LC_ALL=C /usr/bin/awk -v ours="$1" -v rc="$3" -v uuid="$4" '
+        function drop(to,    own, name, up) {
             while (deep && place[deep] >= to) {
                 own = count[deep] - below[deep]
                 if (own > 0 && kernel[deep]) {
                     inside += own
-                    name = frame[deep] (deep > 1 && kernel[deep - 1] ? "<" frame[deep - 1] : "")
+                    for (up = deep - 1; up && kernel[up] && frame[up] == frame[deep]; up--) { }
+                    name = frame[deep] (up && kernel[up] ? "<" frame[up] : "")
                     leaves[name] += own
                 } else if (own > 0) outside += own
                 deep--
@@ -711,13 +712,17 @@ kernel_notes() {
             if (match(text, /\([^()]* \+ [0-9]+\)/)) {
                 file = substr(text, RSTART + 1, RLENGTH - 2); at = file
                 sub(/.* \+ /, "", at); sub(/ \+ .*/, "", file)
-                if (file ~ /^(com\.apple\.)?kernel/) file = "k"; else sub(/.*\./, "", file)
-                return sprintf("%.12s+%x", file, at) }
+                if (file ~ /^(com\.apple\.)?kernel/ || (uuid != "" && file == "<" uuid ">")) file = "k"
+                else if (file ~ /^</) file = "u" substr(file, 2, 4)
+                else sub(/.*\./, "", file)
+                file = sprintf("%.12s+%x", file, at)
+                if (!(first ~ /^k[+]/) && (!first || file ~ /^k[+]/) && match(text, /\[0x[0-9a-f]+\]/))
+                    first = file " at " substr(text, RSTART + 1, RLENGTH - 2)
+                return file }
             if (match(text, /\[0x[0-9a-f]+\]/)) return substr(text, RSTART + RLENGTH - 9, 8)
             return "unnamed" }
         /^Process: / { drop(0); tree = $2 == ours; programs += tree; next }
         /^ *Heaviest stack|^ *Binary Images:/ { drop(0); tree = 0 }
-        /^ *\*(0x)?[0-9a-f]+ +- .*[ .\/]kernel([ .]|$)/ && !base { base = $1; sub(/^\*/, "", base) }
         !tree { next }
         /^ +(Thread|DispatchQueue) / { drop(0); next }
         match($0, /^ +\*?[0-9]+ +/) && substr($0, RLENGTH + 1) !~ /^</ {
@@ -731,7 +736,7 @@ kernel_notes() {
         END { drop(0)
               printf "0 rc %s, %d lines, %d entries of %s, running samples %d in the kernel, %d outside, ", rc, NR,
                   programs, ours, inside, outside
-              printf "kernel at %s\n", base ? base : "no address"
+              printf "kernel frame %s\n", first ? first : "none"
               for (name in leaves) printf "%d %s\n", leaves[name], name }' "$2" 2>/dev/null |
         /usr/bin/sort -k 1,1n | /usr/bin/awk -v rc="$3" '
             $1 == "0" && !told { told = 1; sub(/^0 /, ""); print; next }
@@ -1055,8 +1060,9 @@ update_count() {
             const said = (text) => rows.filter((row) => String(row.eventMessage).includes(text)).length
             const form = (row) => String((spoken(fixedOf(row)) ? row.formatString : row.eventMessage) || "")
             const meant = (forms) => rows.filter((row) => forms.test(form(row))).length
-            const downloads = new RegExp(["Starting (a|background|foreground) download", "(^|: )[Ss]tarting download of .*[(]",
-                "Starting download[+]prepare", "Starting a preflight, download", "Start downloading updates",
+            const downloads = new RegExp(["Starting (a|foreground) download",
+                "(^|: )[Ss]tarting download of .*[(]", "Starting download[+]prepare",
+                "Starting a preflight, download", "Start downloading updates",
                 "Downloading .* products: ", "Selected product to download", "Performing Download (and|with) ",
                 "downloading software update asset", "[[]HandleCommandDownload"].join("|"))
             const installs = new RegExp(["background installing now", "Installing config data", "Install initiated for",
@@ -1071,11 +1077,44 @@ update_count() {
                 `refused as turned off ${said("Automatic checking disabled") + named}, ` +
                 `for another or a hidden reason ${skips - named}, old settings removed ${meant(/Removed legacy user default/)}, ` +
                 `of ${rows.length} messages, ${own.length} on checks and installs`)
-            tell("kinds", kindsOf(own, (row) => short(program(row), 20), fixedText, codeText), 6)
+            const kinds = (given) => kindsOf(given, (row) => short(program(row), 20), fixedText, codeText)
+            const counted = rows.filter((row) => downloads.test(form(row)) || installs.test(form(row)))
+            if (counted.length) tell("downloads and installs by text", kinds(counted), 3)
+            tell("kinds", kinds(own), 6)
         }' "$said" "$boot" >"$said.text" 2>&1) &
     bounded "$!" "$3"
     note "updates to $until s: log show rc $rc, reader rc $?, new files over 1 MiB $large"
     /usr/bin/sed -n "/^+ $1/s/^+ //p" "$said.text" | while IFS= read -r line; do note "updates: $line"; done
+    /bin/rm -f "$said" "$said.text"
+}
+
+asset_note() {
+    said=/private/var/db/tb321fu-assets-said
+    /bin/rm -f "$said" "$said.text"
+    since=$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
+    (umask 077 && exec /usr/bin/find /System/Library/AssetsV2/ '/Library/Application Support/com.apple.idleassetsd' \
+        /Users/*/Library/'Application Support/com.apple.wallpaper' -type f -newerBt "$since" \
+        -exec /usr/bin/stat -f 'size %z' {} + >"$said" 2>&1) &
+    bounded "$!" 15
+    fresh="find rc $?, new files $(/usr/bin/awk '
+        $1 == "size" { files++; bytes += $2; next }
+        /No such file/ { next }
+        { errors++ }
+        END { printf "%d, %d MiB, errors %d", files, bytes / 1048576, errors }' "$said")"
+    (umask 077 && exec /usr/bin/log show --info --start "$since" --style ndjson \
+        --predicate "process == 'mobileassetd'" >"$said" 2>&1) &
+    bounded "$!" 25
+    rc=$?
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
+        function run(given) {
+            const rows = read(given[0], given[1]), own = rows.filter((row) => /download/i.test(fixedOf(row)))
+            const kinds = kindsOf(own, (row) => short(program(row), 20), fixedText, codeText)
+            const most = kinds.slice().sort((one, two) => two.times - one.times).slice(0, 2)
+            console.log(`+ ${rows.length} messages, ${own.length} name a download in ${kinds.length} kinds` + told(most))
+        }' "$said" "$boot" >"$said.text" 2>&1) &
+    bounded "$!" 10
+    note "assets to $until s: log show rc $rc, reader rc $?, $fresh; $(
+        /usr/bin/sed -n 's/^+ //p' "$said.text")"
     /bin/rm -f "$said" "$said.text"
 }
 
@@ -1263,10 +1302,12 @@ if [ -z "$noted" ]; then
                 update_ask
                 wait_until 290
                 update_note
+                asset_note
                 case $arguments in
                 *" tb321fu-wifi=8 "*)
                     wait_until 518
                     update_count downloads 40 10
+                    asset_note
                     ;;
                 esac
             } &

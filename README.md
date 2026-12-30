@@ -1770,7 +1770,7 @@ from the boot up to then with `log show`, 90 s at most, and writes their number 
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
 bypass, five of refused launches, up to 18 of processes that ended (Kernel), two of the awake job, up to 40 of the waits
-at 70 and 100 s (Kernel) and up to 72 of the kept store's job (below), 67 in a boot that ends at 780 s and fewer with
+at 70 and 100 s (Kernel) and up to 76 of the kept store's job (below), 71 in a boot that ends at 780 s and fewer with
 `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more with
 `tb321fu-dock=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, which the log window's
 slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale
@@ -1954,27 +1954,32 @@ One note has the return code of the first, whether macOS calls the check on or o
 settings. From the log of the update programs and of the installer up to that time the job then counts the messages that
 a download or an install began, the checks that began, those refused as turned off and those refused for another or a
 hidden reason, and the old settings macOS removed, beside the number of all messages. One download can give several
-messages. The lists of settings and updates that a check reads from Apple do not count as downloads. The note before it
-has the number of new files over 1 MiB in macOS's folders for updates, documentation and settings left out, and how many
-folders could not be read. The first six kinds of these messages follow with their fixed text. With `tb321fu-load=1` it
-does none of this, and with `tb321fu-wifi=8` it counts once more at 518 s, after the last scroll of `wide.txt` and
-before the restart. When that note is missing, the start says nothing about the time after the first count. With
-`tb321fu-wifi=8` it also notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no
-address. The notes are written at most once in a boot: a job that launchd starts again writes only how the desktop is
-then and a minute later, for the first two such starts, which it counts with `again` lines in
-`/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from `launchctl print` the state,
-the number of starts and the last end of the first two, with the processor time of audiomxd and configd so far. With
-`tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with `launchctl reboot logout`, then ends
-WindowServer with SIGKILL at 360, 420 and 480 s, to show whether macOS comes back to its login window and draws it
-whole. It notes the same before the log out, 45 s after each step and at 555 s. Before the last kill it asks launchd for
-`NATIVE_METAL_DISABLE_UBWC=1` in the environment of WindowServer, with which the Metal bundle leaves its textures
-uncompressed, and a note tells whether launchd and the new process name it, and whether macOS shows the other variables
-of that process at all. An image for this argument needs `fb-turn` and `tb321fu-tour=3` and takes `tour/ends.txt` as its
-`wide.txt`, which only takes a picture before and after each step. The job restarts at 570 s. With `uefi-watchdog-hang=`
-it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with
-`tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it
-restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does nothing without
-one of those arguments.
+messages. The lists of settings and updates that a check reads from Apple do not count as downloads, nor does
+`Starting background download now`, which macOS writes in every background run. The note before it has the number of new
+files over 1 MiB in macOS's folders for updates, documentation and settings left out, and how many folders could not be
+read. One more note has the fixed text of the first three kinds that were counted. The first six kinds of all messages
+on checks and installs follow with their fixed text. The five settings for updates do not cover what `mobileassetd`
+fetches: models for Siri and Apple Intelligence, fonts and wallpapers. One note has the number of its messages, how many
+of them name a download, the two most frequent kinds of those, and the number and size of the files made in this boot in
+`/System/Library/AssetsV2` and in the two folders for moving wallpapers. The return code of `find` in it is 1 when one
+of the folders is missing. With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it counts both once
+more at 518 s, after the last scroll of `wide.txt` and before the restart. When that note is missing, the start says
+nothing about the time after the first count. With `tb321fu-wifi=8` it also notes `lease yes` with the uptime of the
+first DHCP lease or, at 500 s, `lease no`, with no address. The notes are written at most once in a boot: a job that
+launchd starts again writes only how the desktop is then and a minute later, for the first two such starts, which it
+counts with `again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from
+`launchctl print` the state, the number of starts and the last end of the first two, with the processor time of audiomxd
+and configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with
+`launchctl reboot logout`, then ends WindowServer with SIGKILL at 360, 420 and 480 s, to show whether macOS comes back
+to its login window and draws it whole. It notes the same before the log out, 45 s after each step and at 555 s. Before
+the last kill it asks launchd for `NATIVE_METAL_DISABLE_UBWC=1` in the environment of WindowServer, with which the Metal
+bundle leaves its textures uncompressed, and a note tells whether launchd and the new process name it, and whether macOS
+shows the other variables of that process at all. An image for this argument needs `fb-turn` and `tb321fu-tour=3` and
+takes `tour/ends.txt` as its `wide.txt`, which only takes a picture before and after each step. The job restarts at 570
+s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from
+2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780
+s, with 6 it restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does
+nothing without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25
@@ -2007,12 +2012,13 @@ as 2a, 2b and 2c. The one at the end gives the results a minute over the part an
 of the large kind took, by core where they are kept on one. The first six errors have one each with the time and the
 exit code or signal, and the last note says `all right`, or `errors` and then the exit code. From 5 s into part 2c the
 job runs `spindump` for 10 s, with a sample every 20 ms, and reads where the load's processes were in the kernel. The
-first `load, kernel:` note has the samples in the kernel and outside it and the address of the kernel. Up to four more
-list the places with the most samples, each with its caller: `k+` and the offset in the kernel, the end of a driver's
-name and the offset in it, or the last eight digits of the address, in hexadecimal. The report itself is deleted. Every
-15 s the job counts the lines about processes the kernel killed for memory, and how many of them were idle daemons, in
-at most one note a minute and twelve in all. Before the load it starts `built` and `built-arm64e` once each, two
-programs in no trust cache, and notes the result: a compiler's own programs are signed like them.
+first `load, kernel:` note has the samples in the kernel and outside it, and one place in the kernel with its address,
+from which the others follow. Up to four more list the places with the most samples, each with its caller: `k+` and the
+offset in the kernel, the end of a driver's name or `u` and the start of its UUID with the offset in it, or the last
+eight digits of the address, in hexadecimal. The report itself is deleted. Every 15 s the job counts the lines about
+processes the kernel killed for memory, and how many of them were idle daemons, in at most one note a minute and twelve
+in all. Before the load it starts `built` and `built-arm64e` once each, two programs in no trust cache, and notes the
+result: a compiler's own programs are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as

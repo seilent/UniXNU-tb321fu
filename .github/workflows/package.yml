@@ -1170,10 +1170,12 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note update_count lease_note vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note update_count asset_note lease_note vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
-            s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g" >"$work/notes.sh"
+            s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g
+            s#/Library/Application Support/com.apple.idleassetsd#$work/idle#
+            s#/Users/\*/Library/'Application Support/com.apple.wallpaper'#$work/idle#" >"$work/notes.sh"
           rm -f "$work/notes"
           NOTES=$work/notes boot=$(date -v-1H +%s) sh -c '. "$1"; store_notes' notes "$work/notes.sh"
           cat "$work/notes"
@@ -1227,21 +1229,25 @@ jobs:
           grep -Eqx 'kern\.tb321fu_note=kept, vnodes, on the free list, cleared: 60[0-9] s 41,2(; 60[0-9] s 41,2){4}' "$work/notes"
           grep -Eqx 'kern\.tb321fu_note=kept, vnodes, on the free list, cleared: 60[0-9] s 41,2' "$work/notes"
           rm "$work/notes"
+          uuid=0A1B2C3D-0000-1111-2222-333344445555
           printf '%s\n' 'Report Version:   60' '' 'Process:          load [412]' 'Path:             /private/var/ngpu/load/load' \
             '  Thread 0x4c1    120 samples (1-500)' '  120  start + 1 (dyld + 26176) [0x18000]' '    70  main + 16 (load + 100) [0x2] (running)' \
-            '     *40  ??? (kernel.development.bcm2837 + 4660) [0xfffffff007005234]' \
-            '       *30  ??? (kernel.development.bcm2837 + 22136) [0xfffffff007009678] (running)' \
-            '       *10  ??? [0xfffffff00bba0fbc] (running)' '' '  Heaviest stack for the target process:' \
+            "     *40  ??? (<$uuid> + 4660) [0xfffffff007005234]" \
+            '       *30  ??? (kernel.development.bcm2837 + 22136) [0xfffffff007009678]' \
+            '         *30  ??? (kernel.development.bcm2837 + 22136) [0xfffffff007009678] (running)' \
+            '       *6  ??? (<9F8E7D6C-0000-1111-2222-333344445555> + 255) [0xfffffff0080000ff] (running)' \
+            '       *4  ??? [0xfffffff00bba0fbc] (running)' '' '  Heaviest stack for the target process:' \
             '  120  start + 1 (dyld + 26176) [0x18000]' '' 'Process:          loadd [9]' '  5  main + 1 (loadd + 2) [0x3]' \
             '   *5  ??? (kernel.development.bcm2837 + 9) [0xfffffff007004009]' '' 'Binary Images:' \
             '           0x18000 -            0x19000  libsystem_kernel.dylib (1) <0> /usr/lib/system/libsystem_kernel.dylib' \
             '  *0xfffffff007004000 -                ???  com.apple.kernel (26.5) <1> /System/Library/Kernels/kernel' >"$work/frames"
-          NOTES=$work/notes sh -c '. "$1"; kernel_notes load "$2" 0; kernel_notes load "$2.none" 1; kernel_notes gone "$2" 0' \
-            notes "$work/notes.sh" "$work/frames"
+          NOTES=$work/notes sh -c '. "$1"; kernel_notes load "$2" 0 "$3"; kernel_notes load "$2.none" 1 "$3"; kernel_notes gone "$2" 0 "$3"' \
+            notes "$work/notes.sh" "$work/frames" "$uuid"
           rows='kern.tb321fu_note=kept, load, kernel:'
-          printf '%s\n' "$rows rc 0, 21 lines, 1 entries of load, running samples 40 in the kernel, 80 outside, $(
-            )kernel at 0xfffffff007004000" "$rows stacks; k+5678<k+1234 30; 0bba0fbc<k+1234 10" "$rows no report, rc 1" \
-            "$rows rc 0, 21 lines, 0 entries of gone, running samples 0 in the kernel, 0 outside, kernel at 0xfffffff007004000" |
+          printf '%s\n' "$rows rc 0, 23 lines, 1 entries of load, running samples 40 in the kernel, 80 outside, $(
+            )kernel frame k+1234 at 0xfffffff007005234" "$rows stacks; k+5678<k+1234 30; u9F8E+ff<k+1234 6; 0bba0fbc<k+1234 4" \
+            "$rows no report, rc 1" \
+            "$rows rc 0, 23 lines, 0 entries of gone, running samples 0 in the kernel, 0 outside, kernel frame none" |
             diff - "$work/notes"
           yes >/dev/null &
           process=$!
@@ -1251,7 +1257,8 @@ jobs:
           kill "$process"
           sudo chmod 644 "$work/live" || true
           sed -n '/^Process: *yes/,/^$/p' "$work/live" | sed -n 1,40p || true
-          NOTES=$work/live-notes sh -c '. "$1"; kernel_notes yes "$2" 0' notes "$work/notes.sh" "$work/live"
+          NOTES=$work/live-notes sh -c '. "$1"; kernel_notes yes "$2" 0 "$3"' \
+            notes "$work/notes.sh" "$work/live" "$(sysctl -n kern.uuid)"
           cat "$work/live-notes"
           home=$work/home/one/Library
           mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
@@ -1593,6 +1600,8 @@ jobs:
               '%@: Failed to start downloading updates. Error: %@' /a/softwareupdated com.apple.SoftwareUpdate
             entry 51.000000 Default /a/Updates 'x: Start downloading updates: y' '%@: Start downloading updates: %@' \
               /a/softwareupdated com.apple.SoftwareUpdate
+            entry 51.000000 Default /a/Updates 'BackgroundActivity: Starting background download now.' \
+              'BackgroundActivity: Starting background download now.' /a/softwareupdated com.apple.SoftwareUpdate
             entry 52.000000 Default /a/Updates 'Removed legacy user default: x' 'Removed legacy user default: %s' \
               /a/softwareupdated com.apple.SoftwareUpdate
             entry 53.000000 Default /a/PackageKit 'PackageKit: ----- Begin install -----' '%{public}@' /a/system_installd com.apple.installd
@@ -1611,15 +1620,25 @@ jobs:
           asked="$asked"'(on|off|in no known words); other files with the settings: [0-9]+$'
           sed -n 1p "$work/notes" | grep -E "$asked" >/dev/null
           rows='kern.tb321fu_note=kept, updates:' count='downloads begun 1, installs begun 1, checks begun 1, refused as turned off 2, '
-          count="$count"'for another or a hidden reason 1, old settings removed 1, of 12 messages, 9 on checks and installs'
-          printf '%s\n' "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" \
-            "$rows kinds 6 of 7; 45 s x2 softwareupdated: Automatic check is off for %@ at %@; 47 s x1 suhelperd: download to %@; $(
+          count="$count"'for another or a hidden reason 1, old settings removed 1, of 13 messages, 10 on checks and installs'
+          texts='downloads and installs by text 2 of 2; 51 s x1 softwareupdated: %@: Start downloading updates: %@; '
+          texts="$texts"'53 s x1 system_installd: no fixed text'
+          printf '%s\n' "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" "$rows $texts" \
+            "$rows kinds 6 of 8; 45 s x2 softwareupdated: Automatic check is off for %@ at %@; 47 s x1 suhelperd: download to %@; $(
             )48 s x1 softwareupdated: BackgroundActions: Automatic checking disabled" \
             "$rows kinds go on; 48 s x2 softwareupdated: %@: BackgroundActivity: Skipping background scan - %@; 49 s x1 $(
             )softwareupdated: %@: BackgroundActivity: Perform background scan; 50 s x1 softwareupdated: $(
             )%@: Failed to start downloading updates. Error: %@" \
-            "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" |
+            "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" "$rows $texts" |
             diff - <(sed '1d; s/^kern\.tb321fu_note=kept, updates to [0-9]* s: //' "$work/notes")
+          export TZ=UTC
+          NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
+            sh -c '. "$1"; asset_note' notes "$work/notes.sh"
+          tail -n 1 "$work/notes"
+          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s:/:/')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 1, $(
+            )2 MiB, errors 0; 13 messages, 4 name a download in 4 kinds; 47 s x1 suhelperd: download to %@; 50 s x1 softwareupdated: $(
+            )%@: Failed to start downloading updates. Error: %@" ]
+          unset TZ
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           rows='kern.tb321fu_note=kept, container deletions:'
           [ "$(row deletion_note)" = "$rows 0 of 0 messages, log show rc 137" ]
