@@ -6,9 +6,46 @@
 	<string>org.unixnu.tb321fu.awake</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/bin/caffeinate</string>
-		<string>-d</string>
-		<string>-i</string>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>mark=/private/var/db/tb321fu-dock-icons
+app=/System/Cryptexes/App/System/Applications/Safari.app/Contents/Info.plist
+bytes=0 left=0
+icons_out() {
+    left=0
+    for file in /private/var/folders/*/*/C/com.apple.dock.iconcache; do
+        [ -f "$file" ] || continue
+        size=$(/usr/bin/stat -f %z "$file")
+        /bin/rm -f "$file"
+        if [ -e "$file" ]; then left=$((left + 1)); else bytes=$((bytes + ${size:-0})); fi
+    done
+}
+icons_once() {
+    when='no app volume' marked='not marked'
+    if [ -r "$app" ]; then
+        when='before the dock'
+        icons_out
+        pid=$(/usr/bin/pgrep -x Dock)
+        found=$?
+        if [ "$found" -gt 1 ]; then
+            when='dock not looked up'
+        elif [ -n "$pid" ] &amp;&amp; [ "$((bytes + left))" = 0 ]; then
+            when='dock running without a file'
+        elif [ -n "$pid" ]; then
+            when='the dock restarted'
+            kill -STOP $pid
+            icons_out
+            kill -KILL $pid
+        fi
+        if [ "$found" -le 1 ] &amp;&amp; [ "$left" = 0 ] &amp;&amp; [ "$bytes" -gt 0 ]; then
+            /bin/date &gt;"$mark"
+            [ ! -s "$mark" ] || marked=marked
+        fi
+    fi
+    /usr/sbin/sysctl kern.tb321fu_note="once, dock icons: $bytes bytes, $left left, $when, $marked" &gt;/dev/null
+}
+[ -s "$mark" ] || icons_once &amp;
+exec /usr/bin/caffeinate -d -i</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

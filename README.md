@@ -1057,8 +1057,8 @@ added inside `hostStopQueue`, a change to the store write at `NativeUfs.cpp` lin
   Location` set to `Internal`. `diskarbitrationd` counts a disk without it as external and unmounts its volumes while
   nobody is logged in. The App cryptex, which the boot mounts at its own path, was unmounted that way and mounted again
   at `/Volumes/AppCryptex` after the login (logs of 2026-12-29). With the property it stays mounted. The Dock shows a
-  question mark for Safari with it too (three boots of 2026-12-30). The build checks that `NativeUfs.o` and
-  `NativeRamBlock.o` hold the three texts, and refuses the same objects with `External`.
+  question mark for Safari with it too (three boots of 2026-12-30), a picture stored before (USB console). The build
+  checks that `NativeUfs.o` and `NativeRamBlock.o` hold the three texts, and refuses the same objects with `External`.
 
 The archive also holds UniXNU's NativeRamBlock with the five patches of `patches/ramblock`:
 
@@ -1428,12 +1428,12 @@ worked. When the swap thread is not in the sample, a line says so and the tree i
 still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 120 of them, 21 for the report
-with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, up to 40 of the waits at 70
-and 100 s (Kernel) and 57 of the kept store's job (below), 21 more with `tb321fu-dock=1` and up to 29 more with
-`tb321fu-tour=5`, which the log window's slots repeat as `[note]` rows. Past 120 the last ones are lost. The job reads
-four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and
-1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints printable
-ASCII only.
+with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, one of the awake job, up to
+40 of the waits at 70 and 100 s (Kernel) and 57 of the kept store's job (below), 21 more with `tb321fu-dock=1` and up to
+29 more with `tb321fu-tour=5`, which the log window's slots repeat as `[note]` rows. Past 120 the last ones are lost.
+The job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192,
+65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
+printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1604,8 +1604,16 @@ package run checks that the job does nothing without one of those arguments.
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
 long as it runs. The port has no way to put a core to sleep and wake it again, and no key reaches macOS: the keys are
-read in UEFI alone. launchd does not start the job again when it ends. Every addon of a package run carries it, and
-stages 7p-first to 7x require it (Payload).
+read in UEFI alone. launchd does not start the job again when it ends. Beside `caffeinate` the job removes the Dock's
+stored tile pictures, `com.apple.dock.iconcache` in each user's cache folder, once for each Data. The Dock stores a
+question mark there for a tile it cannot draw, as for Safari while the App volume was not mounted, and takes it from
+there at every later start. The job started 1.5 to 4.7 s before the first Dock in 27 starts. When a Dock runs already
+and there was a file, the job stops the Dock, removes the file again and kills the Dock, and launchd starts it anew. The
+file `/private/var/db/tb321fu-dock-icons` on Data marks the removal as done. The mark is written only when a file was
+removed, none is left and the lookup of the Dock worked, so a start on an empty Data, one without Safari's `Info.plist`
+on the App volume and one with a file left leave the removal to the next start. The note `once, dock icons:` in the
+log's slots gives the bytes removed, the files left, the way and the mark, and a start with the mark writes none. Every
+addon of a package run carries the job, and stages 7p-first to 7x require it (Payload).
 
 ## Boot image
 

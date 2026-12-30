@@ -977,6 +977,60 @@ jobs:
           [ ! -s "$work/said" ]
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'if [ "$1" = -n ]; then echo 41; echo 2; else printf "%s\n" "$1" >>"$NOTES"; fi' >"$work/note"
+          once=$work/once awake=device/package/LaunchDaemons/org.unixnu.tb321fu.awake.plist
+          icons=$once/folders/a/b/C/com.apple.dock.iconcache told='kern.tb321fu_note=once, dock icons:'
+          mkdir -p "${icons%/*}"
+          plutil -lint "$awake"
+          echo 'sleep 1; echo dock >>"$ORDER"; [ -z "$AGAIN" ] || printf 12345 >"$ICONS"; echo "$DOCK"; exit "$FOUND"' >"$once/pgrep"
+          echo '[ -z "$DOCK" ] || ps -o state= -p "$DOCK" >>"$STATES"; exec /usr/bin/stat "$@"' >"$once/stat"
+          plutil -extract ProgramArguments.2 raw -o - "$awake" |
+            sed "s#/private/var/folders/#$once/folders/#; s#/private/var/db/#$once/#; s#/System/Cryptexes/App/.*#$once/app#
+                 s#/usr/sbin/sysctl#sh $work/note#; s#/usr/bin/pgrep#sh $once/pgrep#; s#/usr/bin/stat#sh $once/stat#; s#exec /usr/bin/caffeinate#echo awake >>$once/order; echo awake#" \
+            >"$once/job.sh"
+          login() {
+            : >"$once/notes"
+            : >"$once/order"
+            printf '%s; ' "$(NOTES="$once/notes" ORDER="$once/order" ICONS=$icons STATES=$once/states DOCK=${1:-} FOUND=${2:-0} AGAIN=${3:-} \
+              sh "$once/job.sh")"
+            cat "$once/notes"
+          }
+          printf 12345 >"$icons"
+          [ "$(login)" = "awake -d -i; $told 0 bytes, 0 left, no app volume, not marked" ]
+          [ -f "$icons" ]
+          [ ! -e "$once/tb321fu-dock-icons" ]
+          echo app >"$once/app"
+          chmod 555 "${icons%/*}"
+          [ "$(login)" = "awake -d -i; $told 0 bytes, 1 left, before the dock, not marked" ]
+          [ -f "$icons" ]
+          [ ! -e "$once/tb321fu-dock-icons" ]
+          chmod 755 "${icons%/*}"
+          [ "$(login '' 3)" = "awake -d -i; $told 5 bytes, 0 left, dock not looked up, not marked" ]
+          [ ! -e "$icons" ]
+          [ ! -e "$once/tb321fu-dock-icons" ]
+          [ "$(login '' 1)" = "awake -d -i; $told 0 bytes, 0 left, before the dock, not marked" ]
+          [ ! -e "$once/tb321fu-dock-icons" ]
+          printf 12345 >"$icons"
+          [ "$(login '' 1)" = "awake -d -i; $told 5 bytes, 0 left, before the dock, marked" ]
+          [ ! -e "$icons" ]
+          [ -s "$once/tb321fu-dock-icons" ]
+          [ "$(tr '\n' ' ' <"$once/order")" = 'awake dock ' ]
+          printf 12345 >"$icons"
+          [ "$(login)" = 'awake -d -i; ' ]
+          [ -f "$icons" ]
+          rm "$icons"
+          : >"$once/tb321fu-dock-icons"
+          sleep 60 &
+          dock=$!
+          [ "$(login "$dock")" = "awake -d -i; $told 0 bytes, 0 left, dock running without a file, not marked" ]
+          [ ! -s "$once/tb321fu-dock-icons" ]
+          printf 12345 >"$icons"
+          [ "$(login "$dock" 0 again)" = "awake -d -i; $told 10 bytes, 0 left, the dock restarted, marked" ]
+          [ ! -e "$icons" ]
+          [ -s "$once/tb321fu-dock-icons" ]
+          [ "$(cut -c1 "$once/states" | tr -d '\nSR')" = T ]
+          rc=0
+          wait "$dock" || rc=$?
+          [ "$rc" = 137 ]
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
