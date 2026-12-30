@@ -1571,8 +1571,9 @@ jobs:
             sh -c '. "$1"; update_ask; update_note; update_count downloads 60 20' notes "$work/notes.sh"
           unset TZ
           cat "$work/notes"
-          sed -n 1p "$work/notes" | grep -E '^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+; $(
-            )the automatic check is (on|off|in no known words); other files with the settings: [0-9]+$' >/dev/null
+          asked='^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+; the automatic check is '
+          asked="$asked"'(on|off|in no known words); other files with the settings: [0-9]+$'
+          sed -n 1p "$work/notes" | grep -E "$asked" >/dev/null
           rows='kern.tb321fu_note=kept, updates:' count='downloads begun 1, installs begun 1, checks begun 1, refused as turned off 2, '
           count="$count"'for another or a hidden reason 1, old settings removed 1, of 12 messages, 9 on checks and installs'
           printf '%s\n' "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" \
