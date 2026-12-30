@@ -1434,10 +1434,10 @@ still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `n
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 120 of them, 21 for the report
 with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, up to 40 of the waits at 70
-and 100 s (Kernel) and fifty of the kept store's job (below), which the log window's slots repeat as `[note]` rows. The
-job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192,
-65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
-printable ASCII only.
+and 100 s (Kernel) and 57 of the kept store's job (below), which the log window's slots repeat as `[note]` rows. Past
+120 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the
+test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's
+session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1518,14 +1518,23 @@ writer, the other core and the number, then the processes and how the second pro
 can also be macOS short of memory. The last note tells the page size and the bytes tested at once, how often XNU refused
 a QoS and a name differed, whether the second TLBI was on, and how many threads were not on their core, and with more
 than 0 of these the core numbers do not hold. A line `rc 142` means the program was stopped after 75 s, and `rc 2`
-follows a line with what failed. Without `tb321fu-heat-test=` it also reads the Dock's messages of the first 120 s after
-the boot from macOS's log at 180 s, for 54 s at most. The first `dock errors:` note gives the result codes of `log show`
-and of the reader, the number of messages and how many of them are errors. With a code other than 0 the numbers may be
-too low. Up to ten kinds of errors follow, those about Safari first: the second of the first one and their number, the
-library, the fixed text of the message, up to 90 characters, and the error's domain and code. Nothing else of what the
-message fills in is noted. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files
-of `/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and
-the Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
+follows a line with what failed. At 125 s it also reads the messages of the Dock and of the widget service `chronod`
+from macOS's log, for 64 s at most. The first `dock errors:` note gives the result codes of `log show` and of the
+reader, and for the first 120 s after the boot the number of the Dock's messages and how many of them are errors. With a
+code other than 0 the numbers may be too low. Up to ten kinds of errors follow, those about Safari first: the second of
+the first one and their number, the library, the fixed text of the message, up to 90 characters, and the error's domain
+and code. Nothing else of what the message fills in is noted. The first `widgets:` note counts the messages of `chronod`
+up to 75 s, gives the seconds of the first and the last, and counts those of the subsystems `com.apple.chrono` and
+`com.apple.WidgetKit` by category. The `failed` and `kinds` notes go to 120 s and give the seconds of the first and the
+last message of a kind, their number and the first one's text: up to three kinds of failures, then up to twelve kinds
+that speak of extensions, descriptors, a stale list, reloads, requests or answers, in order of time. A request for
+descriptors with no answer to it points to a lost answer when the first `kinds` note shows all kinds (`4 of 4`) and `log
+show` ended with 0. No request at all proves nothing alone, since debug messages are not read. The `last` note holds the
+last three messages up to 75 s. Texts are cut at 66 or 84 characters, and paths of users up to the first space, quoted
+text other than an identifier of Apple's, mail addresses, long numbers and the names of the account and the computer are
+replaced by `~` or `#`. At 180 s of uptime it notes in `kern.tb321fu_note` the space used and free on Data, the files of
+`/private/var/db/keybags`, the process id and age of `usermanagerd`, the uptime at which loginwindow, the Dock and the
+Finder started, and the number of reports (`.ips`) of this boot for each program, by name alone. Report folders it
 cannot read count as errors. The `crash:` notes hold the newest crash report of up to four programs, reports of earlier
 boots included: the date, the program, the signal, the exception and the first six functions of the thread that crashed,
 each with its library, or the offset in the library when the report has no name for it. Library names are cut at 16

@@ -207,13 +207,14 @@ dock_again() {
     note "dock restart: before $before; pid ${pid:-none} to ${fresh:-none}, $waited s; after $(dock_ask "$user")"
 }
 
-dock_errors() {
-    wait_until 180
-    said=/private/var/db/tb321fu-dock-log
+login_notes() {
+    wait_until 125
+    said=/private/var/db/tb321fu-login-log
+    widgets='subsystem ==[c] "com.apple.chrono" OR subsystem ==[c] "com.apple.widgetkit"'
     /bin/rm -f "$said" "$said.text"
-    (umask 077 && exec /usr/bin/log show --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" \
+    (umask 077 && exec /usr/bin/log show --info --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" \
         --end "$(/bin/date -r "$((boot + 120))" '+%Y-%m-%d %H:%M:%S')" --style ndjson \
-        --predicate 'process == "Dock"' >"$said" 2>/dev/null) &
+        --predicate "process IN {\"Dock\", \"chronod\"} OR $widgets" >"$said" 2>/dev/null) &
     bounded "$!" 40
     shown=$?
     (umask 077 && exec /usr/bin/osascript -l JavaScript -e '
@@ -232,11 +233,12 @@ dock_errors() {
             const bare = message.match(/\b(error|status|err)\b[^0-9-]{0,3}(-?\d+)/i)
             return found.length ? [...new Set(found)].join(", ") : bare ? `${bare[1]} ${bare[2]}` : "no code"
         }
-        function run(given) {
-            const text = $.NSString.stringWithContentsOfFileEncodingError(given[0], 5, null)
-            const lines = text.isNil() ? [] : ObjC.unwrap(text).split("\n")
-            const rows = lines.map(parsed).filter((row) => row.messageType)
-            const failed = rows.filter((row) => /^(Error|Fault)$/.test(row.messageType))
+        const program = (row) => String(row.processImagePath || "").split("/").pop()
+        const failing = (row) => /^(Error|Fault)$/.test(row.messageType)
+        const within = (row) => /^com\.apple\.(chrono|widgetkit)$/i.test(row.subsystem)
+        const place = (row) => `${/kit$/i.test(row.subsystem) ? "WidgetKit " : ""}${short(row.category || "none", 16)}`
+        function dock(rows) {
+            const failed = rows.filter(failing)
             const kinds = new Map()
             for (const row of failed) {
                 const message = String(row.eventMessage || "")
@@ -244,9 +246,7 @@ dock_errors() {
                 const about = message.includes("Safari") ? "Safari, " : ""
                 const fixed = short(row.formatString || "no text", 90)
                 const kind = `${about}${short(image, 20)}: ${fixed}, ${short(codes(message), 50)}`
-                const stamp = String(row.timestamp).replace(" ", "T").replace(/\.\d+/, "").replace(/(\d\d)$/, ":$1")
-                const at = Math.round(Date.parse(stamp) / 1000 - Number(given[1]))
-                const known = kinds.get(kind) || { about, at, times: 0 }
+                const known = kinds.get(kind) || { about, at: row.at, times: 0 }
                 known.times++
                 kinds.set(kind, known)
             }
@@ -255,12 +255,83 @@ dock_errors() {
             for (const [kind, known] of ordered) {
                 console.log(`- ${known.at} s x${known.times} ${kind}`)
             }
-        }' "$said" "$boot" >"$said.text" 2>&1) &
-    bounded "$!" 10
+        }
+        const named = (given) => [...given, ...given.flatMap((name) => name.split(/\s+/))]
+            .filter((name) => name.length > 2).sort((one, two) => two.length - one.length)
+            .map((name) => new RegExp(unescape(encodeURIComponent(name)).replace(/\W/g, "\\$&"), "gi"))
+        function plain(message, names) {
+            const said = String(message || "no text").replace(/\/Users\/[^ \t\r\n"]*/g, "~")
+                .replace(/"([^"]*)(?:"|$)|\u00e2\u0080\u009c([^]*?)(?:\u00e2\u0080\u009d|$)/g, (all, one, two) =>
+                    /^com\.apple\.[\w.-]+$/.test(one || two) ? all : "~")
+                .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "~")
+                .replace(/[\da-f]{8}-[\da-f-]{27}|0x[\da-f]+|\d{6,}/gi, "#").replace(/\s+/g, " ")
+            return names.reduce((text, name) => text.replace(name, "~"), said)
+        }
+        function kindOf(row, said) {
+            const fixed = String(row.formatString || "").replace(/%(\{[^}]*\})?[-+ #0-9.*]*[hlqLztj]*[@a-zA-Z]/g, "")
+            return `${place(row)} ${fixed.replace(/[^a-z]/gi, "").length > 7 ? fixed :
+                said.replace(/com\.apple\.[\w.-]+|[\d#]+/g, "")}`
+        }
+        function kindsOf(rows, names) {
+            const kinds = new Map()
+            for (const row of rows) {
+                const said = plain(row.eventMessage, names), kind = kindOf(row, said)
+                const known = kinds.get(kind) || { said, place: place(row), from: row.at, times: 0 }
+                known.times++
+                known.to = row.at
+                kinds.set(kind, known)
+            }
+            return [...kinds.values()]
+        }
+        const told = (kinds) => kinds.map((one) => `; ${one.from}${one.to > one.from ? `-${one.to}` : ""} s x${
+            one.times} ${one.place}: ${short(one.said, 66)}`).join("")
+        function widgets(all, names) {
+            const rows = all.filter((row) => program(row) === "chronod"), own = rows.filter(within)
+            const early = (row) => row.at <= 75, first = rows.filter(early), counts = new Map()
+            for (const row of own.filter(early)) {
+                counts.set(place(row), (counts.get(place(row)) || 0) + 1)
+            }
+            const list = [...counts].sort((one, two) => two[1] - one[1]).map(([name, count]) => `${name} ${count}`)
+            const span = first.length ? ` from ${first[0].at} to ${first[first.length - 1].at} s` : ""
+            const mine = own.filter(early).length, others = all.filter(within).filter(early).length - mine
+            console.log(`+ chronod ${first.length} messages${span}, other programs ${others}; its own ${mine} in ${
+                list.length} categories: ${list.slice(0, 8).join(", ") || "none"}`)
+            const says = (pattern) => (row) => pattern.test(row.eventMessage)
+            const failed = (row) => failing(row) || says(/fail|timed.?out|unable|interrupt/i)(row)
+            const wrong = own.filter(failed), bad = kindsOf(wrong, names)
+            console.log(`+ failed ${wrong.length} in ${bad.length} kinds${told(bad.slice(0, 3))}`)
+            const about = says(/descriptor|extension|stale|\bfresh|up.to.date|unchanged|discover/i)
+            const asking = says(new RegExp("reload|refresh|request|fetch|launch|quer(y|i)|receiv|respon[sd]|" +
+                "repl(y|ied)|complet|finish|succe|\\bgot\\b|cancel|invalidat", "i"))
+            const fine = own.filter((row) => !failed(row)), near = kindsOf(fine.filter(about), names)
+            const far = kindsOf(fine.filter((row) => !about(row) && asking(row)), names)
+            const shown = [...near, ...far].slice(0, 12).sort((one, two) => one.from - two.from)
+            console.log(`+ kinds ${shown.length} of ${near.length + far.length}${told(shown.slice(0, 3))}`)
+            for (let at = 3; at < shown.length; at += 3) {
+                console.log(`+ kinds go on${told(shown.slice(at, at + 3))}`)
+            }
+            console.log(`+ last${first.slice(-3).map((row) => `; ${row.at} s ${place(row)}: ${
+                short(plain(row.eventMessage, names), 84)}`).join("")}`)
+        }
+        function run(given) {
+            const text = $.NSString.stringWithContentsOfFileEncodingError(given[0], 5, null)
+            const lines = text.isNil() ? [] : ObjC.unwrap(text).split("\n")
+            const rows = lines.map(parsed).filter((row) => row.messageType)
+            for (const row of rows) {
+                const stamp = String(row.timestamp).replace(" ", "T").replace(/\.\d+/, "").replace(/(\d\d)$/, ":$1")
+                row.at = Math.round(Date.parse(stamp) / 1000 - Number(given[1]))
+            }
+            dock(rows.filter((row) => program(row) === "Dock" && row.messageType !== "Info"))
+            widgets(rows, named(given.slice(2)))
+        }' "$said" "$boot" "$(/usr/bin/id -F 501 2>/dev/null)" "$(/usr/bin/id -un 501 2>/dev/null)" \
+        "$(/usr/sbin/scutil --get ComputerName 2>/dev/null)" \
+        "$(/usr/sbin/scutil --get LocalHostName 2>/dev/null)" >"$said.text" 2>&1) &
+    bounded "$!" 20
     rc=$?
     note "dock errors: log show rc $shown, reader rc $rc, $(/usr/bin/sed -n 's/^= //p' "$said.text")"
     /usr/bin/sed -n 's/^- //p' "$said.text" | /usr/bin/paste -d ';' - - | /usr/bin/sed -n -e 's/;$//' -e 1,5p |
         while IFS= read -r line; do note "dock errors: $line"; done
+    /usr/bin/sed -n 's/^+ //p' "$said.text" | while IFS= read -r line; do note "widgets: $line"; done
     /bin/rm -f "$said" "$said.text"
 }
 
@@ -561,7 +632,7 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
-    case $arguments in *" tb321fu-heat-test="*) ;; *) dock_errors & ;; esac
+    login_notes &
     {
         wait_until 110
         stall_notes

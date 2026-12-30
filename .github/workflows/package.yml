@@ -975,7 +975,7 @@ jobs:
           [ ! -e /Users/Shared/tb321fu-kept ]
           echo 'if [ "$1" = -n ]; then echo 41; echo 2; else printf "%s\n" "$1" >>"$NOTES"; fi' >"$work/note"
           slid='; shared cache pages slid, errors: 41,2'
-          for name in note bounded wait_until kick_notes dock_ask dock_again dock_errors slid_pages data_note store_notes \
+          for name in note bounded wait_until kick_notes dock_ask dock_again login_notes slid_pages data_note store_notes \
             crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes file_note; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
@@ -1166,12 +1166,13 @@ jobs:
             echo 'spindump made no report on this runner'
           fi
           /usr/bin/log show --last 1m --style ndjson >"$work/ndjson"
-          for field in timestamp messageType eventMessage formatString senderImagePath; do
+          for field in timestamp messageType eventMessage formatString senderImagePath processImagePath subsystem category; do
             grep -c "\"$field\":\"" "$work/ndjson"
           done
           entry() {
             printf '{"timestamp":"2026-12-29 12:00:%s+0000","messageType":"%s","senderImagePath":"%s",' "$1" "$2" "$3"
-            printf '"eventMessage":"%s","formatString":"%s"}\n' "$4" "$5"
+            printf '"eventMessage":"%s","formatString":"%s","processImagePath":"%s",' "$4" "$5" "${6:-/System/Dock}"
+            printf '"subsystem":"%s","category":"%s"}\n' "${7:-com.apple.dock}" "${8:-}"
           }
           {
             echo "cat <<'LOG'"
@@ -1181,17 +1182,47 @@ jobs:
               'Failed /a/Safari.app: Error Domain=NSOSStatusErrorDomain Code=-10814 \"x\"' 'Failed %{private}@: %@'
             entry 47.000000 Error /System/One/Dock 'No tile for /Users/one/Two.app' 'No tile for %@'
             entry 48.000000 Error /a/CoreUI 'error: 5' 'error: %d'
+            entry 49.000000 Info /System/One/Dock up up
+            entry 46.000000 Info /a/ChronoCore 'Extension list is stale: reloading' 'Extension list is %{public}s: reloading' \
+              /usr/libexec/chronod com.apple.chrono extensions
+            entry 47.000000 Default /a/ChronoCore \
+              'Requesting descriptors from \"com.apple.news.widget\" for /Users/one/x \"My List\" 1234567' \
+              'Requesting descriptors from %{public}@' /usr/libexec/chronod com.apple.chrono requests
+            entry 48.000000 Default /a/ChronoCore 'Requesting descriptors from com.apple.stocks.widget for “A’s iPhone”' \
+              'Requesting descriptors from %{public}@' /usr/libexec/chronod com.apple.chrono requests
+            entry 49.000000 Default /a/WidgetKit 'Timeline ready' 'Timeline ready' /a/News com.apple.WidgetKit timeline
+            entry 50.000000 Default /a/RunningBoardServices "held for $(id -un 501)" 'held for %@' /usr/libexec/chronod \
+              com.apple.runningboard assertions
+            entry 20.000000 Default /a/ChronoCore 'Failed to get descriptors from com.apple.news.widget' \
+              'Failed to get descriptors from %{public}@' /usr/libexec/chronod com.apple.chrono requests |
+              sed 's/ 12:00:/ 12:01:/'
             printf '{"count":5,"finished":1}\n{"timest\303\nLOG\n'
           } >"$work/log"
           rm "$work/notes"
           export TZ=UTC
           NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
-            sh -c '. "$1"; dock_errors' notes "$work/notes.sh"
+            sh -c '. "$1"; login_notes' notes "$work/notes.sh"
           unset TZ
           rows='kern.tb321fu_note=kept, dock errors:'
           printf '%s\n' "$rows log show rc 0, reader rc 0, 4 of 5 messages in 3 kinds" \
             "$rows 46 s x1 Safari, LaunchServices: Failed %{private}@: %@, NSOSStatusErrorDomain -10814;$(
-            )45 s x2 Dock: No tile for %@, no code" "$rows 48 s x1 CoreUI: error: %d, error 5" | diff - "$work/notes"
+            )45 s x2 Dock: No tile for %@, no code" "$rows 48 s x1 CoreUI: error: %d, error 5" >"$work/wanted"
+          rows='kern.tb321fu_note=kept, widgets:' asks='Requesting descriptors from'
+          printf '%s\n' "$rows chronod 4 messages from 46 to 50 s, other programs 1; its own 3 in 2 categories: $(
+            )requests 2, extensions 1" \
+            "$rows failed 1 in 1 kinds; 80 s x1 requests: Failed to get descriptors from com.apple.news.widget" \
+            "$rows kinds 2 of 2; 46 s x1 extensions: Extension list is stale: reloading; $(
+            )47-48 s x2 requests: $asks \"com.apple.news.widget\" for ~ ~ #" \
+            "$rows last; 47 s requests: $asks \"com.apple.news.widget\" for ~ ~ #; $(
+            )48 s requests: $asks com.apple.stocks.widget for ~; 50 s assertions: held for ~" >>"$work/wanted"
+          diff "$work/wanted" "$work/notes"
+          rm "$work/notes"
+          sed "s#sh $work/log#/usr/bin/log show#" "$work/notes.sh" >"$work/login.sh"
+          NOTES=$work/notes boot=$(sysctl -n kern.boottime | sed 's/^{ sec = \([0-9]*\),.*/\1/') \
+            sh -c '. "$1"; login_notes' notes "$work/login.sh"
+          cat "$work/notes"
+          grep -Eq 'dock errors: log show rc (0|137|143), reader rc 0, [0-9]+ of [0-9]+ messages' "$work/notes"
+          [ "$(grep -Ec '^kern\.tb321fu_note=kept, widgets: (chronod|failed|kinds|last)' "$work/notes")" -ge 4 ]
           rows='kern.tb321fu_note=kept, container deletions:'
           printf '%s\n' 'cat <<LOG' 'Timestamp               Ty Process[PID:TID]' \
             '2026-12-29 12:00:01.000 Df containermanagerd[9:1f] [com.apple.containermanager:x] ready' \
