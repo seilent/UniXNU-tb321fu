@@ -374,6 +374,14 @@ jobs:
               if check.window_failures(window(takes), stage) or not all(check.window_failures(window(size), stage)
                                                                         for size in refuses):
                   raise SystemExit(f'the payload check refuses a window of {takes:#x} or takes {refuses} at stage {stage}')
+          rows = 16 * check.OUTSIDE_RANGES
+          for table, takes in ((bytes(rows), True), (bytes(rows - 16), False), (bytes(rows - 1) + b'\1', False),
+                               (None, False)):
+              pairs = [] if table is None else [(b'darwinboot-memory-outside', table)]
+              blob = node(b'device-tree', children=[node(b'chosen', pairs)])
+              for stage, right in (('7u', table is None), ('7v', takes), *((stage, takes) for stage in check.HOLD_STAGES)):
+                  if bool(check.outside_failures(blob, stage)) == right:
+                      raise SystemExit(f'the payload check {"refuses" if right else "takes"} {table} at stage {stage}')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
           for stage, cores, other, plain in (('7w-first', '124', '380', True), ('7w', '380', '124', True),
                                              ('7w-8bit', '380', '124', False), ('7x', '380', '124', True),
@@ -415,6 +423,8 @@ jobs:
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-logstream': '0'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-app-protect': '0'})
               wrong.append({**given, 'tb321fu-app-protect': '1'})
+              (right if stage in check.HOLD_STAGES else wrong).append({**given, 'memory-outside': '0'})
+              wrong.append({**given, 'memory-outside': '1'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-kick': '1'})
               wrong.append({**given, 'tb321fu-kick': '0'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-dock': '1'})
@@ -620,6 +630,15 @@ jobs:
                   ('the boot core waiting', [(0, b'waiting', 'E', 0x400)], b'smc', False)):
               if bool(adt.cpu_check(tree(chosen, method), live)[0]) == takes:
                   raise SystemExit(f'the ADT check {"refuses" if takes else "takes"} {label}')
+          asked, empty = {'payload': {'adt': {'owned_memory_outside_ranges': 2}}}, bytes(32)
+          for board, chosen, takes in (
+                  (asked, {'darwinboot-memory-outside': empty}, True), (asked, {}, False), ({}, {}, True),
+                  (asked, {'darwinboot-memory-outside': bytes(16)}, False),
+                  (asked, {'darwinboot-memory-outside': b'\1' + empty[1:]}, False),
+                  ({}, {'darwinboot-memory-outside': empty}, False),
+                  (asked, {'darwinboot-memory-outside': empty, 'darwinboot-memory-outside-kept': bytes(16)}, False)):
+              if bool(adt.outside_failures(chosen, board)) == takes:
+                  raise SystemExit(f'the ADT check {"refuses" if takes else "takes"} {chosen} for {board}')
           work = out / 'shims'
           work.mkdir()
           addon, device = out / 'boot-shims.bin', Path(sys.argv[2]).resolve().parents[1]
@@ -1484,6 +1503,19 @@ jobs:
           grep -F "thread none not in the sample, the busiest is $tid" "$work/none"
           awk -v tid="$tid" '/, samples / && index($0, "Thread_" tid) { work = $NF } /, samples .*main-thread|main-thread.*, samples / { idle = $NF }
               END { exit !(work > 100 && idle < 20) }' "$work/own"
+      - name: Loader cases
+        run: |
+          set -euo pipefail
+          cp -R UniXNU/drivers/DarwinBoot "$RUNNER_TEMP/DarwinBoot"
+          rm -f "$RUNNER_TEMP/DarwinBoot/.git"
+          python3 -c 'import tomllib; print(*tomllib.load(open("device/board.toml", "rb"))["firmware"]["darwinboot_patches"], sep="\n")' |
+            while read -r patch; do
+              git -C "$RUNNER_TEMP/DarwinBoot" apply "$GITHUB_WORKSPACE/device/$patch"
+              echo "applied $patch"
+            done
+          for name in window-place memory-outside; do
+            python3 "$RUNNER_TEMP/DarwinBoot/Test/test-$name.py"
+          done
       - name: Seed cases
         if: ${{ success() || steps.scale.outcome == 'failure' || steps.tour.outcome == 'failure' ||
           steps.kept.outcome == 'failure' || steps.sample.outcome == 'failure' }}

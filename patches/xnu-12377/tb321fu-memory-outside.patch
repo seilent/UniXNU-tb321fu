@@ -1,0 +1,305 @@
+diff --git a/osfmk/arm/caches.c b/osfmk/arm/caches.c
+--- a/osfmk/arm/caches.c
++++ b/osfmk/arm/caches.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2026-12-30: adopted pages outside the span are cleaned by address, as the pages of the span are. */
+ #include <mach_assert.h>
+ #include <mach/vm_types.h>
+ #include <mach/mach_time.h>
+@@ -57,6 +58,12 @@
+ 
+ TUNABLE(bool, up_style_idle_exit, "up_style_idle_exit", false);
+ 
++static inline bool
++cache_in_aperture(pmap_paddr_t paddr)
++{
++	return isphysmem(paddr) || pmap_valid_address(paddr);
++}
++
+ void
+ flush_dcache(
+ 	vm_offset_t addr,
+@@ -163,7 +170,7 @@
+ 		unsigned int    wimg_bits, index;
+ 
+ 		while (size > 0) {
+-			if (isphysmem(paddr)) {
++			if (cache_in_aperture(paddr)) {
+ 				count = size;
+ 				vaddr = phystokv_range(paddr, &count);
+ 			} else {
+@@ -178,7 +185,7 @@
+ 				vaddr = pmap_cpu_windows_copy_addr(cpu_number(), index) | (paddr & PAGE_MASK);
+ 			}
+ 			FlushPoC_DcacheRegion(vaddr, (unsigned)count);
+-			if (isphysmem(paddr)) {
++			if (cache_in_aperture(paddr)) {
+ 				if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+ 					cpu_data_ptr->cpu_cache_dispatch(cpu_data_ptr->cpu_id, CacheCleanFlushRegion, (unsigned int) paddr, (unsigned)count);
+ 				}
+@@ -204,7 +211,7 @@
+ 	pmap_paddr_t paddr = CAST_DOWN(pmap_paddr_t, pa);
+ 	cpu_data_t *cpu_data_ptr = getCpuDatap();
+ 
+-	if (isphysmem(paddr)) {
++	if (cache_in_aperture(paddr)) {
+ 		unsigned int wimg_bits = pmap_cache_attributes((ppnum_t) (paddr >> PAGE_SHIFT));
+ 		if ((wimg_bits == VM_WIMG_IO) || (wimg_bits == VM_WIMG_WCOMB) || (wimg_bits == VM_WIMG_RT)) {
+ 			return;
+@@ -223,7 +230,7 @@
+ 		unsigned int    wimg_bits, index;
+ 
+ 		while (size > 0) {
+-			if (isphysmem(paddr)) {
++			if (cache_in_aperture(paddr)) {
+ 				count = size;
+ 				vaddr = phystokv_range(paddr, &count);
+ 			} else {
+@@ -237,7 +244,7 @@
+ 				vaddr = pmap_cpu_windows_copy_addr(cpu_number(), index) | (paddr & PAGE_MASK);
+ 			}
+ 			CleanPoC_DcacheRegion(vaddr, (unsigned)count);
+-			if (isphysmem(paddr)) {
++			if (cache_in_aperture(paddr)) {
+ 				if (cpu_data_ptr->cpu_cache_dispatch != NULL) {
+ 					cpu_data_ptr->cpu_cache_dispatch(cpu_data_ptr->cpu_id, CacheCleanRegion, (unsigned int) paddr, (unsigned)count);
+ 				}
+@@ -260,7 +267,7 @@
+ {
+ 	pmap_paddr_t    paddr = ptoa(pp);
+ 
+-	if (isphysmem(paddr)) {
++	if (cache_in_aperture(paddr)) {
+ 		vm_offset_t     vaddr = phystokv(paddr);
+ 		InvalidatePoU_IcacheRegion(vaddr, PAGE_SIZE);
+ 	} else {
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -28,6 +28,7 @@
+ /* Changed by UniXNU-tb321fu on 2026-12-07: __TEXT is mapped without the contiguous hint when it overlaps __PRELINK_TEXT. */
+ /* Changed by UniXNU-sheng on 2026-10-28 (b822327), carried by UniXNU-tb321fu on 2026-12-09: arm_vm_init applies the user TCR once TTBR0 holds the invalid table. */
+ /* Changed by UniXNU-tb321fu on 2026-12-09: gT0Sz holds the user range of T0SZ_USER. */
++/* Changed by UniXNU-tb321fu on 2026-12-30: arm_vm_outside_report prints the loader's runs, and arm_vm_outside_trim shortens one. */
+ 
+ #include <mach_kdp.h>
+ #include <debug.h>
+@@ -718,6 +719,34 @@
+ 	return true;
+ }
+ 
++void
++arm_vm_outside_trim(unsigned int index, pmap_paddr_t end)
++{
++	arm_vm_outside_table[index].end = end;
++}
++
++void
++arm_vm_outside_report(void)
++{
++	DTEntry chosen;
++	const uint8_t *pairs;
++	unsigned int pairs_size;
++	uint64_t base, end;
++
++	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-outside", (void const **)&pairs, &pairs_size) != kSuccess) {
++		return;
++	}
++	printf("memory outside: memory %llx %llx, window %llx %llx\n", (unsigned long long)gDramBase,
++	    (unsigned long long)gDramSize, (unsigned long long)gPhysBase, (unsigned long long)gPhysSize);
++	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
++		if (end > base) {
++			printf("memory outside: run %llx %llx, %s\n", (unsigned long long)base, (unsigned long long)(end - base),
++			    base >= gPhysBase + gPhysSize ? "above" : base >= gDramBase && end <= gPhysBase ? "below" : "not used");
++		}
++	}
++}
++
+ /* allocate a page for a page table: we support static and dynamic mappings.
+  *
+  * returns a virtual address for the allocated page
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -26,8 +26,11 @@
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
+ 
++/* Changed by UniXNU-tb321fu on 2026-12-30: every page outside the span is written and read back before the VM takes one. */
+ #include <arm64/machine_machdep.h>
+ #include <arm64/proc_reg.h>
++#include <arm64/tb321fu_hold.h>
++#include <arm64/tb321fu_memory_test.h>
+ #include <arm/machine_cpu.h>
+ #include <arm/cpu_internal.h>
+ #include <arm/cpuid.h>
+@@ -2323,30 +2326,89 @@
+ }
+ 
+ extern bool arm_vm_outside_range(unsigned int index, pmap_paddr_t *base, pmap_paddr_t *end);
++extern void arm_vm_outside_trim(unsigned int index, pmap_paddr_t end);
++extern void arm_vm_outside_report(void);
+ 
+ __startup_func
+-static void
+-ml_adopt_outside_memory(void)
++static uint32_t
++ml_outside_memory_map(void)
+ {
+ 	pmap_paddr_t base, end;
+-	uint32_t adopted = 0, refused = 0;
++	uint32_t refused = 0;
+ 
+ 	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
+ 		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
+-			const ppnum_t pn = (ppnum_t)atop(pa);
+-
+-			const kern_return_t kr = pmap_adopt_outside_page(pn);
++			if ((pa - base) % TB321FU_MEMORY_PIECE == 0) {
++				tb321fu_watchdog_ping();
++			}
++			const kern_return_t kr = pmap_adopt_outside_page((ppnum_t)atop(pa));
+ 
+-			if (kr == KERN_PROTECTION_FAILURE) {
+-				/* Another owner's memory: the rest of the run is left alone, so a run costs one refused load. */
++			if (kr != KERN_SUCCESS) {
++				printf("memory outside: page %llx refused, %d\n", (unsigned long long)pa, kr);
+ 				refused += (uint32_t)atop(end - pa);
++				arm_vm_outside_trim(i, pa);
+ 				break;
+ 			}
+-			if (kr != KERN_SUCCESS) {
+-				refused++;
+-				continue;
++		}
++	}
++	return refused;
++}
++
++__startup_func
++static uint32_t
++ml_outside_memory_test(void)
++{
++	const uint64_t start = mach_absolute_time();
++	pmap_paddr_t base, end, first = 0;
++	uint32_t pages = 0, wrong = 0;
++	uint64_t nanoseconds;
++
++	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			if ((pa - base) % TB321FU_MEMORY_PIECE == 0) {
++				tb321fu_watchdog_ping();
++			}
++			tb321fu_memory_fill((uint64_t *)phystokv(pa), pa, (uint32_t)PAGE_SIZE);
++			pages++;
++		}
++	}
++	__asm__ volatile ("dsb sy" ::: "memory");
++	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			if ((pa - base) % TB321FU_MEMORY_PIECE == 0) {
++				tb321fu_watchdog_ping();
++			}
++			if (tb321fu_memory_wrong((const uint64_t *)phystokv(pa), pa, (uint32_t)PAGE_SIZE) != 0 &&
++			    wrong++ == 0) {
++				first = pa;
++			}
++		}
++	}
++	if (pages != 0) {
++		absolutetime_to_nanoseconds(mach_absolute_time() - start, &nanoseconds);
++		printf("memory test: %u pages, wrong %u, first %llx, %llu ms\n", pages, wrong, (unsigned long long)first,
++		    nanoseconds / NSEC_PER_MSEC);
++	}
++	return wrong != 0 ? pages : 0;
++}
++
++__startup_func
++static void
++ml_adopt_outside_memory(void)
++{
++	pmap_paddr_t base, end;
++	uint32_t adopted = 0, refused, failed;
++
++	arm_vm_outside_report();
++	refused = ml_outside_memory_map();
++	failed = ml_outside_memory_test();
++	refused += failed;
++	for (unsigned int i = 0; failed == 0 && arm_vm_outside_range(i, &base, &end); i++) {
++		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
++			if ((pa - base) % TB321FU_MEMORY_PIECE == 0) {
++				tb321fu_watchdog_ping();
+ 			}
+-			vm_page_create_canonical(pn);
++			vm_page_create_canonical((ppnum_t)atop(pa));
+ 			adopted++;
+ 		}
+ 	}
+diff --git a/osfmk/arm64/tb321fu_hold.h b/osfmk/arm64/tb321fu_hold.h
+--- a/osfmk/arm64/tb321fu_hold.h
++++ b/osfmk/arm64/tb321fu_hold.h
+@@ -32,6 +32,7 @@
+ uint64_t tb321fu_smc(uint64_t function, uint64_t argument, uint64_t *second);
+ void tb321fu_access_open(void);
+ void tb321fu_access_close(void);
++void tb321fu_watchdog_ping(void);
+ void tb321fu_power_reset_now(void);
+ void tb321fu_power_restart(void);
+ void native_tb321fu_restart(char *why);
+diff --git a/osfmk/arm64/tb321fu_memory_test.h b/osfmk/arm64/tb321fu_memory_test.h
+new file mode 100644
+--- /dev/null
++++ b/osfmk/arm64/tb321fu_memory_test.h
+@@ -0,0 +1,30 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <stdint.h>
++
++#define TB321FU_MEMORY_PIECE	(256ULL << 20)
++
++static inline uint64_t
++tb321fu_memory_word(uint64_t physical)
++{
++	return (physical ^ 0x5a5a5a5a5a5a5a5aULL) * 0x9e3779b97f4a7c15ULL;
++}
++
++static inline void
++tb321fu_memory_fill(uint64_t *page, uint64_t physical, uint32_t bytes)
++{
++	for (uint32_t at = 0; at < bytes / 8; at++) {
++		page[at] = tb321fu_memory_word(physical + 8ULL * at);
++	}
++}
++
++static inline uint32_t
++tb321fu_memory_wrong(const uint64_t *page, uint64_t physical, uint32_t bytes)
++{
++	uint32_t wrong = 0;
++
++	for (uint32_t at = 0; at < bytes / 8; at++) {
++		wrong += page[at] != tb321fu_memory_word(physical + 8ULL * at);
++	}
++	return wrong;
++}
+diff --git a/osfmk/arm64/tb321fu_watchdog.c b/osfmk/arm64/tb321fu_watchdog.c
+--- a/osfmk/arm64/tb321fu_watchdog.c
++++ b/osfmk/arm64/tb321fu_watchdog.c
+@@ -67,6 +67,14 @@
+ 	return result;
+ }
+ 
++void
++tb321fu_watchdog_ping(void)
++{
++	if (tb321fu_wdt_start != 0) {
++		(void)tb321fu_wdt_call(GUNYAH_WDT_PING, NULL);
++	}
++}
++
+ static bool
+ tb321fu_wdt_wanted(void)
+ {

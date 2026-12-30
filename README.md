@@ -89,11 +89,11 @@ repository.
   and its green band, so the boot menu's picture stays on the panel until the kernel or macOS draws. A refused boot
   still shows its page. A crash in another driver or a SEC step that fails later shows nothing, and the watchdog resets
   the tablet.
-- DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with
-  the LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to
-  the size its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot
-  refused` with the check, its detail and the status, and waits for a key before the menu comes back.
-  `scripts/build-tb321fu-firmware.py` applies the patch to a copy of UniXNU's DarwinBoot for the build.
+- DarwinBoot takes `firmware/patches/darwinboot-lzma-kernel.patch`: a kernel packed as `DBKLZMA1` is expanded with the
+  LZMA decoder of EDK II's `LzmaCustomDecompressLib` before it is parsed, and a stream that does not decode to the size
+  its header gives is refused with `CRC Error`. A refused boot clears the panel to `DARWINBOOT: boot refused` with the
+  check, its detail and the status, and waits for a key before the menu comes back. `scripts/build-tb321fu-firmware.py`
+  applies the patches of `darwinboot_patches` in `board.toml` to a copy of UniXNU's DarwinBoot for the build.
 - `dts/tb321fu.dts` comes from `scripts/gen-board-dts.py`, out of the MicroOS board DTB, the live FDT and `xbl_config`.
 
 ## CI
@@ -142,8 +142,9 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
-  first page tables fit a window of 8 GiB. The kernel also holds the two `text-fixup:` lines and the format of the USB
-  console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
+  first page tables fit a window of 8 GiB. The kernel holds the five lines of the memory outside the window, so
+  `tb321fu-memory-outside.patch` is compiled in. The kernel also holds the two `text-fixup:` lines and the format of the
+  USB console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
   `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
   first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
   `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
@@ -184,10 +185,10 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   expands the stream again and compares it with `kernel.macho` before it writes it.
 - `data-seed`: two packed Data seeds of the same template and volume UUID, about 20 MiB each, and the account's
   password. The run builds each seed in its own container. `data.dbr` is 237 GiB, for the Data store of stages 6c-first
-  to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps
-  the writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a larger
-  disk takes writes only through the store. At those two stages the kernel runs in 6 GiB, and swap lands on Data too, so
-  the RAM seed is 1 GiB, a sixth of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
+  to 7x and `routine`. `data-ram.dbr` is 1 GiB, for stages 6a and 6b, whose Data lives in RAM: NativeRamBlock keeps the
+  writes of a disk of at most 2 GiB in kernel memory, one page per written block for the whole boot, and a larger disk
+  takes writes only through the store. At those two stages the kernel runs in 6 GiB, and swap lands on Data too, so the
+  RAM seed is 1 GiB, a sixth of that: a full Data volume reads as out of space rather than out of memory. UniXNU's
   `make-macos-data-seed.py` and `seed-data-grow.py` take 3 GiB at least, and `patches/unixnu/seed-floor-1gib.patch`
   lowers both to 1 GiB for the run. `data.dbr` holds one administrator account, `seilent`, with automatic login, Setup
   Assistant marked done, English as the language, Japan as the region, the Asia/Tokyo time zone, the display scale job
@@ -198,12 +199,14 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   `scripts/check-tb321fu-seed.py` mounts each seed read only. Without `--account` the check refuses an account, a home,
   automatic login, `kcpassword`, `.AppleSetupDone` and `com.apple.SetupAssistant.managed.plist`. With `--account` the
   check requires exactly that account with its groups, home, password hash, automatic login, region, scale job and test
-  script job. The report then also gives the mode, owner and link target of each path checked.
-  `scripts/seed-cases/run.py` runs the check over seeds with one fault each, and `scripts/scan-tb321fu-seed.py` stops
-  the run before the builder's output or a report with the password or its hash is printed. The run refuses a seed of
-  any other size. `system-tools.json` records `/usr/bin/caffeinate` of the IPSW's OS image, which the awake job runs
-  (USB console): its mode, size, sha256 and slices, and the size, sha256 and CDHash of its arm64e slice. The run stops
-  when the file is no executable with an arm64e slice, or when that slice has no one SHA-256 CodeDirectory.
+  script job. The report then also gives the mode, owner and link target of each path checked. Before the seeds are
+  built, the run applies the DarwinBoot patches to a copy and runs two of its host cases, the place of the window and
+  the table of free memory outside it. `scripts/seed-cases/run.py` runs the check over seeds with one fault each, and
+  `scripts/scan-tb321fu-seed.py` stops the run before the builder's output or a report with the password or its hash is
+  printed. The run refuses a seed of any other size. `system-tools.json` records `/usr/bin/caffeinate` of the IPSW's OS
+  image, which the awake job runs (USB console): its mode, size, sha256 and slices, and the size, sha256 and CDHash of
+  its arm64e slice. The run stops when the file is no executable with an arm64e slice, or when that slice has no one
+  SHA-256 CodeDirectory.
 - `launchd`: `/sbin/launchd` of the IPSW's OS image, and `launchd-plists.json`, every property list in a section of its
   Mach-O file with the segment, section, file offset and sha256 of each, and `launchd-extra.tar`,
   `/usr/libexec/applekeystored` with every file named after it in `/System/Library/Sandbox/Profiles` and
@@ -1316,14 +1319,37 @@ package run applies both, in order, to UniXNU's ArmCpu before the kernel build.
 `scripts/check-tb321fu-adt.py --payload payload.img --live-dts live.dts` checks what the payload's device tree gives the
 kernel against the tablet's live device tree: the DRAM is `RAM_High` of `MemoryMapLib` and the largest run of the live
 `/memory` ranges with no live reserved region inside, the DarwinBoot window is `owned_memory_size` of `board.toml` and
-fits in it, no writable UEFI region overlaps a live no-map region, `/chosen` carries `kernel-ctrr-to-be-enabled` as 0,
-the cores are the boot core alone or all of the tablet's, and their cluster types, the boot core and the timebase are
-the tablet's, as is the PSCI method when there is more than one core.
+fits in it, the table for the free memory outside the window is empty and has `owned_memory_outside_ranges` rows, no
+writable UEFI region overlaps a live no-map region, `/chosen` carries `kernel-ctrr-to-be-enabled` as 0, the cores are
+the boot core alone or all of the tablet's, and their cluster types, the boot core and the timebase are the tablet's, as
+is the PSCI method when there is more than one core.
 
 The kernel runs in a window of 8 GiB at stages 7v to 7x and `routine`, the `owned_memory_size` of `board.toml`. The
-stages before run in 6 GiB: the machine that builds their boot images sets the value to `0x180000000` for those
-payloads. `check-tb321fu-payload.py` refuses any other window for a stage: DarwinBoot takes the size from the payload's
-device tree, so the same firmware and kernel serve both.
+stages before run in 6 GiB: the machine that builds their boot images sets the value to `0x180000000` and leaves out
+`owned_memory_outside_ranges` for those payloads. `check-tb321fu-payload.py` refuses any other window or table for a
+stage: DarwinBoot takes both from the payload's device tree, so the same firmware and kernel serve both.
+
+`owned_memory_outside_ranges = 16` in `board.toml` puts an empty table for free memory outside the window into the
+payload's device tree. With that table `firmware/patches/darwinboot-window-high.patch` places the window 4 GiB above the
+start of the first run of free memory that holds it, and lower in a shorter run. DarwinBoot fills the table from the
+last memory map of the UEFI, and UniXNU's `window-outside-memory-adoption.patch` gives the kernel the runs that lie in
+`RAM_High` below the window, up to 4 GiB. The kernel then has 12 GiB at stages 7v to 7x, 7y-first to 7y-load and
+`routine`. When the first and the last of these runs lie more than 4 GiB apart, the kernel takes none of them. No start
+with more than 8 GiB is recorded yet.
+
+`tb321fu-memory-outside.patch` prints the window and each run of the table as `memory outside:` lines, `below` the
+window, `above` it or `not used`. The runs above show how much of the top of `RAM_High` the UEFI leaves free. The kernel
+reads every page below the window once and stops a run at the first page that refuses the read. Then it writes a value
+made from its address to every 8 bytes of these pages and reads all of them back. `memory test:` gives the pages, the
+wrong pages, the first wrong one and the time. After one wrong page the kernel takes none of them and keeps its 8 GiB.
+The kernel pings the watchdog every 256 MiB meanwhile. `scripts/ufs-cases/MemoryTest.cpp` runs the values of the test at
+every build. `memory-outside=0` leaves this memory alone: the kernel has 8 GiB, with the window at the same place. XNU's
+cache routines clean these pages by address, as they do in the window. UniXNU's patch alone flushes the whole data cache
+each time a program first runs code from one.
+
+UniXNU's GPU driver keeps a bit for each page of its own buffers, to find one that comes back as an import. Its bits
+cover the window and the addresses below 4 GiB. `package/gpu/OwnedPage.h` gives the second part to the 4 GiB below the
+window instead, and `scripts/ufs-cases/OwnedPage.cpp` checks that no two pages share a bit.
 
 ## Stages
 
@@ -1387,16 +1413,16 @@ console), and no other stage takes that value. 7y-restart may carry `tb321fu-log
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-wifi=1` or 2, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-load alone carries `tb321fu-load=1`, with which the
 kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry
-`fb-half-keep=0` and `tb321fu-app-protect=0` (Kernel), the first five also `tb321fu-kick=1`, `tb321fu-dock=1` and
-`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` (Kernel), and all six carry `tb321fu-hold=1` and
-`cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
-`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
-store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
-`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
-for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
-its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
-in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
-`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`fb-half-keep=0`, `tb321fu-app-protect=0` and `memory-outside=0` (Kernel), the first five also `tb321fu-kick=1`,
+`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` (Kernel), and all six carry
+`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
+is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
+from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
+stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
+check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
+kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
+`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
+(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
 `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
@@ -1700,18 +1726,19 @@ threads start one process after another. Each process maps 300 of the files, 60 
 records, sorts and links them, reads all of them again and writes a file of 0.5 to 4 MiB under another name, which is
 renamed at the end. The first 10 minutes take 304 MiB of memory a process: 5 minutes on all cores, then 5 with seven
 threads and their processes each kept on one of cores 0 to 6, which shows how much of the heat comes from core 7. The
-next 10 minutes take 1632 MiB, more than the 8 GiB window for all eight, and the last 5 minutes 32 MiB with a sync of
-each file. After each of these processes come four that read three files and write one, and after every 96 of them, 480
-in the last part, one that joins the last 96 files to one of 500 MiB, syncs it and reads it again from the disk. A
-process that takes over 400 s is ended and counts as an error. Each result has to be the one in `package/load/sums.txt`,
-which comes from the same program on a PC. At the end one more file of 500 MiB is made, and all files are read again and
-deleted. A `load:` note a minute gives the right results of all, the errors by kind if there are any, the results a
-minute, the page faults, the largest process and the memory: free, files, wired, held by the compressor and for how
-much, swapped in and out, and the used and whole size of the swap files. Each part begins with a note. The first six
-errors have one each with the time and the exit code or signal, and the last note says `all right`, or `errors` and then
-the exit code. Every 15 s the job counts the lines about processes the kernel killed for memory, in at most one note a
-minute and twelve in all. Before the load it starts `built` and `built-arm64e` once each, two programs in no trust
-cache, and notes the result: a compiler's own programs are signed like them.
+next 10 minutes take 1632 MiB, 12.75 GiB for all eight and so more than the kernel has, with 12 GiB or with the 8 of
+`memory-outside=0`, and the last 5 minutes 32 MiB with a sync of each file. After each of these processes come four that
+read three files and write one, and after every 96 of them, 480 in the last part, one that joins the last 96 files to
+one of 500 MiB, syncs it and reads it again from the disk. A process that takes over 400 s is ended and counts as an
+error. Each result has to be the one in `package/load/sums.txt`, which comes from the same program on a PC. At the end
+one more file of 500 MiB is made, and all files are read again and deleted. A `load:` note a minute gives the right
+results of all, the errors by kind if there are any, the results a minute, the page faults, the largest process and the
+memory: free, files, wired, held by the compressor and for how much, swapped in and out, and the used and whole size of
+the swap files. Each part begins with a note. The first six errors have one each with the time and the exit code or
+signal, and the last note says `all right`, or `errors` and then the exit code. Every 15 s the job counts the lines
+about processes the kernel killed for memory, in at most one note a minute and twelve in all. Before the load it starts
+`built` and `built-arm64e` once each, two programs in no trust cache, and notes the result: a compiler's own programs
+are signed like them.
 
 The addon also carries a second launchd job, `package/LaunchDaemons/org.unixnu.tb321fu.awake.plist`, which runs macOS's
 own `/usr/bin/caffeinate -d -i` once at load. `caffeinate` holds off the display's idle sleep and the system's for as
@@ -1777,33 +1804,36 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-lockdown-mode-state-public.patch`, `tb321fu-heat-sysctl.patch`, `tb321fu-text-fixup-skip.patch`,
   `tb321fu-bootstrap-8g.patch`, `tb321fu-avoided-cores.patch`, `tb321fu-swap-wake.patch`, `tb321fu-failed-calls.patch`,
   `tb321fu-launch-refusal.patch`, `tb321fu-corpse-cause.patch`, `tb321fu-repeat-tlbi.patch`, `tb321fu-core-bind.patch`,
-  `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
-  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
-  file it changes. `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
-  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
-  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
-  each kernel build carries one too. The Ethernet controller is compiled with the headers of
-  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
-  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
-  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
+  the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
+  `tb321fu-memory-outside.patch`, `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and
+  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
+  with a dated notice line in every file it changes. `bsd/kern/lockdown_mode.c`, which
+  `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is offered
+  under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
+  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
+  fetches too.
 - BSD-2-Clause-Patent: `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
   `scripts/tb321fu_symbols.py` (the symbol reader of `patch-xnu-entry-probe.py` in UniXNU@0c1bac3d, limited to the
-  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch` and `darwinboot-calm-start.patch`,
-  written for DarwinBoot in UniXNU under its license, and `patches/unixnu/payload-system-title.patch`, a change to
-  UniXNU's `scripts/unixnu/payload.py`, and `patches/unixnu/seed-floor-1gib.patch` and `seed-desktop.patch`, changes to
-  its `make-macos-data-seed.py` and `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in
-  `scripts/ufs-cases`, changes to `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h`
-  of UniXNU/ShengUfs@99d8bcd3, whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to
-  `NativeRamBlock.cpp` and `PersistOverlay.h` in `drivers/RamBlock` of UniXNU@0c1bac3d with the new `PersistStop.h` and
-  `PersistCount.h`, the patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`,
-  `NativeLegacyDisplay.cpp` and `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in
-  `patches/armcpu`, changes to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose
-  `LICENSE` is BSD-2-Clause-Patent, `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and
-  `SourceStorageGate.h`, from `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors,
-  `package/KeyStore.cpp`, written after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written
-  after `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation,
-  after the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
+  kernel's own fileset entry), `firmware/patches/darwinboot-lzma-kernel.patch`, `darwinboot-calm-start.patch` and
+  `darwinboot-window-high.patch`, written for DarwinBoot in UniXNU under its license, and
+  `patches/unixnu/payload-system-title.patch`, a change to UniXNU's `scripts/unixnu/payload.py`, and
+  `patches/unixnu/seed-floor-1gib.patch` and `seed-desktop.patch`, changes to its `make-macos-data-seed.py` and
+  `seed-data-grow.py`. Also the patches in `patches/ufs` and the fixture patches in `scripts/ufs-cases`, changes to
+  `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3,
+  whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `NativeRamBlock.cpp` and
+  `PersistOverlay.h` in `drivers/RamBlock` of UniXNU@0c1bac3d with the new `PersistStop.h` and `PersistCount.h`, the
+  patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`, `NativeLegacyDisplay.cpp` and
+  `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in `patches/armcpu`, changes to `ArmCpu.cpp` of
+  UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose `LICENSE` is BSD-2-Clause-Patent,
+  `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and `SourceStorageGate.h`, from
+  `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, `package/KeyStore.cpp`, written
+  after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written after
+  `package/LegacyDisplayProbe.cpp` of the same commit and, for its default surface factory and surface allocation, after
+  the support file `scripts/build-gop-legacy-display-27.py` of UniXNU/UniXNU-sheng@73b84d06 writes,
   `scripts/build-tb321fu-legacy-display.py`, written after the display part of that script and, for its AES and Ethernet
   parts, after those parts of the same script at UniXNU/UniXNU-sheng@1dea4c65, `scripts/legacy-display-26C5035r.json`,
   from UniXNU/UniXNU-sheng@73b84d06, `package/SoftwareAes.cpp`, written after `package/SoftwareAesProbe.cpp` of
@@ -1817,27 +1847,27 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   and its coherence proof after `PadA750Coherence.inc` and `PadA750ImportedRead.inc` of the same commit, and the views
   of UniXNU's Adreno740 sources in `scripts/build-tb321fu-legacy-display.py`, written after `pad_a750_vm_sources.py` and
   `build_pad_a750_dma.py` in its `scripts`, Copyright (c) 2026, UniXNU contributors, whose `LICENSE` is
-  BSD-2-Clause-Patent. `package/touch/Touch.cpp` and `TouchProtocol.h` are written here. The HID device's attach and its
-  publish thread in `Touch.cpp` are written after `package/HidInputProbe.cpp`, and its feature report answer after
-  `package/KeyboardCover.cpp`, of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, whose `LICENSE`
-  is BSD-2-Clause-Patent. `scripts/hid-device-26C5035r.json` is from that commit, and so is the value of `text-fixup0`
-  in `scripts/check-tb321fu-payload.py`, from its `board.toml`. `Touch.cpp` takes SE4's register names from `GeniSpi.h`
-  of `drivers/QcomGeniSpi` (eac47bae) in UniXNU@0c1bac3d, Copyright (c) 2026, NativeGeniSpi contributors, whose
-  `LICENSE` is BSD-2-Clause-Patent, and the kernel links none of QcomGeniSpi's code. The kernel built here carries
-  ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and `NativeKeyStoreEvents.cpp` of
-  UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents contributors, whose `LICENSE` is
-  BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` and `NativeGOPPresenter.cpp` of UniXNU/GopFramebuffer@b0d812d5 and
-  `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each Copyright (c) 2026, ArmVirtPlatform contributors, whose `LICENSE`
-  is BSD-2-Clause-Patent. `scripts/build-tb321fu-legacy-display.py` runs `scripts/build-adreno740-accelerator.py` and
-  loads `scripts/xnu_symbols.py` of UniXNU@0c1bac3d from the build tree. The package workflow builds the boot shim with
-  `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its CDHash with `scripts/trust-append-module.py`,
-  both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout. `addon_files` and `trust_entries` of
-  `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust module read of
-  `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors. The package workflow
-  builds the trustcache artifact's Metal bundle with the patches of `patches/mesa` and `scripts/build-turnip-darwin.py`,
-  `scripts/build-boot-runtime.py`, `scripts/rust-pac-rewrite.py` and the symbol renames of
-  `scripts/build-adreno-metal-plugin.py` of UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors, and the bundle
-  links the Mesa code those patches change. The bundle's compile flags, link line and property list follow
+  BSD-2-Clause-Patent. `package/touch/Touch.cpp`, `TouchProtocol.h` and `package/gpu/OwnedPage.h` are written here. The
+  HID device's attach and its publish thread in `Touch.cpp` are written after `package/HidInputProbe.cpp`, and its
+  feature report answer after `package/KeyboardCover.cpp`, of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU
+  contributors, whose `LICENSE` is BSD-2-Clause-Patent. `scripts/hid-device-26C5035r.json` is from that commit, and so
+  is the value of `text-fixup0` in `scripts/check-tb321fu-payload.py`, from its `board.toml`. `Touch.cpp` takes SE4's
+  register names from `GeniSpi.h` of `drivers/QcomGeniSpi` (eac47bae) in UniXNU@0c1bac3d, Copyright (c) 2026,
+  NativeGeniSpi contributors, whose `LICENSE` is BSD-2-Clause-Patent, and the kernel links none of QcomGeniSpi's code.
+  The kernel built here carries ShengUfs, Copyright (c) 2026, blu-sharky, whose `LICENSE` is BSD-2-Clause, and
+  `NativeKeyStoreEvents.cpp` of UniXNU/AppleKeyStoreState@6ff4f11d, Copyright (c) 2026, NativeKeyStoreEvents
+  contributors, whose `LICENSE` is BSD-2-Clause-Patent, and `NativeLegacyDisplay.cpp` and `NativeGOPPresenter.cpp` of
+  UniXNU/GopFramebuffer@b0d812d5 and `NativeAES.cpp` of UniXNU/SoftwareAES@da07dd5c, each Copyright (c) 2026,
+  ArmVirtPlatform contributors, whose `LICENSE` is BSD-2-Clause-Patent. `scripts/build-tb321fu-legacy-display.py` runs
+  `scripts/build-adreno740-accelerator.py` and loads `scripts/xnu_symbols.py` of UniXNU@0c1bac3d from the build tree.
+  The package workflow builds the boot shim with `build_boot_shims` of `scripts/build-boot-runtime.py` and appends its
+  CDHash with `scripts/trust-append-module.py`, both of UniXNU@0c1bac3d, which it loads from its UniXNU checkout.
+  `addon_files` and `trust_entries` of `scripts/check-tb321fu-payload.py` are written after `addon_hashes` and the trust
+  module read of `scripts/build-boot-runtime.py` in UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors. The
+  package workflow builds the trustcache artifact's Metal bundle with the patches of `patches/mesa` and
+  `scripts/build-turnip-darwin.py`, `scripts/build-boot-runtime.py`, `scripts/rust-pac-rewrite.py` and the symbol
+  renames of `scripts/build-adreno-metal-plugin.py` of UniXNU@0c1bac3d, Copyright (c) 2026, UniXNU contributors, and the
+  bundle links the Mesa code those patches change. The bundle's compile flags, link line and property list follow
   `scripts/build_pad_native_metal_r3.py` of breezeczz/UniXNU-caihong@53670d2, Copyright (c) 2026, UniXNU contributors,
   whose `LICENSE` is BSD-2-Clause-Patent.
 - BSD-2-Clause: `MemoryMapLib`, `Include/DXE.inc` and `Include/APRIORI.inc` in the same package, in the form of
@@ -1853,26 +1883,27 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `patches/xnu-12377/tb321fu-uefi-watchdog.patch`, written after `BootReset.c` in hannana-26/UniXNU-houji-ios27 and
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
   `patches/xnu-12377/tb321fu-avoided-cores.patch`, `osfmk/kern/tb321fu_wake.h` of
-  `patches/xnu-12377/tb321fu-swap-wake.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
-  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`, `package/RtcWindows.h`,
-  `package/PowerKey.c`, `package/PowerKey.h`, `package/Beat.c` and `package/CallTrace.c`, written for this port, and
-  `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control
-  transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from
-  `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`,
-  from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to
-  the watchdogd policy, and `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message
-  buffer and Data row, with its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
-  `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
-  `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
-  `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
-  `ArmSmmu4KStreams.c`, `ArmSmmu4KMmio.c` and `ArmSmmu4KLive.c` of `kits/ArmSmmu4K` in UniXNU@0c1bac3d, Copyright (c)
-  2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which `scripts/build-tb321fu-legacy-display.py` compiles from the
-  UniXNU checkout. ShengUfs's `patches/ufs/0006-tb321fu-touch-translate.patch` calls `ArmSmmu4KBuild`,
-  `ArmSmmu4KEncodeContext` and `ArmSmmu4KValidateContextReadback` of that copy and compiles with the kit's headers
-  alone, and `scripts/ufs-cases/SmmuTranslate.cpp` compiles `ArmSmmu4K.c` and `ArmSmmu4KContext.c` for the host. The
-  display archive's Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them through
-  that script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose `LICENSE`
-  is MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit, Copyright (c) 2026
+  `patches/xnu-12377/tb321fu-swap-wake.patch`, and `osfmk/arm64/tb321fu_memory_test.h`, `tb321fu_hold.h` and
+  `tb321fu_power.c` of `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`,
+  `package/RtcWindows.h`, `package/PowerKey.c`, `package/PowerKey.h`, `package/Beat.c` and `package/CallTrace.c`,
+  written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose
+  DWC3 endpoint, control transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of
+  FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux
+  Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65
+  (Copyright (c) 2026, UniXNU contributors), cut to the watchdogd policy, and `package/BootLog.c`, cut from
+  `package/BootLog.c` of the same commit to its header, message buffer and Data row, with its open rule in
+  `package/BootLogOpen.h` and its compose function at 083094d kept as `scripts/ufs-cases/bootlog-plain-loads.txt`. The
+  SMMU identity read of `package/gpu/Gpu.cpp` follows `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d,
+  Copyright (c) 2026 NativeAdreno contributors, whose `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`,
+  `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`, `ArmSmmu4KStreams.c`, `ArmSmmu4KMmio.c` and `ArmSmmu4KLive.c` of
+  `kits/ArmSmmu4K` in UniXNU@0c1bac3d, Copyright (c) 2026 ArmSmmu4K contributors, whose `LICENSE` is MIT, which
+  `scripts/build-tb321fu-legacy-display.py` compiles from the UniXNU checkout. ShengUfs's
+  `patches/ufs/0006-tb321fu-touch-translate.patch` calls `ArmSmmu4KBuild`, `ArmSmmu4KEncodeContext` and
+  `ArmSmmu4KValidateContextReadback` of that copy and compiles with the kit's headers alone, and
+  `scripts/ufs-cases/SmmuTranslate.cpp` compiles `ArmSmmu4K.c` and `ArmSmmu4KContext.c` for the host. The display
+  archive's Metal device links sixteen sources of `drivers/Adreno740` in UniXNU@0c1bac3d, four of them through that
+  script's views, and `NativeAdrenoAccelerator.cpp`, Copyright (c) 2026 NativeAdreno contributors, whose `LICENSE` is
+  MIT. The accelerator includes `drivers/AdrenoMetal/OriginalAcceleratorABI.h` of the same commit, Copyright (c) 2026
   NativeMetal contributors, whose `LICENSE` is MIT. The Metal device also links `AdrenoPM4.c` of `kits/AdrenoPM4`,
   Copyright (c) 2026 AdrenoPM4 contributors, whose `LICENSE` is MIT. The trustcache artifact's `apfs_boot_util` is built
   from `scripts/macos-boot-shims/apfs_boot_util.c` of UniXNU@0c1bac3d, whose SPDX line names MIT. The trustcache

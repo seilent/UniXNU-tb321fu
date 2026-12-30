@@ -24,7 +24,7 @@ TURN_STAGES = ('7y-restart', 'routine')
 DESK_STAGES = (*TOUR_STAGES, *HOLD_STAGES)
 TEXT_FIXUP = 'dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5'
 WINDOW, WIDE_WINDOW, WIDE_STAGES = 0x180000000, 0x200000000, (*TOUR_STAGES[2:], *HOLD_STAGES)
-ARGUMENT_BYTES = 1000
+OUTSIDE_RANGES, ARGUMENT_BYTES = 16, 1000
 PREPARED_STAGES = ('3', '4', '4-smp', '4b', '5a-hc', '5a-smmu', '5a', '5c', '6a', '6b', '6c-first', '6c', '7c-first',
                    '7c', '7f-first', '7f', '7g-first', '7g', '7i-first', '7i', '7j-first', '7j', '7k-first', '7k',
                    '7l-first', '7l', '7m-first', '7m', '7n-first', '7n', '7o-first', '7o', '7p-first', '7p',
@@ -64,6 +64,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),
             'tb321fu-app-protect': (('0',), HOLD_STAGES),
+            'memory-outside': (('0',), HOLD_STAGES),
             'tb321fu-kick': (('1',), KEPT_STAGES),
             'tb321fu-dock': (('1',), KEPT_STAGES),
             'tb321fu-stress': (('1',), KEPT_STAGES),
@@ -342,6 +343,14 @@ def window_failures(blob, stage):
     return [] if window == wanted else [f'the device tree gives DarwinBoot a window of '
                                         f'{"no size" if window is None else hex(window)}, where stage {stage} takes '
                                         f'{wanted:#x}']
+
+
+def outside_failures(blob, stage):
+    table = adt_child(adt_node(blob)[0], 'chosen')[0].get('darwinboot-memory-outside')
+    wanted = bytes(16 * OUTSIDE_RANGES) if stage in WIDE_STAGES else None
+    return [] if table == wanted else [
+        f'the table for free memory outside the window is {"missing" if table is None else table.hex()}, where stage '
+        f'{stage} takes {"none" if wanted is None else f"{len(wanted)} bytes of 0"}']
 
 
 def script_marks(script, job):
@@ -649,7 +658,7 @@ def main():
                     read = True
                     failures += cpu_failures(blob, args.stage) + window_failures(blob, args.stage)
                     failures += sleep_failures(blob, args.stage) + panel_failures(blob, args.stage)
-                    failures += kept_failures(blob, args.stage)
+                    failures += kept_failures(blob, args.stage) + outside_failures(blob, args.stage)
                 except (SystemExit, struct.error) as error:
                     failures.append(f'{entry["path"]}.adt does not parse: {error}')
             chip_set = chip is not None and len(chip) == 8 and struct.unpack('<Q', chip)[0] != 0

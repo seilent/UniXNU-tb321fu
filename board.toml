@@ -37,7 +37,8 @@ fd = "Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
 preflight = ["scripts/check-tb321fu-firmware.py", "scripts/check-tb321fu-memory-map.py"]
 submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
 patches = []
-darwinboot_patches = ["firmware/patches/darwinboot-lzma-kernel.patch", "firmware/patches/darwinboot-calm-start.patch"]
+darwinboot_patches = ["firmware/patches/darwinboot-lzma-kernel.patch", "firmware/patches/darwinboot-calm-start.patch",
+                      "firmware/patches/darwinboot-window-high.patch"]
 packages = [
   "{uefi}", "{uefi}/Platforms/Lenovo", "{uefi}/Platforms/Xiaomi", "{tree}/package",
   "{tree}/drivers/DarwinBoot", "{edk2}",
@@ -98,6 +99,7 @@ timeout = 5
 [payload.adt]
 chip_id = "0x6050"
 owned_memory_size = "0x200000000"
+owned_memory_outside_ranges = 16
 unique_chip_id = "required"
 packed_data_ramdisk = true
 persistent_data = true

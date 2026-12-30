@@ -114,6 +114,20 @@ def cpu_check(root, live):
                       'live_timer_hz': timer, 'adt_psci': method, 'live_psci': tablet_psci}
 
 
+def outside_failures(chosen, board):
+    ranges = board.get('payload', {}).get('adt', {}).get('owned_memory_outside_ranges', 0)
+    table, wanted = chosen.get('darwinboot-memory-outside'), bytes(16 * ranges) if ranges else None
+    failures = []
+    if table != wanted:
+        failures.append(f'the ADT table for free memory outside the window is '
+                        f'{"missing" if table is None else f"{len(table)} bytes, not all 0" if any(table) else len(table)}'
+                        f', board.toml owned_memory_outside_ranges {ranges} takes '
+                        f'{"none" if wanted is None else f"{len(wanted)} bytes of 0"}')
+    if 'darwinboot-memory-outside-kept' in chosen:
+        failures.append('the ADT keeps memory outside the window back, which board.toml does not ask for')
+    return failures
+
+
 def check(root, live, board, regions):
     chosen = adt_child(root, 'chosen')[0]
     failures = []
@@ -131,6 +145,7 @@ def check(root, live, board, regions):
         failures.append(f'the ADT window {window:#x} is not board.toml owned_memory_size {wanted}')
     if not DEFAULT_WINDOW <= window <= min(WINDOW_MAX, dram_size) or window % WINDOW_STEP:
         failures.append(f'the DarwinBoot window {window:#x} is outside 256 MiB to 8 GiB in 2 MiB steps or the DRAM')
+    failures += outside_failures(chosen, board)
     ctrr = chosen.get('kernel-ctrr-to-be-enabled')
     if ctrr != struct.pack('<I', 0):
         failures.append(f'/chosen kernel-ctrr-to-be-enabled is {ctrr.hex() if ctrr is not None else "missing"}, '
@@ -163,7 +178,8 @@ def check(root, live, board, regions):
     return {
         'result': 'FAIL' if failures else 'PASS',
         'memory': {'adt_dram': [hex(dram_base), hex(dram_size)], 'ram_high': [hex(high.base), hex(high.size), high.kind] if high else None,
-                   'darwinboot_window': hex(window), 'board_owned_memory_size': wanted, 'live_ranges': len(ranges),
+                   'darwinboot_window': hex(window), 'board_owned_memory_size': wanted,
+                   'outside_ranges': len(chosen.get('darwinboot-memory-outside', b'')) // 16, 'live_ranges': len(ranges),
                    'live_total_bytes': total, 'live_total_gib': round(total / GIB, 2),
                    'live_runs_over_1gib': [[hex(b), hex(s)] for b, s in runs if s >= GIB],
                    'live_reserved_regions': len(reserved), 'live_no_map_regions': sum(1 for r in reserved if r.no_map),

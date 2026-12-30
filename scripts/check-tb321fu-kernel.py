@@ -30,7 +30,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_touch_swap', '_native_tb321fu_key_start', '_tb321fu_power_restart',
            '_native_tb321fu_wifi_start', '_native_touch_settled', '_tb321fu_access_open', '_tb321fu_access_close',
-           '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest', '_tb321fu_wake_watched',
+           '_tb321fu_watchdog_ping', '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest',
+           '_tb321fu_wake_watched',
            '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts', '_tb321fu_smc',
            '_tb321fu_power_returned', '_tb321fu_power_reset_now', '_tb321fu_wdt_beats', '_native_tb321fu_heat_map',
            '_native_tb321fu_clock_set', '_native_tb321fu_clock_write', '_native_tb321fu_beat_start',
@@ -64,6 +65,9 @@ HOLD = (b'tb321fu clock: %llu at the start, kept file error %d, set to %llu\n',
         b'an access stays open\0',
         b'tb321fu watchdog: no pings: %s, at %u s after %u pings, last beat %u s ago of %u, cpu %d gpu %d, the '
         b'watchdog bites within %u s\n')
+MEMORY = (b'memory outside: memory %llx %llx, window %llx %llx\n', b'memory outside: run %llx %llx, %s\n',
+          b'memory outside: page %llx refused, %d\n', b'memory test: %u pages, wrong %u, first %llx, %llu ms\n',
+          b'memory outside the span: %u pages adopted, %u refused\n')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0',
              b'AppleKeyStore: selector %u returned %#x for %s pid %d\n',
              b'AppleKeyStore: 64 refused calls printed, later new ones are not\n')
@@ -744,8 +748,8 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in ABSENT if name in table]
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
-              for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET +
-                           GPU + TOUCH + WIFI)
+              for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + MEMORY + USB + AES +
+                           NET + GPU + TOUCH + WIFI)
               if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
@@ -924,8 +928,8 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET + GPU + TOUCH +
-                 WIFI):
+    for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + MEMORY + USB + AES + NET +
+                 GPU + TOUCH + WIFI):
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -993,6 +997,7 @@ def main():
     print('pictures and tour: ' + ', '.join(repr(text) for text in PICTURE + TOUR) +
           ' in the kernel; each with a changed byte refused')
     print('hold: ' + ', '.join(repr(text) for text in HOLD) + ' in the kernel; each with a changed byte refused')
+    print('memory: ' + ', '.join(repr(text) for text in MEMORY) + ' in the kernel; each with a changed byte refused')
     print('display: ' + ', '.join(repr(text) for text in DISPLAY) + ' in the kernel; each with a changed byte refused')
     print('usb console: ' + ', '.join(repr(text) for text in USB) + ' in the kernel; each with a changed byte refused')
     print('software AES: ' + ', '.join(repr(text) for text in AES) + ' in the kernel; each with a changed byte refused')

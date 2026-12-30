@@ -1,0 +1,163 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.c b/DarwinBootPkg/Driver/DarwinBoot.c
+index 887c77d..98fc42f 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -20,6 +20,7 @@
+ #include "LzmaKernel.h"
+ #include "WindowSize.h"
+ #include "MemoryWindow.h"
++#include "WindowPlace.h"
+ #include "LoaderInputs.h"
+ 
+ #define WINDOW_SIZE  SIZE_256MB
+@@ -576,7 +577,7 @@ DiagDraw (CONST CHAR16 *Text, UINTN Row)
+ 
+ STATIC
+ EFI_STATUS
+-AllocateWindow (KERNEL *Kernel, UINT64 WindowSize, EFI_PHYSICAL_ADDRESS *Address)
++AllocateWindow (KERNEL *Kernel, UINT64 WindowSize, UINT64 Below, EFI_PHYSICAL_ADDRESS *Address)
+ {
+   EFI_MEMORY_DESCRIPTOR *Map;
+   EFI_MEMORY_DESCRIPTOR *Descriptor;
+@@ -607,8 +608,8 @@ AllocateWindow (KERNEL *Kernel, UINT64 WindowSize, EFI_PHYSICAL_ADDRESS *Address
+                   Descriptor->PhysicalStart + EFI_PAGES_TO_SIZE (Descriptor->NumberOfPages));
+     RunBytes = End - Descriptor->PhysicalStart;
+     if (RunBytes > BestBytes) { BestBytes = RunBytes; BestStart = Descriptor->PhysicalStart; }
+-    Candidate = ALIGN_VALUE (Descriptor->PhysicalStart, BLOCK_SIZE) + (Kernel->Base & (BLOCK_SIZE - 1));
+-    if ((Candidate < Descriptor->PhysicalStart) || (End < Candidate) || (End - Candidate < WindowSize)) { continue; }
++    Candidate = DarwinWindowPlace (Descriptor->PhysicalStart, End, BLOCK_SIZE, Kernel->Base & (BLOCK_SIZE - 1), WindowSize, Below);
++    if (Candidate == 0) { continue; }
+     Status = gBS->AllocatePages (AllocateAddress, EfiLoaderCode, EFI_SIZE_TO_PAGES (WindowSize), &Candidate);
+     if (!EFI_ERROR (Status)) { *Address = Candidate; break; }
+   }
+@@ -1074,7 +1075,7 @@ Boot (
+   RamdiskBytes = ALIGN_VALUE (KeepPacked ? Request->RamdiskSize : RamdiskExpandedSize, EFI_PAGE_SIZE);
+   Check = "memory window";
+   if (ExcludedOffset == MAX_UINTN) {
+-    Status = AllocateWindow (&Kernel, WindowSize, &Address);
++    Status = AllocateWindow (&Kernel, WindowSize, (OutsideOffset != MAX_UINTN) ? SIZE_4GB : 0, &Address);
+     Allocated = WindowSize;
+   } else {
+     PlaceImage (BLOCK_SIZE + (Kernel.Base & (BLOCK_SIZE - 1)), &Kernel, TreeSize, RamdiskBytes, TrustCacheSize, AddonSize, PolicySize, &Layout);
+diff --git a/DarwinBootPkg/Driver/DarwinBoot.inf b/DarwinBootPkg/Driver/DarwinBoot.inf
+index a4c0d2b..e7eb478 100644
+--- a/DarwinBootPkg/Driver/DarwinBoot.inf
++++ b/DarwinBootPkg/Driver/DarwinBoot.inf
+@@ -12,6 +12,7 @@
+   PackedRamdisk.h
+   LzmaKernel.h
+   MemoryWindow.h
++  WindowPlace.h
+   LoaderInputs.h
+   BootArgs.h
+   BootVideo.h
+diff --git a/DarwinBootPkg/Driver/WindowPlace.h b/DarwinBootPkg/Driver/WindowPlace.h
+new file mode 100644
+index 0000000..fd38f61
+--- /dev/null
++++ b/DarwinBootPkg/Driver/WindowPlace.h
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef DARWINBOOT_WINDOW_PLACE_H
++#define DARWINBOOT_WINDOW_PLACE_H
++
++STATIC
++UINT64
++DarwinWindowPlace (UINT64 Start, UINT64 End, UINT64 Block, UINT64 Offset, UINT64 Size, UINT64 Below)
++{
++  UINT64  First;
++  UINT64  Lowest;
++  UINT64  Highest;
++  UINT64  Wanted;
++
++  First = Start & ~(Block - 1);
++  Lowest = ((Start + Block - 1) & ~(Block - 1)) + Offset;
++  if ((Size == 0) || (Start > MAX_UINT64 - 2 * Block) || (End < Lowest) || (End - Lowest < Size)) { return 0; }
++  if ((Below == 0) || (First > MAX_UINT64 - Below - Offset)) { return Lowest; }
++  Highest = ((End - Size - Offset) & ~(Block - 1)) + Offset;
++  Wanted = First + Below + Offset;
++  if (Wanted < Lowest) { return Lowest; }
++  return (Wanted < Highest) ? Wanted : Highest;
++}
++
++#endif
+diff --git a/README.md b/README.md
+index a393594..ec2359c 100644
+--- a/README.md
++++ b/README.md
+@@ -63,7 +63,8 @@ Host checks: `Test/test-memory-window.py` (window selection and the table on syn
+ table), `Test/test-adt-window.py` (the device tree properties), `Test/test-kernel-parser.py`,
+ `Test/test-packed-ramdisk.py`, `Test/test-lzma-kernel.py` (the expand step against the EDK II LZMA decoder),
+ `Test/test-boot-sizes.py` (the placement of a payload's inputs in the window; with a payload's `EFI/UniXNU`
+-directory it checks that payload) and `Test/window-size.c`.
++directory it checks that payload), `Test/test-window-place.py` (the place of the window in a free run) and
++`Test/window-size.c`.
+ 
+ Build and interface details: [documentation](https://unixnu.com/reference/components).
+ Sources and dependencies: [catalog](https://unixnu.com/reference/components).
+diff --git a/Test/test-window-place.py b/Test/test-window-place.py
+new file mode 100644
+index 0000000..bb9eae7
+--- /dev/null
++++ b/Test/test-window-place.py
+@@ -0,0 +1,58 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: BSD-2-Clause-Patent
++import ctypes
++import random
++import subprocess
++import tempfile
++from pathlib import Path
++
++header = Path(__file__).resolve().parents[1] / 'DarwinBootPkg/Driver/WindowPlace.h'
++MIB, GIB = 1 << 20, 1 << 30
++BLOCK, OFFSET = 2 * MIB, 0x4000
++
++
++def reference(start, end, size, below):
++    first = start // BLOCK * BLOCK
++    places = [at + OFFSET for at in range(first, end, BLOCK) if at >= start and at + OFFSET + size <= end]
++    low = [place for place in places if place <= first + below + OFFSET]
++    return (low[-1] if below and low else places[0]) if places else 0
++
++
++with tempfile.TemporaryDirectory(prefix='darwinboot-place-') as temporary:
++    work = Path(temporary)
++    (work / 'test.c').write_text('''
++#include <stdint.h>
++typedef uint64_t UINT64;
++#define STATIC static
++#define MAX_UINT64 UINT64_MAX
++#include "WindowPlace.h"
++UINT64 place(UINT64 start, UINT64 end, UINT64 block, UINT64 offset, UINT64 size, UINT64 below) {
++  return DarwinWindowPlace(start, end, block, offset, size, below);
++}
++''')
++    library = work / 'place.dylib'
++    subprocess.run(['clang', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-fsanitize-trap=undefined',
++                    '-shared', '-fPIC', '-I', str(header.parent), str(work / 'test.c'), '-o', str(library)], check=True)
++    lib = ctypes.CDLL(str(library))
++    lib.place.restype = ctypes.c_uint64
++    lib.place.argtypes = [ctypes.c_uint64] * 6
++
++    def place(start, end, size, below):
++        return lib.place(start, end, BLOCK, OFFSET, size, below)
++
++    base, top, window, below = 0x8C0000000, 0xC00000000, 8 * GIB, 4 * GIB
++    for start, end, reach, wanted in (
++            (base, top, 0, base + OFFSET), (base, top, below, 0x9C0004000), (base, 0xBC0004000, below, 0x9C0004000),
++            (base, 0xBC0003000, below, 0x9BFE04000), (base, 0xB40000000, below, 0x93FE04000),
++            (base, 0xAC0004000, below, base + OFFSET), (base, 0xAC0003000, below, 0), (base, base, below, 0),
++            (base + MIB, top, below, 0x9C0004000), (base + MIB, 0xAC0204000, below, 0x8C0204000),
++            (base + MIB, 0xAC0204000, 0, 0x8C0204000), (2**64 - MIB, 2**64 - 1, below, 0)):
++        assert place(start, end, window, reach) == wanted, (hex(start), hex(end), hex(place(start, end, window, reach)))
++
++    random.seed(20261230)
++    for _ in range(2000):
++        start = random.randrange(0, 64) * MIB + random.choice((0, 0, 0x1000, 0x5000, MIB))
++        end = start + random.randrange(0, 96) * MIB + random.choice((0, 0x3000, 0x4000, 0x5000))
++        size, reach = random.randrange(1, 24) * BLOCK, random.choice((0, BLOCK, 8 * BLOCK, 20 * BLOCK))
++        assert place(start, end, size, reach) == reference(start, end, size, reach), (start, end, size, reach)
++print('PASS: window place: the 13 GiB run, a run too short for the memory below, 2000 random runs')

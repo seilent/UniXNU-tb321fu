@@ -310,6 +310,8 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/Hold.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/WifiWords.cpp', ['-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/PcieWords.cpp', ['-I', str(device / 'package/wifi')], []),
+              (device / 'scripts/ufs-cases/MemoryTest.cpp', ['-iquote', str(xnu)], []),
+              (device / 'scripts/ufs-cases/OwnedPage.cpp', ['-I', str(device / 'package/gpu')], []),
               (device / 'scripts/ufs-cases/Rtc.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PowerKey.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),

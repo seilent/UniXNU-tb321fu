@@ -87,6 +87,17 @@ VIEWS = {
          '    for(unsigned i=0;i<kKernelBuffers;++i) {\n', 1),
     ),
     'NativeAdrenoMemory.cpp': (
+        ('extern "C" uint64_t gPhysBase,gPhysSize;\n',
+         '#include "OwnedPage.h"\nextern "C" uint64_t gPhysBase,gPhysSize;\n', 1),
+        ('    if(page>=gPhysBase) {\n'
+         '        if(page-gPhysBase>=gPhysSize)return false;\n'
+         '        *at=(page-gPhysBase)/4096;\n'
+         '        return true;\n'
+         '    }\n'
+         '    if(page>>32)return false;\n'
+         '    *at=gPhysSize/4096+page/4096;\n'
+         '    return true;\n',
+         '    return tb321fu::ownedPage(page,gPhysBase,gPhysSize,kOwnedLowPages,at);\n', 1),
         ('/* Frees of an owned BO whose first pages a user task still maps: [0] count, [1] the last '
          "mapping's page number. */\n"
          'extern "C" {volatile uint32_t native_adreno_free_user_mapped[2];}\n'
@@ -916,7 +927,7 @@ def main():
     adreno_out.mkdir()
     pm4_object = adreno_out / 'AdrenoPM4.o'
     compile_source(build, target, c_record, pm4 / 'AdrenoPM4.c', pm4_object, ['-I', str(pm4)])
-    gpu_includes = ['-I', str(adreno), '-I', str(kit), '-I', str(pm4), *includes]
+    gpu_includes = ['-I', str(adreno), '-I', str(kit), '-I', str(pm4), '-I', str(device / 'package/gpu'), *includes]
     adreno_objects, views = [], []
     for adreno_source in adreno_sources:
         if adreno_source.name in VIEWS:
