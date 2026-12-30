@@ -865,22 +865,22 @@ after the Wi-Fi driver's start on (`tb321fu net: link down`), and it stays down 
 start the link stays up. The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds
 it to macOS 27.3's IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
-Wi-Fi is a WCN7850 behind the first PCIe controller, and OpenBSD's driver runs it (below). No start with it is recorded
-yet. With `tb321fu-wifi=1` to 8 the late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only
-reads what the ABL and the port left. With 1 it ends there. Without the argument nothing of it runs. The thread waits up
-to 180 s for the GPU ladder and for touch to be up or refused, since all three send through TCS 0. It refuses unless the
-ladder passed level 3 and touch came up or was refused by then, so it needs `tb321fu-touch=1`. It reads the chip's
-enable pins, its two clock switch pins and the controller's reset, clock request and wake pins (GPIO 16 to 19 and 94 to
-96), the two supply switches of the controller and its PHY, their clock votes, branches, sources and resets in the GCC,
-and the PHY's reference clock in the TCSR. `vrmRead` in `package/gpu/Gpu.cpp` then asks RPMh for the voltage, enable and
-mode of the nine rails Linux turns on for the chip and the PHY and for the enable of its RF clock, `clka1`: the command
-of a vote without its write bit, one resource a send, with the answer in the TCS's response word, as Linux's `rpmh_read`
-does. Up to there nothing is voted, and no register of the PCIe controller or its PHY is touched. A `tb321fu wifi: rail`
-line gives each rail, and a note repeats them in the log's slots. The rails count as read when one of the nine gives its
-MicroOS voltage or more: RPMh answers with the vote of the application processor and not with the rail's state, so a 0
-says only that neither the port nor the firmware before it votes for the rail. On 2026-12-30 S1C and S3C read 0 while
-L3I and L1I, which they feed, gave 1200 and 880 mV. Linux starts from the same state: MicroOS's boot sets the voltage of
-the seven rails that read 0 here and not of L1I and L3I.
+Wi-Fi is a WCN7850 behind the first PCIe controller, and OpenBSD's driver runs it (below). With `tb321fu-wifi=1` to 8
+the late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only reads what the ABL and the port
+left. With 1 it ends there. Without the argument nothing of it runs. The thread waits up to 180 s for the GPU ladder and
+for touch to be up or refused, since all three send through TCS 0. It refuses unless the ladder passed level 3 and touch
+came up or was refused by then, so it needs `tb321fu-touch=1`. It reads the chip's enable pins, its two clock switch
+pins and the controller's reset, clock request and wake pins (GPIO 16 to 19 and 94 to 96), the two supply switches of
+the controller and its PHY, their clock votes, branches, sources and resets in the GCC, and the PHY's reference clock in
+the TCSR. `vrmRead` in `package/gpu/Gpu.cpp` then asks RPMh for the voltage, enable and mode of the nine rails Linux
+turns on for the chip and the PHY and for the enable of its RF clock, `clka1`: the command of a vote without its write
+bit, one resource a send, with the answer in the TCS's response word, as Linux's `rpmh_read` does. Up to there nothing
+is voted, and no register of the PCIe controller or its PHY is touched. A `tb321fu wifi: rail` line gives each rail, and
+a note repeats them in the log's slots. The rails count as read when one of the nine gives its MicroOS voltage or more:
+RPMh answers with the vote of the application processor and not with the rail's state, so a 0 says only that neither the
+port nor the firmware before it votes for the rail. On 2026-12-30 S1C and S3C read 0 while L3I and L1I, which they feed,
+gave 1200 and 880 mV. Linux starts from the same state: MicroOS's boot sets the voltage of the seven rails that read 0
+here and not of L1I and L3I.
 
 Every register access of the thread but the RPMh ones runs under the access mark of the hold rules above. The RPMh reads
 and votes take the path of the GPU ladder's votes, whose wait ends after 1 s. Before each step the thread prints the
@@ -914,15 +914,17 @@ stays there. A rail that is up with nobody's vote goes to MicroOS's value. The r
 taken, and the link that the chip's rails are up.
 
 With `tb321fu-wifi=3` or more the thread also gets the chip's memory and interrupt ready. At 3 nothing moves by DMA,
-since bus mastering stays off. `package/wifi/Window.cpp` takes 32 MiB of kernel memory, which stay taken until the
-restart, and enters their pages into the tables of patch 0008. `Pcie.cpp` fills the controller's table of stream numbers
-with Linux's hash and reads it back. `package/wifi/Msi.cpp` sets up the controller's own message receiver with the
-target 0x60100000, an address inside the controller, and takes SPI 141. The handler only masks the line and wakes the
-thread. After the chip is read the thread raises the line once by hand at the interrupt distributor. That proves the
-path from there to the thread. Whether a message of the chip arrives is not proven: Linux uses the GIC's ITS on this
-chip, not this receiver. `tb321fu wifi: sid table ok, msi armed, test interrupts 1 after 0, status 00000000` is the
-result of a good start. The number after `after` counts interrupts that came before the test. `package/wifi/DmaWords.h`
-holds the words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build. No start with 3 is recorded yet.
+since bus mastering stays off. `package/wifi/Window.cpp` takes 96 MiB of kernel memory, which stay taken until the
+restart, and enters their pages into the tables of patch 0008. The firmware alone asks for a block of 8.1 MiB on a 16
+MiB boundary, which 32 MiB did not have free. `Pcie.cpp` fills the controller's table of stream numbers with Linux's
+hash and reads it back. `package/wifi/Msi.cpp` sets up the controller's own message receiver with the target 0x60100000,
+an address inside the controller, and takes SPI 141. The handler only masks the line and wakes the thread. After the
+chip is read the thread raises the line once by hand at the interrupt distributor. That proves the path from there to
+the thread. The chip's own messages arrive there too (first start with 4, 2026-12-31), though Linux uses the GIC's ITS
+on this chip, not this receiver. `tb321fu wifi: sid table ok, msi armed, test interrupts 1 after 0, status 00000000` is
+the result of a good start. The number after `after` counts interrupts that came before the test.
+`package/wifi/DmaWords.h` holds the words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build. A start with
+3 gave that line on 2026-12-31.
 
 The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack. `tb321fu-wifi=4` loads and starts `amss.bin`, 5
 also gives the firmware its board data and waits until it is ready, and 6 sets up the station, with no scan and no
@@ -941,7 +943,7 @@ import other than those of `Kernel.cpp`, `Host.cpp` and `package/wifi/Keys.cpp`,
 `memcmp`, `bzero` and the two names of the stack protector, a stack frame over 2 KiB and one of no fixed size.
 
 The C files of `package/wifi/bsd` define the 141 functions and variables of the OpenBSD kernel the driver uses and 2
-more. `Dma.c` gives the driver memory of the 32 MiB window, `Pci.c` the chip's registers, configuration space and one
+more. `Dma.c` gives the driver memory of the 96 MiB window, `Pci.c` the chip's registers, configuration space and one
 interrupt, and `Run.c` sleep, tasks, timeouts, locks and references. `Start.c` starts and stops the driver. `Mbuf.c`
 gives it packet buffers from the window, `Net.c` its one interface and `Base.c` memory, text and random numbers.
 `Frames.c` moves the frames, and `Join.c` watches the join. `Scan.c` ends the scan of level 7. After each pass over the
@@ -1288,7 +1290,7 @@ it changes lines that patch adds, and `0008-tb321fu-wifi-stream.patch` on both.
 
 - `0008-tb321fu-wifi-stream.patch`: with `tb321fu-wifi=3` or more the driver gives the Wi-Fi chip's stream 0x1401 a
   translating context bank of its own, with the same functions and at the same moment as touch's two, while the UFS
-  queue is stopped. The tables take 18 pages for a window of 32 MiB at 0x10000000 to 0x11ffffff, and no page is mapped
+  queue is stopped. The tables take 50 pages for a window of 96 MiB at 0x10000000 to 0x15ffffff, and no page is mapped
   in it. The Wi-Fi thread fills the leaves in later, which needs no SMMU register. The driver walks the empty tables
   from TTBR0 as read back and prints a `NativeUfs: wifi stream` and a `NativeUfs: wifi bank` line. A refusal is kept for
   the Wi-Fi thread and never stops storage. `native_ufs_wifi_faults` reads the bank's fault words under the host lock

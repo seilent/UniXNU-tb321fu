@@ -95,14 +95,14 @@ int main ()
     assert (own || get (at) == before[at / 4]);
   }
   uint32_t leaves = 0;
-  assert (!walkWifiTables (seen.ttbr0, kArea, load, leaves) && leaves == 8192);
+  assert (!walkWifiTables (seen.ttbr0, kArea, load, leaves) && leaves == wifi::kWindowPages);
   assert (walkWifiTables (seen.ttbr0 + 4096, kArea, load, leaves) && !leaves);
-  for (unsigned at : {0u, 1u, 512u, 512u + 127, 512u + 128, 512u + 143, 512u + 144, 1024u, 18u * 512 - 1}) {
+  for (unsigned at : {0u, 1u, 512u, 512u + 127, 512u + 128, 512u + 175, 512u + 176, 1024u, 50u * 512 - 1}) {
     tables[at] ^= 1ull << 12;
     assert (walkWifiTables (seen.ttbr0, kArea, load, leaves));
     tables[at] ^= 1ull << 12;
   }
-  for (uint32_t offset : {0u, 0x1fffffu, 0x1ffffffu}) {
+  for (uint32_t offset : {0u, 0x1fffffu, 0x5ffffffu}) {
     assert (!physicalOf (kWifiIova + offset));
   }
   assert (planTouchStream (kWifiStream, kWifiIova, kWifiWindowBytes, get).error);
@@ -121,11 +121,11 @@ int main ()
     tables[wifi::kFirstLeaf + page] = wifi::leafWord (kMemory + page * 4096ULL);
   }
   assert (!memcmp (tables, built, sizeof (tables)));
-  for (uint32_t offset : {0u, 0x1fffffu, 0x200000u, 0x1ffffffu}) {
+  for (uint32_t offset : {0u, 0x1fffffu, 0x200000u, 0x5ffffffu}) {
     assert (physicalOf (kWifiIova + offset) == kMemory + offset);
   }
   assert (!physicalOf (kWifiIova - 1) && !physicalOf (kWifiIova + kWifiWindowBytes));
   puts ("PASS: wifi stream 0x1401 at group 102 and bank 66 after the storage's and touch's three, no register of "
-        "another written; 18 table pages with 8192 empty leaves, each changed link refused; filled they equal the "
+        "another written; 50 table pages with 24576 empty leaves, each changed link refused; filled they equal the "
         "kit's own tables for the window and end at its edges");
 }

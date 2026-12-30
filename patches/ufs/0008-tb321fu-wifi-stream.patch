@@ -125,7 +125,7 @@ index 3840254..e1b62f8 100644
    return walk.faulted || walk.wrong ? "touch table walk" : nullptr;
  }
 +
-+enum : uint32_t {kWifiStream = 0x1401U, kWifiIova = 0x10000000U, kWifiWindowBytes = 0x2000000U, kWifiTablePages = 18U};
++enum : uint32_t {kWifiStream = 0x1401U, kWifiIova = 0x10000000U, kWifiWindowBytes = 0x6000000U, kWifiTablePages = 50U};
 +
 +template <class Load>
 +static const char *walkWifiTables(uint64_t ttbr0, uint64_t area, Load load, uint32_t &leaves)

@@ -13,7 +13,7 @@ struct DmaWindow {
     uint32_t iova, bytes;
 };
 
-static const uint32_t kPageBytes = 4096, kWindowIova = 0x10000000, kWindowBytes = 0x2000000;
+static const uint32_t kPageBytes = 4096, kWindowIova = 0x10000000, kWindowBytes = 0x6000000;
 static const uint32_t kWindowPages = kWindowBytes / kPageBytes, kFirstLeaf = 2 * 512;
 static const uint64_t kLeafBits = 0xf47, kOutputEnd = 1ull << 36;
 
