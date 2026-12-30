@@ -1753,29 +1753,29 @@ The job leaves out messages that contain `GestureEventCollector` or `Invalid eve
 the job also prints a report, once a boot. A restart of the job before the report ends starts the report again. First
 come `tb321fu login log:` lines with the result of `log show` from 2 s before loginwindow started, then the lines of
 each process with their count: up to 120 each of loginwindow and opendirectoryd, up to 40 each of SecurityAgent, authd,
-securityd and keybagd. Lines of loginwindow and SecurityAgent later than 5 s into the stream are left out. A `tb321fu
-scale:` line gives the display scale job's result, or `no result` about 240 s after the stream started. `tb321fu modes:`
-lines give the number of display modes macOS lists and up to 64 of them, each with its points and pixels. `tb321fu
-displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
-file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
-most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3 to 6. With
-`tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s
-of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the
-two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
-in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a driver, or
-worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
-still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
-with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of them, 21 for the report
-with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store bypass, five of refused
-launches, up to 18 of processes that ended (Kernel), two of the awake job, up to 40 of the waits at 70 and 100 s
-(Kernel) and up to 72 of the kept store's job (below), 67 in a boot that ends at 780 s and fewer with `tb321fu-load=1`,
-up to 12 more when launchd started that job again, 16 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up
-to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, which the log window's slots repeat as
-`[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list,
-that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts
-with this boot's session id. The report prints printable ASCII only.
+securityd and keybagd. Lines of loginwindow and SecurityAgent later than 5 s into the stream are left out. A
+`tb321fu scale:` line gives the display scale job's result, or `no result` about 240 s after the stream started.
+`tb321fu modes:` lines give the number of display modes macOS lists and up to 64 of them, each with its points and
+pixels. `tb321fu displays:` lines give the display settings macOS saved, the first 12000 characters of each
+`com.apple.windowserver*` file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included,
+that the scale job makes. At most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:`
+line gives the result of the test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600
+s with 3 to 6. With `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`,
+for 7 s from 721 s of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines
+give, for each of the two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the
+samples of each call seen in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was
+in a call to a driver, or worked. When the swap thread is not in the sample, a line says so and the tree is the busiest
+thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines
+from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
+to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
+them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
+bypass, five of refused launches, up to 18 of processes that ended (Kernel), two of the awake job, up to 40 of the waits
+at 70 and 100 s (Kernel) and up to 72 of the kept store's job (below), 67 in a boot that ends at 780 s and fewer with
+`tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more with
+`tb321fu-dock=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, which the log window's
+slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale
+result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file
+of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1963,13 +1963,18 @@ before the restart. When that note is missing, the start says nothing about the 
 address. The notes are written at most once in a boot: a job that launchd starts again writes only how the desktop is
 then and a minute later, for the first two such starts, which it counts with `again` lines in
 `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from `launchctl print` the state,
-the number of starts and the last end of the first two. With `tb321fu-desk-end=1` the job ends WindowServer with SIGKILL
-at 300 s and notes the same before it and at 305, 320, 360 and 395 s, to show whether macOS comes back to its login
-window. When no desktop comes back, the test script cannot restart from the menu, and the job restarts at 780 s. With
-`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
-on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
-6 it restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does nothing
-without one of those arguments.
+the number of starts and the last end of the first two, with the processor time of audiomxd and configd so far. With
+`tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with `launchctl reboot logout`, then ends
+WindowServer with SIGKILL at 360, 420 and 480 s, to show whether macOS comes back to its login window and draws it
+whole. It notes the same before the log out, 45 s after each step and at 555 s. Before the last kill it asks launchd for
+`NATIVE_METAL_DISABLE_UBWC=1` in the environment of WindowServer, with which the Metal bundle leaves its textures
+uncompressed, and a note tells whether launchd and the new process name it, and whether macOS shows the other variables
+of that process at all. An image for this argument needs `fb-turn` and `tb321fu-tour=3` and takes `tour/ends.txt` as its
+`wide.txt`, which only takes a picture before and after each step. The job restarts at 570 s. With `uefi-watchdog-hang=`
+it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with
+`tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it
+restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does nothing without
+one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25

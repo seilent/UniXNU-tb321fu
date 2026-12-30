@@ -1170,7 +1170,7 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note update_count lease_note vnode_notes desk_note desk_end kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note update_count lease_note vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
             s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g" >"$work/notes.sh"
@@ -1208,10 +1208,18 @@ jobs:
           grep -Eq '^kern\.tb321fu_note=kept, desktop, launchd on loginwindow, rc [0-9]+: .' "$work/notes"
           grep -Eq '^kern\.tb321fu_note=kept, desktop, launchd on WindowServer, rc [0-9]+: .' "$work/notes"
           rm "$work/notes"
-          sed 's#kill -KILL .*#false#' "$work/notes.sh" >"$work/ends.sh"
+          sed 's#kill -KILL .*#false#; s#/bin/launchctl asuser#false#; s#/bin/launchctl setenv#false#
+            s#/bin/launchctl debug#false#; s#stat -f %u /dev/console#id -u#' "$work/notes.sh" >"$work/ends.sh"
+          [ "$(sed -n '/^desk_end() {$/,/^kernel_notes() {$/p' "$work/ends.sh" | grep -c false)" = 4 ]
           NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; desk_end' notes "$work/ends.sh"
-          [ "$(grep -c . "$work/notes")" = 16 ]
-          grep -Fqx 'kern.tb321fu_note=kept, desktop, WindowServer killed, rc 1' "$work/notes"
+          cat "$work/notes"
+          [ "$(grep -c . "$work/notes")" = 24 ]
+          [ "$(grep -Fxc 'kern.tb321fu_note=kept, desktop, WindowServer killed, rc 1' "$work/notes")" = 3 ]
+          grep -Eq '^kern\.tb321fu_note=kept, desktop, log out asked, rc [1-9]' "$work/notes"
+          grep -Eq '^kern\.tb321fu_note=kept, desktop, compression off asked, setenv rc 1, debug rc [1-9]' "$work/notes"
+          grep -Eqx "kern\.tb321fu_note=kept, desktop, compression off, named by launchd 0, by the process 0, $(
+            )its other variables shown (yes|no)" "$work/notes"
+          grep -Eq '^kern\.tb321fu_note=kept, desktop, after the log out, .*configd processor time [0-9:.]+' "$work/notes"
           rm "$work/notes"
           NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; vnode_notes 60 420' notes "$work/notes.sh"
           cat "$work/notes"

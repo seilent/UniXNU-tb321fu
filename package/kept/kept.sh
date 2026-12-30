@@ -8,6 +8,7 @@ case $arguments in
 *" tb321fu-tour=6 "*) ends=-r last=1570 ;;
 *) exit 0 ;;
 esac
+case $arguments in *" tb321fu-desk-end=1 "*) last=570 ;; esac
 file=/Users/Shared/tb321fu-kept load=/Users/Shared/tb321fu-load
 
 say() {
@@ -732,10 +733,10 @@ kernel_notes() {
                   programs, ours, inside, outside
               printf "kernel at %s\n", base ? base : "no address"
               for (name in leaves) printf "%d %s\n", leaves[name], name }' "$2" 2>/dev/null |
-        /usr/bin/sort -k 1,1n | /usr/bin/awk '
+        /usr/bin/sort -k 1,1n | /usr/bin/awk -v rc="$3" '
             $1 == "0" && !told { told = 1; sub(/^0 /, ""); print; next }
             { row[++rows] = $2 " " $1 }
-            END { if (!told) print "report not read"
+            END { if (!told) print "report not read, rc " rc
                   for (n = rows; n && sent < 4; n--) {
                       line = line "; " row[n]
                       if (n == 1 || length(line) + length(row[n - 1]) > 368) {
@@ -1090,9 +1091,10 @@ lease_note() {
 }
 
 desk_note() {
-    note "desktop, $1, $(($(/bin/date +%s) - boot)) s: $(/bin/ps -axwwo pid=,etime=,comm= | /usr/bin/awk '
-        { name = $3; sub(/.*\//, "", name) }
-        name == "WindowServer" || name ~ /^login(window|d)$/ { print name, $1, $2 }' | /usr/bin/paste -s -d , -)"
+    note "desktop, $1, $(($(/bin/date +%s) - boot)) s: $(/bin/ps -axwwo pid=,etime=,time=,comm= | /usr/bin/awk '
+        { name = $4; sub(/.*\//, "", name) }
+        name == "WindowServer" || name ~ /^login(window|d)$/ { print name, $1, $2 }
+        name == "audiomxd" || name == "configd" { print name, "processor time", $3 }' | /usr/bin/paste -s -d , -)"
     said=/private/var/db/tb321fu-desk
     for job in loginwindow WindowServer; do
         /bin/rm -f "$said"
@@ -1106,15 +1108,48 @@ desk_note() {
 }
 
 desk_end() {
-    wait_until 295
+    wait_until 290
     desk_note 'before its end'
     wait_until 300
-    kill -KILL $(/usr/bin/pgrep -x WindowServer)
-    note "desktop, WindowServer killed, rc $?"
-    for at in 305 320 360 395; do
+    user=$(/usr/bin/stat -f %u /dev/console)
+    case $user in
+    '' | 0) note 'desktop, no user to log out' ;;
+    *)
+        (exec /bin/launchctl asuser "$user" /usr/bin/sudo -n -H -u "#$user" \
+            /bin/launchctl reboot logout >/dev/null 2>&1) &
+        bounded "$!" 30
+        note "desktop, log out asked, rc $?"
+        ;;
+    esac
+    wait_until 345
+    desk_note 'after the log out'
+    for at in 360 420 480; do
         wait_until "$at"
+        [ "$at" != 480 ] || plain_textures
+        kill -KILL $(/usr/bin/pgrep -x WindowServer)
+        note "desktop, WindowServer killed, rc $?"
+        wait_until "$((at + 45))"
         desk_note 'after its end'
     done
+    (umask 077 && exec /bin/launchctl print system/com.apple.WindowServer >"$said" 2>&1) &
+    bounded "$!" 5
+    note "desktop, compression off, named by launchd $(/usr/bin/grep -c NATIVE_METAL_DISABLE_UBWC "$said"), $(
+        )by the process $(/bin/ps -Ewwo command= -p "$(/usr/bin/pgrep -x WindowServer)" 2>/dev/null | /usr/bin/awk '
+            /NATIVE_METAL_DISABLE_UBWC=1/ { ours++ }
+            /XPC_[A-Z_]*=/ { others++ }
+            END { printf "%d, its other variables shown %s", ours, others ? "yes" : "no" }')"
+    /bin/rm -f "$said"
+    wait_until 555
+    desk_note 'at the end'
+}
+
+plain_textures() {
+    /bin/launchctl setenv NATIVE_METAL_DISABLE_UBWC 1 >/dev/null 2>&1
+    rc=$?
+    (exec /bin/launchctl debug system/com.apple.WindowServer --environment NATIVE_METAL_DISABLE_UBWC=1 \
+        >/dev/null 2>&1 </dev/null) &
+    bounded "$!" 5
+    note "desktop, compression off asked, setenv rc $rc, debug rc $?"
 }
 
 vnode_notes() {

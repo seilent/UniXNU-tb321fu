@@ -1,0 +1,5 @@
+290000 picture desk
+353000 picture logged-out
+413000 picture killed-1
+473000 picture killed-2
+533000 picture killed-3
