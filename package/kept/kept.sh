@@ -917,6 +917,21 @@ size_note() {
     bounded "$!" 15
 }
 
+vnode_notes() {
+    at=$1 rows=
+    while [ "$at" -lt "$2" ]; do
+        left=$((at + boot - $(/bin/date +%s)))
+        [ "$left" -le 0 ] || /bin/sleep "$left"
+        rows="$rows; $(($(/bin/date +%s) - boot)) s $(/usr/sbin/sysctl -n vfs.vnstats.num_vnodes \
+            vfs.vnstats.num_free_vnodes vfs.vnstats.num_recycledvnodes 2>&1 | /usr/bin/paste -s -d , -)"
+        at=$((at + 60))
+        if [ "$at" -ge "$2" ] || [ $(((at - $1) % 300)) -eq 0 ]; then
+            note "vnodes, on the free list, cleared: ${rows#; }"
+            rows=
+        fi
+    done
+}
+
 memory_notes() {
     data_note
     note "swap: $(/usr/bin/vm_stat | /usr/bin/awk -F: '
@@ -996,6 +1011,7 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
+    vnode_notes 120 2010 &
     {
         wait_until 110
         stall_notes

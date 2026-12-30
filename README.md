@@ -1318,10 +1318,13 @@ iBoot writes it on Apple SoCs. This SoC has no CTRR, and XNU's dtrace start asse
 `unixnu build payload` then builds a storage root payload with the packed kernel. macOS also reads it as running in a
 virtual machine.
 
-`/defaults` `kern.maxvnodes` is 32768 in the same table. The kernel is built for UniXNU's BCM2837 machine configuration,
-which caps the vnode table at 1024. The macOS desktop needs more, and with 1024 the kernel kills daemons for vnodes from
-about 5 minutes into the boot. XNU reads this value before it applies that cap. Before it builds the boot shim, the
-package workflow checks that `check-tb321fu-payload.py` takes a `/defaults` node with 32768 and refuses one with 1024.
+`/defaults` `kern.maxvnodes` is 132096 in the same table, the number XNU computes for a full 8 GiB of memory. The kernel
+is built for UniXNU's BCM2837 machine configuration, which caps the vnode table at 1024. The macOS desktop needs more,
+and with 1024 the kernel kills daemons for vnodes from about 5 minutes into the boot. XNU reads this value before it
+applies that cap. The number also bounds the files whose contents stay in memory: a file whose vnode goes to another
+file has to be read again. The table of file names is sized from it when XNU starts its file system layer, 2 MiB here.
+Before it builds the boot shim, the package workflow checks that `check-tb321fu-payload.py` takes a `/defaults` node
+with 132096 and refuses one with 1024.
 
 `/product` `artwork-device-subtype` is 0 (`[adt.product.u32]`), and `has-round-cornered-mac-display` and
 `partially-occluded-display` are taken out (`[os_overrides]` `remove`). The profile's Mac17,11 is a MacBook Pro with a
@@ -1333,9 +1336,9 @@ out the same way, since the panel is an LCD. The product type stays Mac17,11. At
 The payload carries the root policies as `kernel.macho.vroot` (`root_policies` in `board.toml`). Every payload build
 takes `root-policies.bin` of the kernel artifact from `build/tb321fu-source-storage` in the UniXNU tree. From stage 6a
 `check-tb321fu-payload.py` takes it with `--root-policies` and `source-storage.json` with `--storage-report`. It refuses
-a bundle other than the report's, a header other than the committed one in `scripts/policies/26C5035r`, a key other
-than the committed public key, a device tree without the `RootPolicies` record, a `vmm-present` other than 1, and a
-`kern.maxvnodes` other than 32768.
+a bundle other than the report's, a header other than the committed one in `scripts/policies/26C5035r`, a key other than
+the committed public key, a device tree without the `RootPolicies` record, a `vmm-present` other than 1, and a
+`kern.maxvnodes` other than 132096.
 
 From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifact as `kernel.macho.gpuaddon`
 (`--gpu-addon boot-shims.bin` to `unixnu build payload`), and its device tree the `GpuAddon` record. At stages 7i-first
@@ -1635,11 +1638,11 @@ still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `n
 with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
 which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of them, 21 for the report
 with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, one of the awake job, up to
-40 of the waits at 70 and 100 s (Kernel) and 57 of the kept store's job (below), 21 more with `tb321fu-dock=1`, up to 29
-more with `tb321fu-tour=5` and up to 59 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]`
-rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that
-copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
-this boot's session id. The report prints printable ASCII only.
+40 of the waits at 70 and 100 s (Kernel) and up to 64 of the kept store's job (below), 59 in a boot that ends at 780 s,
+21 more with `tb321fu-dock=1`, up to 29 more with `tb321fu-tour=5` and up to 59 more with `tb321fu-load=1`, which the
+log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the
+scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
+file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1799,15 +1802,17 @@ about a deleted container, with the first two. With `tb321fu-heat-test=` it asks
 after 32 s at the latest and the log queries after 42 and 110 s. At 430 s of uptime, before the long scroll of
 `wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages swapped in
 and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time since they
-started, added up by name. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s, after the
-marks of `restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority and for 22
-s at most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could not read
-everything, and the space they take for each folder, down to the fourth level, with all users, `/private/var/folders`
-and `/private/tmp` as one folder each. The notes are written at most once in a boot: a job that launchd starts again
-writes none. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every
-5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down
-at 780 s, with 6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job
-does nothing without one of those arguments.
+started, added up by name. From 120 to 1980 s it reads every minute how many vnodes there are, how many of them are on
+the free list and how often one was cleared of its file since the start, deleted files included, with five readings to a
+note. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s, after the marks of `restart.txt`,
+for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at most. It notes
+their number, the result of `find`, which is not 0 when the search was stopped or could not read everything, and the
+space they take for each folder, down to the fourth level, with all users, `/private/var/folders` and `/private/tmp` as
+one folder each. The notes are written at most once in a boot: a job that launchd starts again writes none. With
+`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
+on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
+6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing
+without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight

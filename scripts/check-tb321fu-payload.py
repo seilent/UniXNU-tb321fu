@@ -144,7 +144,7 @@ DISPLAY = {'offline-mobile-graphics-load': '1', 'offline-legacy-register': '1', 
            'offline-legacy-transfer': '1', 'offline-legacy-phase': '4', 'offline-legacy-cpu-present': '1',
            'fb-half': '2', 'vsync': '60'}
 ROOT_RECORDS = ('RootPolicies', 'GpuAddon')
-MAXVNODES, CONFIG_VNODES = 32768, 1024
+MAXVNODES, CONFIG_VNODES = 132096, 1024
 CORES = 8
 SUBTYPE, TRAITS = 'artwork-device-subtype', ('has-round-cornered-mac-display', 'partially-occluded-display',
                                              'oled-display', 'supports-burnin-mitigation')

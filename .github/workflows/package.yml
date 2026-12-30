@@ -1130,7 +1130,7 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note vnode_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -1152,6 +1152,12 @@ jobs:
           [ "$(grep -c . "$work/notes")" = 2 ]
           grep -Fqx 'kern.tb321fu_note=kept, hw.memsize, hw.memsize_usable, hw.physmem, hw.usermem, wire limit, swap: 41,2' "$work/notes"
           grep -Eqx 'kern\.tb321fu_note=kept, memory shown by macOS: [0-9.]+ [GT]B' "$work/notes"
+          rm "$work/notes"
+          NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; vnode_notes 60 420' notes "$work/notes.sh"
+          cat "$work/notes"
+          [ "$(grep -c . "$work/notes")" = 2 ]
+          grep -Eqx 'kern\.tb321fu_note=kept, vnodes, on the free list, cleared: 60[0-9] s 41,2(; 60[0-9] s 41,2){4}' "$work/notes"
+          grep -Eqx 'kern\.tb321fu_note=kept, vnodes, on the free list, cleared: 60[0-9] s 41,2' "$work/notes"
           home=$work/home/one/Library
           mkdir -p "$home/Containers/"{one,two,three} "$home/Group Containers/four" "$home/Daemon Containers/five" "$work/root"
           sed -i '' "s#/Users/\* /private/var/root#$work/home/* $work/root#; s#/private/var/db/tb321fu-#$work/tb321fu-#

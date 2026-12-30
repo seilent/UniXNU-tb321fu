@@ -117,4 +117,4 @@ remove = ["adt.product.u32.has-round-cornered-mac-display", "adt.product.u32.par
 [adt.defaults.u32]
 vmm-present = 1
 sleep-disabled = 1
-"kern.maxvnodes" = 32768
+"kern.maxvnodes" = 132096
