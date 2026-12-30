@@ -25,12 +25,17 @@ ALLOWED = {
     '0005-tb321fu-touch-stream.patch': {'NativeUfs.cpp': {'lines': ((988, 988), (1040, 1040), (1346, 1346))}},
     '0006-tb321fu-touch-translate.patch': {'NativeUfs.cpp': {'lines': ((1077, 1084),), 'after': (40,)},
                                            'SmmuTakeover.h': {'after': (127,)},
-                                           'on': '0005-tb321fu-touch-stream.patch',
+                                           'on': ('0005-tb321fu-touch-stream.patch',),
                                            'alone': {'NativeUfs.cpp': {'lines': ((990, 1006), (1066, 1097),
                                                                                  (1139, 1146), (1408, 1408)),
                                                                        'after': (40,)},
                                                      'SmmuTakeover.h': {'after': (127,)}}},
     '0007-tb321fu-internal-disk.patch': {'NativeUfs.cpp': {'after': (6, 1848)}},
+    '0008-tb321fu-wifi-stream.patch': {'NativeUfs.cpp': {'after': (987, 1039, 1345)},
+                                       'SmmuTakeover.h': {'after': (127,)},
+                                       'on': ('0005-tb321fu-touch-stream.patch', '0006-tb321fu-touch-translate.patch'),
+                                       'alone': {'NativeUfs.cpp': {'after': (998, 1171, 1480)},
+                                                 'SmmuTakeover.h': {'after': (274,)}}},
 }
 LOCK = '0004-tb321fu-host-lock-busy.patch'
 FIXTURES = (('allowlist-layout.patch', 'RootLayout.h:'), ('allowlist-stop-queue.patch', 'RootQueue.h:18:'),
@@ -310,6 +315,9 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/Hold.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/WifiWords.cpp', ['-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/PcieWords.cpp', ['-I', str(device / 'package/wifi')], []),
+              (device / 'scripts/ufs-cases/DmaWords.cpp', ['-I', str(device / 'package/wifi')], []),
+              (device / 'scripts/ufs-cases/WifiStream.cpp',
+               ['-I', str(staged), '-I', str(kit), '-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/MemoryTest.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/OwnedPage.cpp', ['-I', str(device / 'package/gpu')], []),
               (device / 'scripts/ufs-cases/Rtc.cpp', ['-I', str(device / 'package')], []),
@@ -435,7 +443,7 @@ def main():
     patches = series(device / 'patches/ufs', ALLOWED)
     for patch in patches:
         allowed = ALLOWED[patch.name]
-        base = [patch.with_name(allowed['on'])] if 'on' in allowed else []
+        base = [patch.with_name(name) for name in allowed.get('on', ())]
         failures = allowlist_failures(stage(refer, pin, out / 'alone', [patch], base), allowed.get('alone', allowed))
         if failures:
             raise SystemExit(f'{patch.name} leaves its own ranges:\n' + '\n'.join(failures))

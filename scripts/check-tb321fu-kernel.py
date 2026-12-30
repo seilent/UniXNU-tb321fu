@@ -20,7 +20,8 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_native_gop_handoff_call', '_native_touch_load', '_native_touch_start', '_native_gpu_ladder',
            '_native_ufs_touch_stream', '_native_ufs_touch_faults', '_native_ufs_touch_stream_a3',
            '_native_ufs_touch_iova', '_native_ufs_touch_va', '_native_ufs_touch_pa', '_native_ufs_touch_bytes',
-           '_native_ufs_touch_error', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
+           '_native_ufs_touch_error', '_native_ufs_wifi_stream', '_native_ufs_wifi_tables', '_native_ufs_wifi_error',
+           '_native_ufs_wifi_faults', '_ArmSmmu4KBuild', '_ArmSmmu4KEncodeContext',
            '_ArmSmmu4KValidateContextReadback', '_native_tb321fu_heat', '_sysctl__kern_tb321fu_heat',
            '_native_tb321fu_tour_size', '_sysctl__kern_tb321fu_tour_size', '_native_tb321fu_tour_window',
            '_sysctl__kern_tb321fu_tour_window', '_native_tb321fu_note',
@@ -41,14 +42,18 @@ TRANSLATE = ('SMMU AArch64 stage 1 unsupported', 'DMA exceeds SMMU address width
              'reserved context bank not bypass', 'no free stream-match group', 'SMMU bypass disable readback',
              'SMMU VA64 bypass readback', 'SMMU stream context readback', 'SMMU stream mapping readback',
              'touch tables', 'touch table build', 'touch context encode', 'touch asid in use', 'SMMU ACTLR readback',
-             'SMMU TLB sync', 'SMMU context readback', 'touch table walk')
+             'SMMU TLB sync', 'SMMU context readback', 'touch table walk', 'wifi tables', 'wifi context encode',
+             'wifi table walk')
 NATIVE, DATA_LEAST = 'com.apple.kernel', 32768
 ROOMS = (('__DATA', '__DATA'), ('__TEXT', '__PRELINK_TEXT'), ('__LASTDATA_CONST', '__DATA_CONST'), ('__KLD', None))
 ABSENT = ('_native_ufs_rpmb_scsi', '_native_ufs_store_write_cached')
 STRINGS = (b'owner Data: apfs_boot_util shim stage %d, status %d', b'/private/var/ngpu/bootshim\0',
            b'apfs-boot-shim\0', b'NativeUfs: touch stream 0x%02x group %u bank %u, iova %08x, tables %llx, %.32s\n',
            b'NativeUfs: touch bank %u, actlr %08x %08x, fsr %08x %08x, idr7 %08x sacr %08x, tcr2 %08x sctlr %08x, walk '
-           b'%u %u %u, smr %u, %.32s\n', *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
+           b'%u %u %u, smr %u, %.32s\n',
+           b'NativeUfs: wifi stream 0x%04x group %u bank %u, iova %08x, tables %llx, %.32s\n',
+           b'NativeUfs: wifi bank %u, actlr %08x %08x, fsr %08x %08x, tcr2 %08x sctlr %08x, empty %u, smr %u, %.32s\n',
+           *(b'\0' + text.encode() + b'\0' for text in TRANSLATE))
 HOLD = (b'tb321fu clock: %llu at the start, kept file error %d, set to %llu\n',
         b'tb321fu rtc: counter %u offset %u, %s\n', b'not taken\0', b'tb321fu clock: kept file error %d\n',
         b'tb321fu beat: not started (%d)\n', b'/private/var/db/tb321fu-time\0', b'tb321fu-hold\0',
@@ -305,10 +310,10 @@ WIFI = (b'tb321fu-wifi\0', b'tb321fu-wifi-hang\0', b'tb321fu wifi: not started (
         b'tb321fu wifi: rail %.8s %u mV on %u mode %u, at %05x words %08x %08x %08x\n',
         b'tb321fu wifi: rails, %u of %u read, %u at their voltage or more, status %08x %08x, %.40s\n',
         b'wifi rails %.8s, %.40s, mV on mode%s\0', b'tb321fu wifi: level 1 ended, nothing changed\n',
-        b'tb321fu wifi: level 2 ended\n')
+        b'tb321fu wifi: level %u ended\n')
 WIFI += (
     b'tb321fu wifi: vote %.8s word %u, %u to %u\n', b'tb321fu wifi: votes, no rail reads low\n',
-    b'tb321fu wifi: votes %u, status %08x %08x, %.40s\n',
+    b'tb321fu wifi: votes %u of %u sent, status %08x %08x, %.40s\n',
     b'tb321fu wifi: bus %.4s at %05x word %08x status %08x, %.40s\n',
     b'tb321fu wifi: source %.8s %08x %08x, %.8s\n', b'tb321fu wifi: clock %05x reads %08x\n',
     b'tb321fu wifi: parf type %08x control %08x\n', b'tb321fu wifi: parf %03x reads %08x\n',
@@ -318,7 +323,11 @@ WIFI += (
     b'tb321fu wifi: bar size word %08x, address %08x\n',
     b'link gen %u x%u, chip %04x:%04x rev %02x subsystem %04x:%04x, bar %u MiB, version %08x\0',
     b'tb321fu wifi: %s\n', b'wifi link %.8s, gen %u x%u, version %08x\0',
-    b'tb321fu wifi: off again, switches %08x %08x %08x\n')
+    b'tb321fu wifi: off again, switches %08x %08x %08x\n', b'tb321fu wifi: stream %08x, %.32s\n',
+    b'tb321fu wifi: window %u MiB at %08x, pages %u in %u runs, group %u bank %u\n',
+    b'tb321fu wifi: sid table, %u slots wrong, bypass word %08x\n', b'tb321fu wifi: message word %03x reads %08x\n',
+    b'tb321fu wifi: line %u attach %08x, reads %08x\n',
+    b'tb321fu wifi: sid table ok, msi armed, test interrupts %u after %u, status %08x\n')
 LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',

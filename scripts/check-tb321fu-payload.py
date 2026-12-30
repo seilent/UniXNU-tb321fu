@@ -69,7 +69,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-dock': (('1',), KEPT_STAGES),
             'tb321fu-stress': (('1',), KEPT_STAGES),
             'tb321fu-touch-frame': (('1',), KEPT_STAGES[2:3]),
-            'tb321fu-wifi': (('1', '2'), KEPT_STAGES[2:3]),
+            'tb321fu-wifi': (('1', '2', '3'), KEPT_STAGES[2:3]),
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}

@@ -1,0 +1,152 @@
+diff --git a/NativeUfs.cpp b/NativeUfs.cpp
+index 8e688f7..a93d266 100644
+--- a/NativeUfs.cpp
++++ b/NativeUfs.cpp
+@@ -1025,6 +1025,25 @@ extern "C" volatile uint64_t native_ufs_touch_pa;
+ extern "C" volatile uint32_t native_ufs_touch_bytes;
+ extern "C" const char *native_ufs_touch_error;
+ 
++extern "C" volatile uint32_t native_ufs_wifi_stream;
++extern "C" uint64_t *native_ufs_wifi_tables;
++extern "C" const char *native_ufs_wifi_error;
++
++extern "C" IOReturn native_ufs_wifi_faults (uint32_t words[5])
++{
++  if (!(native_ufs_wifi_stream & 0x80000000U) || !gHost.smmu) return kIOReturnNotReady;
++  if (!hostLock ()) return kIOReturnBusy;
++  const uint32_t pages = 1U << (((read32 (gHost.smmu, 0x24) >> 28) & 7) + 1);
++  const uintptr_t cb = gHost.smmu + (pages + ((native_ufs_wifi_stream >> 16) & 0x7fff)) * 4096;
++  words[0] = read32 (gHost.smmu, 0x48);
++  words[1] = read32 (cb, 0x58);
++  words[2] = read32 (cb, 0x60);
++  words[3] = read32 (cb, 0x64);
++  words[4] = read32 (cb, 0x68);
++  hostUnlock ();
++  return kIOReturnSuccess;
++}
++
+ extern "C" IOReturn native_ufs_touch_faults (uint32_t words[9])
+ {
+   if (!(native_ufs_touch_stream & 0x80000000U) || !(native_ufs_touch_stream_a3 & 0x80000000U) || !gHost.smmu)
+@@ -1202,6 +1221,77 @@ static bool hostBringUp (const char **why)
+       native_ufs_touch_error = failure;
+     }
+   }
++  uint32_t wifiLevel = 0;
++  if (PE_parse_boot_argn ("tb321fu-wifi", &wifiLevel, sizeof (wifiLevel)) && wifiLevel >= 3) {
++    constexpr uint32_t kAreaBytes = kWifiTablePages * 4096;
++    IOBufferMemoryDescriptor *area = IOBufferMemoryDescriptor::inTaskWithOptions (
++      kernel_task, static_cast<IOOptionBits> (kIODirectionInOut) |
++      static_cast<IOOptionBits> (kIOMemoryPhysicallyContiguous) | static_cast<IOOptionBits> (kIOMemoryMapperNone),
++      kAreaBytes, 4096);
++    uint64_t *tables = area ? static_cast<uint64_t *> (area->getBytesNoCopy ()) : nullptr;
++    IOByteCount contiguous = 0;
++    const uint64_t areaPa = area ? area->getPhysicalSegment (0, &contiguous, kIOMemoryMapperNone) : 0;
++    const uintptr_t smmu = gHost.smmu;
++    const auto smmuRead = [smmu](unsigned offset) { return read32 (smmu, offset); };
++    const auto smmuWrite = [smmu](unsigned offset, uint32_t value) {
++      write32 (smmu, offset, value);
++      __asm__ volatile ("dsb sy" ::: "memory");
++    };
++    const auto smmuSync = [] { __asm__ volatile ("dsb sy" ::: "memory"); };
++    const auto tableLoad = [tables, areaPa](uint64_t at) { return tables[(at - areaPa) / 8]; };
++    const char *failure = tables && areaPa && !(areaPa & 4095) && contiguous >= kAreaBytes ? nullptr : "wifi tables";
++    UfsSmmuPlan plan;
++    if (!failure) {
++      bzero (tables, kAreaBytes);
++      buildWifiTables (tables, areaPa);
++      cacheCivac (tables, kAreaBytes);
++      plan = planTouchStream (kWifiStream, kWifiIova, kWifiWindowBytes, smmuRead);
++      failure = plan.error;
++    }
++    IOLog ("NativeUfs: wifi stream 0x%04x group %u bank %u, iova %08x, tables %llx, %.32s\n",
++           static_cast<unsigned> (kWifiStream), plan.slot, plan.bank, static_cast<unsigned> (kWifiIova),
++           static_cast<unsigned long long> (areaPa), failure ? failure : "planned");
++    ArmSmmu4KConfig config = {};
++    config.input_bits = 36;
++    config.output_bits = 36;
++    config.table_physical = areaPa;
++    config.leaf_budget = kWifiWindowBytes / 4096;
++    ArmSmmu4KResult result = {};
++    result.root_physical = areaPa;
++    result.mair = 0xff44;
++    result.table_pages = kWifiTablePages;
++    result.start_level = 1;
++    ArmSmmu4KContextConfig context = {};
++    context.lower = &config;
++    context.lower_tables = &result;
++    context.id0 = smmuRead (0x20);
++    context.id2 = smmuRead (0x28);
++    context.asid = plan.bank;
++    context.coherent_walk = 1;
++    ArmSmmu4KContextImage words = {}, seen = {};
++    TouchBank bank = {};
++    uint32_t leaves = 0;
++    bool written = false;
++    if (!failure && ArmSmmu4KEncodeContext (&context, &words) != ArmSmmu4KSuccess) failure = "wifi context encode";
++    if (!failure) failure = touchAsidCheck (plan, smmuRead);
++    if (!failure) {
++      written = true;
++      failure = translateTouchBank (plan, kWifiStream, words, seen, bank, smmuRead, smmuWrite, smmuSync);
++    }
++    if (!failure && ArmSmmu4KValidateContextReadback (&context, &seen) != ArmSmmu4KSuccess)
++      failure = "SMMU context readback";
++    if (!failure) failure = walkWifiTables (seen.ttbr0, areaPa, tableLoad, leaves);
++    IOLog ("NativeUfs: wifi bank %u, actlr %08x %08x, fsr %08x %08x, tcr2 %08x sctlr %08x, empty %u, smr %u, %.32s\n",
++           plan.bank, bank.actlr[0], bank.actlr[1], bank.fsr[0], bank.fsr[1], seen.tcr2, seen.sctlr, leaves, bank.smr,
++           failure ? failure : "ok");
++    if (!failure) {
++      native_ufs_wifi_tables = tables;
++      native_ufs_wifi_stream = 0x80000000U | plan.slot | (plan.bank << 16);
++    } else if (!written) {
++      OSSafeReleaseNULL (area);
++    }
++    native_ufs_wifi_error = failure;
++  }
+   // The board's WiFi endpoint (sheng-wifi=2 or more) needs a pass-through stream of its own, set up here with the same code and at the same moment as the
+   // storage stream: the registers of the stream matching group are not safe to touch from another thread later (a read of the first one never returned).
+   uint32_t wifi = 0;
+@@ -1511,6 +1601,9 @@ extern "C" uint8_t *native_ufs_touch_va = nullptr;
+ extern "C" volatile uint64_t native_ufs_touch_pa = 0;
+ extern "C" volatile uint32_t native_ufs_touch_bytes = 0;
+ extern "C" const char *native_ufs_touch_error = nullptr;
++extern "C" volatile uint32_t native_ufs_wifi_stream = 0;
++extern "C" uint64_t *native_ufs_wifi_tables = nullptr;
++extern "C" const char *native_ufs_wifi_error = nullptr;
+ // The endpoint's DMA buffer: physically contiguous, seen by the endpoint at native_ufs_extra_iova (it only addresses 32 bits).
+ extern "C" uint8_t *native_ufs_extra_va = nullptr;
+ extern "C" volatile uint32_t native_ufs_extra_uncached = 0;
+diff --git a/SmmuTakeover.h b/SmmuTakeover.h
+index 3840254..e1b62f8 100644
+--- a/SmmuTakeover.h
++++ b/SmmuTakeover.h
+@@ -272,3 +272,29 @@ static const char *walkTouchTables(uint64_t ttbr0, uint64_t root, uint64_t area,
+   }
+   return walk.faulted || walk.wrong ? "touch table walk" : nullptr;
+ }
++
++enum : uint32_t {kWifiStream = 0x1401U, kWifiIova = 0x10000000U, kWifiWindowBytes = 0x2000000U, kWifiTablePages = 18U};
++
++template <class Load>
++static const char *walkWifiTables(uint64_t ttbr0, uint64_t area, Load load, uint32_t &leaves)
++{
++  leaves = 0;
++  if ((ttbr0 & 0x0000ffffffffffffULL) != area) return "wifi table walk";
++  for (unsigned page = 0; page < kWifiTablePages; ++page) {
++    for (unsigned at = 0; at < 512; ++at) {
++      const unsigned link = page == 1 ? at - (kWifiIova >> 21) : at;
++      const unsigned links = page == 0 ? 1 : page == 1 ? kWifiWindowBytes >> 21 : 0;
++      const uint64_t entry = load(area + page * 4096ULL + at * 8);
++      if (entry != (link < links ? (area + (page + 1 + link) * 4096ULL) | 3 : 0)) return "wifi table walk";
++    }
++    leaves += page < 2 ? 0 : 512;
++  }
++  return nullptr;
++}
++
++static inline void buildWifiTables(uint64_t *tables, uint64_t area)
++{
++  tables[kWifiIova >> 30] = (area + 4096) | 3;
++  for (unsigned link = 0; link < kWifiWindowBytes >> 21; ++link)
++    tables[512 + (kWifiIova >> 21) + link] = (area + (2 + link) * 4096ULL) | 3;
++}

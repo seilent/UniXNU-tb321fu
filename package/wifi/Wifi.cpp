@@ -40,11 +40,11 @@ static uint32_t marked(const Window &window, uint32_t offset)
     return value;
 }
 
-void wifi::announce(const char *block)
+void wifi::announce(const char *block, unsigned step)
 {
     const uint32_t rounds = boot_log_rounds;
     printf("tb321fu wifi: next %.16s\n", block);
-    for (uint32_t waited = 0; waited < kLogMs && boot_log_rounds - rounds < 2; waited += 100) {
+    for (uint32_t waited = 0; step >= level && waited < kLogMs && boot_log_rounds - rounds < 2; waited += 100) {
         IOSleep(100);
     }
 }
@@ -69,7 +69,7 @@ static void pinsRead(void)
 {
     char text[224] = "";
     size_t at = 0;
-    announce("pins");
+    announce("pins", 1);
     for (const uint8_t pin : wifi::kPin) {
         const uint32_t base = static_cast<uint32_t>(kPage) * pin;
         const uint32_t control = pageRead(kTlmm, base, "pin map"), io = pageRead(kTlmm, base + kPinIo, "pin map");
@@ -80,7 +80,7 @@ static void pinsRead(void)
 
 static void clocksRead(void)
 {
-    announce("gcc");
+    announce("gcc", 1);
     const uint32_t collapse = gcc(kCollapse), pcie = gcc(kPcieStatus), phy = gcc(kPhyStatus);
     printf("tb321fu wifi: switches, vote %08x, pcie %08x %08x on %u, phy %08x %08x on %u\n", collapse, gcc(kPcieGdsc),
            pcie, wifi::switchOn(wifi::kPcieSwitch, collapse, pcie), gcc(kPhyGdsc), phy,
@@ -91,7 +91,7 @@ static void clocksRead(void)
            gcc(kRchng), gcc(kPcieReset), gcc(kPhyReset));
     const uint32_t aux[2] = {gcc(kAuxSource), gcc(kAuxSource + 4)}, pipe = gcc(kPipeMux);
     const uint32_t rchng[2] = {gcc(kRchngSource), gcc(kRchngSource + 4)};
-    announce("tcsr");
+    announce("tcsr", 1);
     const uint32_t reference = pageRead(kTcsr, kReference, "tcsr map");
     printf("tb321fu wifi: sources, aux %08x %08x, rchng %08x %08x, pipe %08x, reference %08x\n", aux[0], aux[1],
            rchng[0], rchng[1], pipe, reference);
@@ -105,7 +105,7 @@ static wifi::Rails railsRead(void)
     char text[320] = "";
     size_t at = 0;
     unsigned whole = 0, listed = 0;
-    announce("rpmh");
+    announce("rpmh", 1);
     for (unsigned index = 0; index < wifi::kRails; index++) {
         rows[index].name = wifi::kRail[index].name;
         rows[index].first = wifi::kRail[index].millivolts ? 0 : 1;
@@ -164,7 +164,7 @@ static void wifiMain(void *, wait_result_t)
     clocksRead();
     const wifi::Rails rails = railsRead();
     if (hang && level == 1) {
-        announce("hang test");
+        announce("hang test", 1);
         tb321fu_access_open();
         for (;;) {
             __asm__ volatile("yield");
@@ -175,11 +175,11 @@ static void wifiMain(void *, wait_result_t)
         thread_terminate(current_thread());
         return;
     }
-    const char *verdict = wifi::linkRead(rails);
+    const char *verdict = wifi::linkRead(rails, level);
     if (verdict) {
         refuse(verdict);
     }
-    printf("tb321fu wifi: level 2 ended\n");
+    printf("tb321fu wifi: level %u ended\n", level);
     thread_terminate(current_thread());
 }
 

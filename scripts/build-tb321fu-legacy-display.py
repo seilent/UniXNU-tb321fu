@@ -965,13 +965,16 @@ def main():
     heat_source, tour_source = device / 'package/Heat.cpp', device / 'package/Tour.cpp'
     wifi_source, pcie_source = device / 'package/wifi/Wifi.cpp', device / 'package/wifi/Pcie.cpp'
     gpu, metal, heat, tour, wifi = (out / name for name in ('Gpu.o', 'Metal.o', 'Heat.o', 'Tour.o', 'Wifi.o'))
-    pcie = out / 'Pcie.o'
+    pcie, window, messages = (out / name for name in ('Pcie.o', 'Window.o', 'Msi.o'))
+    window_source, messages_source = (pcie_source.with_name(name) for name in ('Window.cpp', 'Msi.cpp'))
     compile_source(build, target, record, gpu_source, gpu, gpu_includes)
     compile_source(build, target, record, metal_source, metal, gpu_includes)
     compile_source(build, target, record, heat_source, heat, gpu_includes)
     compile_source(build, target, record, tour_source, tour, gpu_includes)
     compile_source(build, target, record, wifi_source, wifi, gpu_includes)
     compile_source(build, target, record, pcie_source, pcie, gpu_includes)
+    compile_source(build, target, record, window_source, window, gpu_includes)
+    compile_source(build, target, record, messages_source, messages, gpu_includes)
     touch_fixture = device / 'scripts' / TOUCH_FIXTURE
     touch_abi = json.loads(touch_fixture.read_text())
     same_collection(abi, touch_abi, TOUCH_FIXTURE)
@@ -1015,9 +1018,9 @@ def main():
     compile_source(build, target, record, source, display, includes)
     objects = [late, *originals, *aes_objects, *net_objects, *touch_objects, *kit_objects, pm4_object,
                *adreno_objects, *accelerator_objects, gop_late, gpu, metal, heat, tour, wifi, pcie,
-               tasks, picture, display]
+               window, messages, tasks, picture, display]
     ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, heat, tour, wifi,
-          pcie, tasks, picture]
+          pcie, window, messages, tasks, picture]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     kernel, builtins = kernel_symbols(tree, nm)
@@ -1032,8 +1035,8 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
     passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
-           f'{len(ux) - 8} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Pcie.o, Tasks.o and Picture.o is '
-           f'defined in it, in {storage.name} (' +
+           f'{len(ux) - 10} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Pcie.o, Window.o, Msi.o, Tasks.o '
+           f'and Picture.o is defined in it, in {storage.name} (' +
            (', '.join(resolved) or 'none') +
            ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
            ', '.join(path.name for path in linked) + ', with ' +
@@ -1049,7 +1052,8 @@ def main():
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
                 gpu_source.with_name('Gpu.h'), metal_source, heat_source, heat_source.with_name('Heat.h'), tour_source,
                 tour_source.with_name('TourScript.h'), wifi_source, wifi_source.with_name('Wifi.h'), pcie_source,
-                pcie_source.with_name('PcieWords.h'), tasks_source,
+                pcie_source.with_name('PcieWords.h'), pcie_source.with_name('DmaWords.h'), window_source,
+                messages_source, tasks_source,
                 tasks_source.with_name('FrameReports.h'), tasks_source.with_name('Rows.h'), picture_source,
                 picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,

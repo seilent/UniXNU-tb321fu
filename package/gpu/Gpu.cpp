@@ -2729,8 +2729,9 @@ const char *tb321fu::vrmRead(VrmRead *rows, unsigned count, uint32_t status[2])
     return verdict;
 }
 
-const char *tb321fu::vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2])
+const char *tb321fu::vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2], unsigned &sent)
 {
+    sent = 0;
     status[0] = UINT32_MAX;
     status[1] = 0;
     if (!native_gpu_ladder[1]) {
@@ -2771,6 +2772,7 @@ const char *tb321fu::vrmRaise(const wifi::RailVote *votes, unsigned count, uint3
         verdict = tcsSend(ladder, rsc, &command, 1, irq, &told);
         status[0] &= told;
         status[1] |= told;
+        sent += !verdict;
     }
     unmapWindow(rsc);
     return verdict;

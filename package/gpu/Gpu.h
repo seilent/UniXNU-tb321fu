@@ -157,7 +157,7 @@ const char *addonText(const char *name, size_t nameBytes, uint32_t mode, uint32_
                       uint32_t &bytes);
 const char *bcmFloor(const char *name, Floor &floor);
 const char *vrmRead(VrmRead *rows, unsigned count, uint32_t status[2]);
-const char *vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2]);
+const char *vrmRaise(const wifi::RailVote *votes, unsigned count, uint32_t status[2], unsigned &sent);
 const char *bcmPaths(touch::Paths &paths);
 
 }

@@ -313,7 +313,7 @@ static inline bool chipRight(const Chip &chip)
            chip.bytes == kBarBytes && chip.version != kWhole && (chip.version >> 8 & 0xf) == kChipMajor;
 }
 
-void announce(const char *block);
-const char *linkRead(const Rails &rails);
+void announce(const char *block, unsigned level);
+const char *linkRead(const Rails &rails, unsigned level);
 
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <IOKit/IOLib.h>
-#include "PcieWords.h"
+#include "DmaWords.h"
 #include "../gpu/Gpu.h"
 
 using namespace tb321fu;
@@ -19,11 +19,12 @@ struct Block {
 struct Step {
     const char *block;
     const char *(*run)(void);
+    unsigned level;
 };
 
 static const uint64_t kTlmm = 0x0f100000, kGcc = 0x00100000, kTcsr = 0x01fc0000;
 static const uint32_t kPage = 0x1000, kPinIo = 4, kPollUs = 10;
-static const uint32_t kChipOffMs = 20, kChipOnMs = 50, kResetMs = 100, kLinkMs = 1000, kSettleMs = 100, kIdMs = 1000;
+static const uint32_t kChipOffMs = 20, kChipOnMs = 50, kResetMs = 100, kLinkMs = 1000, kSettleMs = 100, kIdMs = 5000;
 
 static Block pins[] = {{kTlmm + kPage * 16, kPage, {}},
                        {kTlmm + kPage * 94, kPage, {}},
@@ -37,7 +38,7 @@ static Block config = {wifi::kConfig, kPage, {}}, bar = {wifi::kBar, wifi::kBarB
 static Block *const blocks[] = {&pins[0], &pins[1], &pins[2], &pins[3], &gcc[0], &gcc[1], &gcc[2], &gcc[3],
                                 &gcc[4],  &tcsr,    &parf,    &phy,     &dbi,    &atu,    &config, &bar};
 static struct {
-    bool pins, clocks, switches, reference, pipe, phy, parf, training;
+    bool pins, clocks, switches, reference, pipe, phy, parf, messages, training;
 } used;
 static uint32_t express;
 static wifi::Rails rails;
@@ -141,8 +142,10 @@ static const char *railsOn(void)
         return nullptr;
     }
     uint32_t status[2] = {};
-    verdict = vrmRaise(votes, count, status);
-    printf("tb321fu wifi: votes %u, status %08x %08x, %.40s\n", count, status[0], status[1], verdict ? verdict : "ok");
+    unsigned sent = 0;
+    verdict = vrmRaise(votes, count, status, sent);
+    printf("tb321fu wifi: votes %u of %u sent, status %08x %08x, %.40s\n", sent, count, status[0], status[1],
+           verdict ? verdict : "ok");
     if (verdict) {
         return "rail vote";
     }
@@ -153,7 +156,7 @@ static const char *railsOn(void)
     for (unsigned index = 0; index < count; index++) {
         const wifi::Reading read = wifi::reading(rows[index].words);
         if (!rows[index].done || wifi::railWord(read, votes[index].word) < votes[index].value) {
-            return "a rail stays low";
+            return "a vote was not taken";
         }
     }
     return nullptr;
@@ -366,6 +369,32 @@ static const char *windowsOn(void)
     return nullptr;
 }
 
+static const char *streamsOn(void)
+{
+    change(parf, wifi::kStreamBypass);
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        for (uint32_t slot = 0; slot < wifi::kStreamSlots; slot++) {
+            put(parf, wifi::kStreamTable + 4 * slot, pass ? wifi::streamValue(slot) : 0);
+        }
+    }
+    uint32_t wrong = 0;
+    for (uint32_t slot = 0; slot < wifi::kStreamSlots; slot++) {
+        wrong += get(parf, wifi::kStreamTable + 4 * slot) != wifi::streamValue(slot);
+    }
+    const uint32_t bypass = get(parf, wifi::kStreamBypass.offset);
+    if (wrong || !wifi::holds(bypass, wifi::kStreamBypass)) {
+        printf("tb321fu wifi: sid table, %u slots wrong, bypass word %08x\n", wrong, bypass);
+        return "sid table";
+    }
+    return nullptr;
+}
+
+static const char *messagesReady(void)
+{
+    used.messages = true;
+    return wifi::messagesOn();
+}
+
 static uint32_t linkWord(void)
 {
     return get(dbi, express + wifi::kLinkWord);
@@ -437,7 +466,7 @@ static const char *chipRead(void)
     if (command == wifi::kWhole || !(command & wifi::kMemoryOn)) {
         return "chip memory";
     }
-    wifi::announce("bar");
+    wifi::announce("bar", 2);
     chipPut(bar, wifi::kChipWindow, wifi::chipSelect(wifi::kChipVersion));
     const uint32_t select = chipGet(bar, wifi::kChipWindow);
     chip.version = chipGet(bar, wifi::chipOffset(wifi::kChipVersion));
@@ -458,6 +487,9 @@ static const char *chipRead(void)
 
 static void backOut(void)
 {
+    if (used.messages) {
+        wifi::messagesOff();
+    }
     if (used.pins) {
         pinDrive(pins[1], false);
     }
@@ -504,22 +536,47 @@ static void backOut(void)
     used = {};
 }
 
-const char *wifi::linkRead(const Rails &read)
+uint32_t wifi::portGet(uint32_t offset)
 {
-    static const Step kSteps[] = {{"rails", railsOn},       {"bus", busOn},        {"pins low", pinsLow},
-                                  {"switches", switchesOn}, {"clocks", clocksOn},  {"reference", referenceOn},
-                                  {"parf", controllerOn},   {"phy", phyOn},        {"port", portOn},
-                                  {"windows", windowsOn},   {"link", linkOn},      {"chip", chipRead}};
+    return get(dbi, offset);
+}
+
+void wifi::portPut(uint32_t offset, uint32_t value)
+{
+    put(dbi, offset, value);
+}
+
+const char *wifi::linkRead(const Rails &read, unsigned level)
+{
+    static const Step kSteps[] = {{"dma window", windowOn, 3},
+                                  {"rails", railsOn, 2},
+                                  {"bus", busOn, 2},
+                                  {"pins low", pinsLow, 2},
+                                  {"switches", switchesOn, 2},
+                                  {"clocks", clocksOn, 2},
+                                  {"reference", referenceOn, 2},
+                                  {"parf", controllerOn, 2},
+                                  {"phy", phyOn, 2},
+                                  {"sid table", streamsOn, 3},
+                                  {"port", portOn, 2},
+                                  {"windows", windowsOn, 2},
+                                  {"messages", messagesReady, 3},
+                                  {"link", linkOn, 2},
+                                  {"chip", chipRead, 2},
+                                  {"message test", messagesTest, 3}};
     rails = read;
     const char *verdict = mapAll();
     for (const Step &step : kSteps) {
         if (verdict) {
             break;
         }
-        announce(step.block);
+        if (step.level > level) {
+            continue;
+        }
+        announce(step.block, step.level);
         verdict = step.run();
     }
-    announce("back out");
+    announce("back out", level);
     backOut();
     unmapAll();
     return verdict;
