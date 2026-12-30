@@ -952,11 +952,13 @@ def main():
          tree / 'build/native-gop-presenter/NativeGOPPresenter.o', gop_late])
     gpu_source, metal_source = device / 'package/gpu/Gpu.cpp', device / 'package/gpu/Metal.cpp'
     heat_source, tour_source = device / 'package/Heat.cpp', device / 'package/Tour.cpp'
-    gpu, metal, heat, tour = (out / name for name in ('Gpu.o', 'Metal.o', 'Heat.o', 'Tour.o'))
+    wifi_source = device / 'package/wifi/Wifi.cpp'
+    gpu, metal, heat, tour, wifi = (out / name for name in ('Gpu.o', 'Metal.o', 'Heat.o', 'Tour.o', 'Wifi.o'))
     compile_source(build, target, record, gpu_source, gpu, gpu_includes)
     compile_source(build, target, record, metal_source, metal, gpu_includes)
     compile_source(build, target, record, heat_source, heat, gpu_includes)
     compile_source(build, target, record, tour_source, tour, gpu_includes)
+    compile_source(build, target, record, wifi_source, wifi, gpu_includes)
     touch_fixture = device / 'scripts' / TOUCH_FIXTURE
     touch_abi = json.loads(touch_fixture.read_text())
     same_collection(abi, touch_abi, TOUCH_FIXTURE)
@@ -999,10 +1001,10 @@ def main():
     display = out / 'Display.o'
     compile_source(build, target, record, source, display, includes)
     objects = [late, *originals, *aes_objects, *net_objects, *touch_objects, *kit_objects, pm4_object,
-               *adreno_objects, *accelerator_objects, gop_late, gpu, metal, heat, tour, tasks, picture,
-               display]
-    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, heat, tour, tasks,
-          picture]
+               *adreno_objects, *accelerator_objects, gop_late, gpu, metal, heat, tour, wifi, tasks,
+               picture, display]
+    ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, heat, tour, wifi,
+          tasks, picture]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     kernel, builtins = kernel_symbols(tree, nm)
@@ -1017,8 +1019,8 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
     passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
-           f'{len(ux) - 6} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Tasks.o and Picture.o is defined in it, in '
-           f'{storage.name} (' +
+           f'{len(ux) - 7} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Tasks.o and Picture.o is defined '
+           f'in it, in {storage.name} (' +
            (', '.join(resolved) or 'none') +
            ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
            ', '.join(path.name for path in linked) + ', with ' +
@@ -1033,7 +1035,7 @@ def main():
                [source, aes_source, net_source, *kit_sources, pm4 / 'AdrenoPM4.c', *adreno_sources, *views,
                 adreno / 'NativeAdrenoAccelerator.cpp', accelerator_recipe, plan_path, gpu_source,
                 gpu_source.with_name('Gpu.h'), metal_source, heat_source, heat_source.with_name('Heat.h'), tour_source,
-                tour_source.with_name('TourScript.h'), tasks_source,
+                tour_source.with_name('TourScript.h'), wifi_source, wifi_source.with_name('Wifi.h'), tasks_source,
                 picture_source, picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
                 *sorted(headers.glob('*.h')), *sorted((hid_headers / 'IOHIDFamily').glob('*.h')),

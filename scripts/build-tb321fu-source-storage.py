@@ -307,6 +307,7 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/TouchRecovery.cpp', ['-I', str(device / 'package/touch')], []),
               (device / 'scripts/ufs-cases/AvoidedCores.cpp', ['-iquote', str(xnu)], []),
               (device / 'scripts/ufs-cases/Hold.cpp', ['-iquote', str(xnu)], []),
+              (device / 'scripts/ufs-cases/WifiWords.cpp', ['-I', str(device / 'package/wifi')], []),
               (device / 'scripts/ufs-cases/Rtc.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PowerKey.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PersistStop.cpp', ['-I', str(ram)], []),

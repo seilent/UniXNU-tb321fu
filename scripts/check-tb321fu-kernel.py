@@ -29,6 +29,7 @@ DEFINED = ('_native_source_storage_start', '_native_ufs_source_create', '_verifi
            '_sysctl__kern_tb321fu_bind', '_sysctl__kern_tb321fu_repeat_tlbi',
            '_native_tb321fu_picture', '_boot_log_picture', '_boot_log_panic', '_native_tb321fu_tour_start',
            '_native_tb321fu_tour_touch', '_native_tb321fu_key_start', '_tb321fu_power_restart',
+           '_native_tb321fu_wifi_start', '_native_touch_settled', '_tb321fu_access_open', '_tb321fu_access_close',
            '_tb321fu_sched_rule', '_tb321fu_sched_counts', '_tb321fu_sched_longest', '_tb321fu_wake_watched',
            '_tb321fu_crowd_open', '_tb321fu_crowd_tasks', '_tb321fu_crowd_counts', '_tb321fu_smc',
            '_tb321fu_power_returned', '_tb321fu_power_reset_now', '_tb321fu_wdt_beats', '_native_tb321fu_heat_map',
@@ -58,6 +59,7 @@ HOLD = (b'tb321fu clock: %llu at the start, kept file error %d, set to %llu\n',
         b'tb321fu watchdog: no watchdog, PSCI reset\n',
         b'tb321fu watchdog: ping %u at %u s, result %d, beats %u, longest gap %u s\n',
         b'tb321fu watchdog: beats %u, longest gap %u s\n',
+        b'an access stays open\0',
         b'tb321fu watchdog: no pings: %s, at %u s after %u pings, last beat %u s ago of %u, cpu %d gpu %d, the '
         b'watchdog bites within %u s\n')
 KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n', b'offline-key-events\0',
@@ -282,6 +284,16 @@ TOUCH = (b'tb321fu-touch\0', b'tb321fu touch: not started (%.48s)\n',
          b'tb321fu touch: contact %u %.4s at %u %u, frame %u, %u ms\n',
          *(b'\0' + step.encode() + b'\0' for step in TOUCH_STEPS),
          *(text.encode() + b'\0' for pin, _ in TOUCH_PIN for text in (pin[0], pin[3])))
+WIFI = (b'tb321fu-wifi\0', b'tb321fu-wifi-hang\0', b'tb321fu wifi: not started (%.48s)\n',
+        b'tb321fu wifi: tb321fu-wifi=%u is not a level of 1 to %u\n', b'tb321fu wifi: next %.16s\n',
+        b'tb321fu wifi: level %u, gpu ladder level %u done %u, touch %u, waited %u ms\n', b'tb321fu wifi: pins%s\n',
+        b'tb321fu wifi: switches, vote %08x, pcie %08x %08x on %u, phy %08x %08x on %u\n',
+        b'tb321fu wifi: votes, %08x %08x, aux %08x ahb %08x axi %08x q2a %08x sf %08x rchng %08x, resets %08x %08x\n',
+        b'tb321fu wifi: sources, aux %08x %08x, rchng %08x %08x, pipe %08x, reference %08x\n',
+        b'tb321fu wifi: rail %.8s %.8s\n',
+        b'tb321fu wifi: rail %.8s %u mV on %u mode %u, at %05x words %08x %08x %08x\n',
+        b'tb321fu wifi: rails, %u of %u read, %u at their voltage or more, status %08x %08x, %.40s\n',
+        b'wifi rails %.8s, %.40s, mV on mode%s\0', b'tb321fu wifi: level 1 ended, nothing changed\n')
 LEVEL_WORDS, AB_SHARE, MAX_AB_VOTE, GPU_ROWS = {1: 0x097f0101, 8: 0x37550105, 11: 0x3fff0106}, 25, 0xfffe, 11
 FILESET = ('com.apple.iokit.IOMobileGraphicsFamily', 'com.apple.iokit.IOSurface',
            'com.apple.iokit.IOCryptoAcceleratorFamily', 'com.apple.iokit.IONetworkingFamily',
@@ -310,6 +322,7 @@ CALLS = (('_load_init_program', '_sheng_boot_watchdog_policy'),
          ('_native_legacy_display_late_probe', '_native_software_aes_start'),
          ('_native_legacy_display_late_probe', '_native_ethernet_start'),
          ('_native_legacy_display_late_probe', '_native_tb321fu_gpu_start'),
+         ('_native_legacy_display_late_probe', '_native_tb321fu_wifi_start'),
          ('_native_legacy_display_late_probe', '_native_tb321fu_tour_start'),
          ('_native_legacy_display_probe', '_native_touch_load'),
          ('_native_legacy_display_probe', '__GLOBAL__sub_I_Touch.cpp'),
@@ -675,7 +688,7 @@ def failures(data, table, key, headers):
     found += [f'{name} is in the kernel' for name in sorted(table) if name.startswith('_boot_reset_')]
     found += [f'the string {text!r} is not in the kernel'
               for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET +
-                           GPU + TOUCH)
+                           GPU + TOUCH + WIFI)
               if text not in data]
     entries = fileset_entries(data)
     found += [f'the kernel collection holds no {name}' for name in FILESET if name not in entries]
@@ -846,7 +859,8 @@ def main():
         data[at] ^= 0x20
         if f'the kernel collection holds no {name}' not in red:
             raise SystemExit(f'the check takes a kernel collection without {name}')
-    for text in STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET + GPU + TOUCH:
+    for text in (STRINGS + KEY_STORE + TRACE + FIXUP + DISPLAY + PICTURE + TOUR + HOLD + USB + AES + NET + GPU + TOUCH +
+                 WIFI):
         places, at = [], data.find(text)
         while at >= 0:
             places.append(at)
@@ -918,6 +932,7 @@ def main():
     print('en0: ' + ', '.join(repr(text) for text in NET) + ' in the kernel; each with a changed byte refused')
     print('gpu: ' + ', '.join(repr(text) for text in GPU) + ' in the kernel; each with a changed byte refused')
     print('touch: ' + ', '.join(repr(text) for text in TOUCH) + ' in the kernel; each with a changed byte refused')
+    print('wifi: ' + ', '.join(repr(text) for text in WIFI) + ' in the kernel; each with a changed byte refused')
     for pin, _ in PINS:
         print(f'gpu pin: {pin[0]} mode 0{pin[1]:o}, {pin[2]} bytes, sha256 {pin[3][:16]} in check-tb321fu-payload.py, '
               f'{GPU_SOURCE.name} and the kernel; another size in {GPU_SOURCE.name} refused')

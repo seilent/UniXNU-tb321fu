@@ -35,6 +35,7 @@ extern "C" bool native_touch_load(kern_return_t *result);
 extern "C" void native_touch_start(uint32_t widthMm, uint32_t heightMm);
 extern "C" void native_tb321fu_gpu_start(void);
 extern "C" void native_tb321fu_tour_start(void);
+extern "C" void native_tb321fu_wifi_start(void);
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
 extern "C" volatile uint32_t native_legacy_formats[10];
@@ -882,6 +883,7 @@ void native_legacy_display_late_probe(void)
 {
     native_tb321fu_gpu_start();
     native_touch_start(kPanelWidthMm, kPanelHeightMm);
+    native_tb321fu_wifi_start();
     native_tb321fu_tour_start();
     if (!native_legacy_meta_status) {
         native_software_aes_start();

@@ -58,6 +58,13 @@ struct Floor {
     bool found;
 };
 
+struct VrmRead {
+    const char *name;
+    unsigned first, last;
+    uint32_t address, words[3];
+    bool done;
+};
+
 struct Gmu {
     Window core, rscc, misc, smmu, pdc, gbif, gpu;
     Buffer buffers[kBuffers], tables, meta;
@@ -145,6 +152,7 @@ const char *firmwareRead(const uint8_t *addon, uint64_t bytes, uint32_t entries,
 const char *addonText(const char *name, size_t nameBytes, uint32_t mode, uint32_t limit, uint8_t *&out,
                       uint32_t &bytes);
 const char *bcmFloor(const char *name, Floor &floor);
+const char *vrmRead(VrmRead *rows, unsigned count, uint32_t status[2]);
 const char *bcmPaths(touch::Paths &paths);
 
 }

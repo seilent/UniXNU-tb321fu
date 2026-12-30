@@ -178,6 +178,29 @@ static void ends ()
   assert (step (hold, look_at (60, 0)) == TB321FU_HOLD_END_REFUSED);
 }
 
+static void access ()
+{
+  const uint64_t second = 19200000, mark = 40 * second + 7;
+  assert (tb321fu_hold_open (0, mark, second) == 0 && tb321fu_hold_open (mark, mark, second) == 0);
+  assert (tb321fu_hold_open (mark, mark - 1, second) == 0 && tb321fu_hold_open (UINT64_MAX, mark, second) == 0);
+  assert (tb321fu_hold_open (mark, mark + 10 * second - 1, second) == 9);
+  assert (tb321fu_hold_open (mark, mark + 10 * second, second) == 10);
+  for (const uint32_t deadline : {0u, 1200u}) {
+    tb321fu_hold hold = hold_with (deadline);
+    tb321fu_look look = look_at (50, 1);
+    for (const uint32_t open : {0u, 9u, 0u, 9u}) {
+      look.open_s = open;
+      assert (step (hold, look) == TB321FU_HOLD_ON);
+    }
+    look.open_s = 10;
+    assert (step (hold, look) == TB321FU_HOLD_END_ACCESS);
+    look.shutting = true;
+    assert (step (hold, look) == TB321FU_HOLD_END_ACCESS);
+    look.open_s = 0;
+    assert (step (hold, look) == TB321FU_HOLD_ON);
+  }
+}
+
 static void pings ()
 {
   tb321fu_hold hold = hold_with (0);
@@ -248,11 +271,12 @@ int main ()
   blind ();
   beats ();
   ends ();
+  access ();
   pings ();
   power ();
   server ();
   kept_clock ();
   puts ("PASS: hold: heat, a restart after 10 s below it, no heat, both beat limits, a deadline, a shutdown, a sleep, "
-        "a returned call, refused pings, the ping lines, the restart hook in a panic, "
-        "the process id of WindowServer, the kept clock");
+        "a returned call, refused pings, an access open for 10 s, a mark later than the clock, the ping lines, "
+        "the restart hook in a panic, the process id of WindowServer, the kept clock");
 }

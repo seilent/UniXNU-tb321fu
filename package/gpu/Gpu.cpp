@@ -31,8 +31,9 @@ static const uint32_t kGdscFields = (1u << 1) | (1u << 2) | (0xfffu << 12);
 static const uint32_t kGdscWaits = (2u << 20) | (8u << 16) | (8u << 12);
 static const uint32_t kTcs = 0xd00, kIrqEnable = 0x00, kIrqStatus = 0x04, kIrqClear = 0x08;
 static const uint32_t kControl = 0x24, kStatus = 0x28, kCmdEnable = 0x2c, kMsgId = 0x34, kAddr = 0x38, kData = 0x3c;
-static const uint32_t kCmdStatus = 0x40, kAmcMode = 1u << 16, kAmcTrigger = 1u << 24;
-static const uint32_t kMsgWrite = 8u | (1u << 8) | (1u << 16), kIssued = 1u << 8, kCompleted = 1u << 16;
+static const uint32_t kCmdStatus = 0x40, kResponse = 0x44, kAmcMode = 1u << 16, kAmcTrigger = 1u << 24;
+static const uint32_t kMsgRead = 8u | (1u << 8), kMsgWrite = kMsgRead | (1u << 16);
+static const uint32_t kIssued = 1u << 8, kCompleted = 1u << 16, kVrmSlave = 4;
 static const uint32_t kCmdStride = 0x18, kRespReq = 1u << 8, kRscMajor = 3;
 static const uint32_t kCxProxyLevel = 0x180, kArcSlave = 3, kIsEnabler1 = 0x104, kRscIrqs = 7u << 3;
 static const uint32_t kIsEnabler22 = 0x158, kSmmuIrqs = (1u << 1) | (1u << 6), kIsEnabler10 = 0x128;
@@ -571,7 +572,7 @@ static void ledgerWrite(const char *name, const Command &command, uint32_t statu
 }
 
 static const char *tcsSend(Ladder &state, const Window &rsc, const Command *commands, unsigned count, uint32_t &irq,
-                           uint32_t *status)
+                           uint32_t *status, uint32_t *response = nullptr)
 {
     state.rscIrqs = gicEnabled(kIsEnabler1, kRscIrqs);
     if (state.rscIrqs) {
@@ -620,12 +621,15 @@ static const char *tcsSend(Ladder &state, const Window &rsc, const Command *comm
     if (!(irq & 1u)) {
         return "refused (vote no done)";
     }
+    if (response) {
+        *response = mmioRead(rsc, kTcs + kResponse);
+    }
     control = mmioRead(rsc, kTcs + kControl) & ~kAmcTrigger;
     mmioWriteSync(rsc, kTcs + kControl, control);
     mmioWriteSync(rsc, kTcs + kControl, control & ~kAmcMode);
     mmioWrite(rsc, kTcs + kCmdEnable, 0);
     mmioWrite(rsc, kTcs + kIrqClear, 1u);
-    for (unsigned index = 0; index < count; index++) {
+    for (unsigned index = 0; !response && index < count; index++) {
         if (!commandDone(commands[index], status[index])) {
             return "refused (vote not completed)";
         }
@@ -2553,20 +2557,25 @@ static bool zapWords(const uint8_t *file, const Zap &zap, const Window &span, bo
     return true;
 }
 
-static const char *cryptoVote(Ladder &state, Vote &vote)
+static uint8_t *dbCopy(void)
 {
     Window db = {};
     uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
                                                               : nullptr;
-    if (!copy) {
-        unmapWindow(db);
-        return "refused (cmd-db unmapped)";
-    }
-    for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
+    for (uint32_t offset = 0; copy && offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
         const uint32_t word = mmioRead(db, offset);
         memcpy(copy + offset, &word, sizeof(word));
     }
     unmapWindow(db);
+    return copy;
+}
+
+static const char *cryptoVote(Ladder &state, Vote &vote)
+{
+    uint8_t *copy = dbCopy();
+    if (!copy) {
+        return "refused (cmd-db unmapped)";
+    }
     Command found[kCryptoBcms] = {};
     uint32_t vcd[kCryptoBcms] = {};
     const char *verdict = nullptr;
@@ -2649,18 +2658,10 @@ const char *tb321fu::bcmFloor(const char *name, Floor &floor)
     if (!native_gpu_ladder[1]) {
         return "refused (ladder not ended)";
     }
-    Window db = {};
-    uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
-                                                              : nullptr;
+    uint8_t *copy = dbCopy();
     if (!copy) {
-        unmapWindow(db);
         return "refused (cmd-db unmapped)";
     }
-    for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
-        const uint32_t word = mmioRead(db, offset);
-        memcpy(copy + offset, &word, sizeof(word));
-    }
-    unmapWindow(db);
     Entry entry = {};
     floor.found = !findEntry(copy, kCmdDbBytes, name, kBcmSlave, entry) && entry.length >= 8;
     floor.address = entry.address;
@@ -2685,6 +2686,45 @@ const char *tb321fu::bcmFloor(const char *name, Floor &floor)
     return verdict;
 }
 
+const char *tb321fu::vrmRead(VrmRead *rows, unsigned count, uint32_t status[2])
+{
+    status[0] = UINT32_MAX;
+    status[1] = 0;
+    if (!native_gpu_ladder[1]) {
+        return "refused (ladder not ended)";
+    }
+    uint8_t *copy = dbCopy();
+    if (!copy) {
+        return "refused (cmd-db unmapped)";
+    }
+    for (unsigned index = 0; index < count; index++) {
+        Entry entry = {};
+        rows[index].address = findEntry(copy, kCmdDbBytes, rows[index].name, kVrmSlave, entry) ? 0 : entry.address;
+    }
+    IOFreeData(copy, kCmdDbBytes);
+    if (!rscLayout(ladder, 1)) {
+        return "refused (rsc layout)";
+    }
+    Window rsc = {};
+    if (!mapWindow(rsc, kRscDrv2, kRscBytes, true)) {
+        return "refused (rsc unmapped)";
+    }
+    const char *verdict = nullptr;
+    for (unsigned index = 0; !verdict && index < count; index++) {
+        VrmRead &row = rows[index];
+        for (unsigned word = row.first; row.address && !verdict && word <= row.last; word++) {
+            const Command command = {kMsgRead, row.address + 4 * word, 0};
+            uint32_t irq = 0, told = 0;
+            verdict = tcsSend(ladder, rsc, &command, 1, irq, &told, &row.words[word]);
+            status[0] &= told;
+            status[1] |= told;
+        }
+        row.done = row.address && !verdict;
+    }
+    unmapWindow(rsc);
+    return verdict;
+}
+
 const char *tb321fu::bcmPaths(touch::Paths &paths)
 {
     paths = {};
@@ -2694,18 +2734,10 @@ const char *tb321fu::bcmPaths(touch::Paths &paths)
     if (!native_gpu_ladder[1]) {
         return "refused (ladder not ended)";
     }
-    Window db = {};
-    uint8_t *copy = mapWindow(db, kCmdDb, kCmdDbBytes, false) ? static_cast<uint8_t *>(IOMallocData(kCmdDbBytes))
-                                                              : nullptr;
+    uint8_t *copy = dbCopy();
     if (!copy) {
-        unmapWindow(db);
         return "refused (cmd-db unmapped)";
     }
-    for (uint32_t offset = 0; offset < kCmdDbBytes; offset += sizeof(uint32_t)) {
-        const uint32_t word = mmioRead(db, offset);
-        memcpy(copy + offset, &word, sizeof(word));
-    }
-    unmapWindow(db);
     uint32_t vcd[touch::kPathBcms] = {}, x[touch::kPathBcms] = {}, y[touch::kPathBcms] = {};
     const char *verdict = nullptr;
     for (unsigned index = 0; index < touch::kPathBcms; index++) {

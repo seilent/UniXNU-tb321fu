@@ -38,6 +38,9 @@ extern "C" volatile uint32_t native_ufs_touch_bytes __attribute__((weak_import))
 extern "C" const char *native_ufs_touch_error __attribute__((weak_import));
 extern "C" IOReturn native_ufs_touch_faults(uint32_t words[9]) __attribute__((weak_import));
 extern "C" int native_tb321fu_tasks_bind(int cpu);
+extern "C" {
+volatile uint32_t native_touch_settled;
+}
 
 static const uint32_t kTouchFirmwareMode = 0644, kTouchFirmwareBytes = 196608;
 __attribute__((used)) static const char kTouchFirmwareName[] = "firmware/novatek_ts_boe_fw.bin";
@@ -171,6 +174,7 @@ __attribute__((noinline, not_tail_called)) __osloglike(1, 2) static void note(co
 __attribute__((noreturn)) static void refuse(const char *step)
 {
     printf("tb321fu touch: not started (%.48s)\n", step);
+    __atomic_store_n(&native_touch_settled, 1, __ATOMIC_RELEASE);
     thread_terminate(current_thread());
     __builtin_unreachable();
 }
@@ -1533,6 +1537,7 @@ static void touchMain(void *, wait_result_t)
     if (cfgBack != cfg) {
         refuse("armed");
     }
+    __atomic_store_n(&native_touch_settled, 1, __ATOMIC_RELEASE);
     touchLoop(started, product);
 }
 
@@ -1578,5 +1583,6 @@ extern "C" void native_touch_start(uint32_t widthMm, uint32_t heightMm)
         thread_deallocate(thread);
     } else {
         printf("tb321fu touch: not started (%.48s)\n", "no thread");
+        __atomic_store_n(&native_touch_settled, 1, __ATOMIC_RELEASE);
     }
 }
