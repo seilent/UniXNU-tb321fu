@@ -1916,10 +1916,15 @@ priority and for 22 s at most. It notes their number, the result of `find`, whic
 or could not read everything, and the space they take for each folder, down to the fourth level, with all users,
 `/private/var/folders` and `/private/tmp` as one folder each. At 180 s it asks macOS for a check for updates with
 `softwareupdate --background`. At 290 s it asks for the state of the automatic check with `softwareupdate --schedule`.
-Of both commands it notes only the return code and whether they printed anything. It then notes how many other files
-hold update settings, and from the log of the update programs how many checks macOS refused as turned off, how many it
-refused for another or a hidden reason and how many it began. The first six kinds of these messages follow with their
-fixed text. With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it asks for no check. With
+One note has the return code of the first, whether macOS calls the check on or off, and how many other files hold update
+settings. From the log of the update programs and of the installer up to that time the job then counts the messages that
+a download or an install began, the checks that began, those refused as turned off and those refused for another or a
+hidden reason, and the old settings macOS removed, beside the number of all messages. One download can give several
+messages. The lists of settings and updates that a check reads from Apple do not count as downloads. The note before it
+has the number of new files over 1 MiB in macOS's folders for updates, documentation and settings left out, and how many
+folders could not be read. The first six kinds of these messages follow with their fixed text. With `tb321fu-load=1` it
+does none of this, and with `tb321fu-wifi=8` it counts once more at 518 s, after the last scroll of `wide.txt` and
+before the restart. When that note is missing, the start says nothing about the time after the first count. With
 `tb321fu-wifi=8` it also notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no
 address. The notes are written at most once in a boot: a job that launchd starts again writes only how the desktop is
 then and a minute later, for the first two such starts, which it counts with `again` lines in
@@ -1976,14 +1981,16 @@ removed, none is left and the lookup of the Dock worked, so a start on an empty 
 on the App volume and one with a file left leave the removal to the next start. The note `once, dock icons:` in the
 log's slots gives the bytes removed, the files left, the way and the mark, and a start with the mark writes none. The
 same job turns macOS's automatic updates off once for each Data, since an update of macOS would replace the system this
-port is made for. It writes `false` to the six settings of `/Library/Preferences/com.apple.SoftwareUpdate.plist`: check,
+port is made for. The job writes `false` to five settings of `/Library/Preferences/com.apple.SoftwareUpdate.plist`:
 download, installs of macOS, of critical updates, of configuration data and of Background Security Improvements. The
-file `/private/var/db/tb321fu-updates` marks this as done, and with the mark the job changes no setting again. macOS
-shows its update settings in System Settings, and one turned on there later stays on. Every start reads the six values
-from the file and notes `once, updates read:` with them and the number of those that are on. A setting missing from the
-file counts as on. With `tb321fu-wifi=8` the kernel takes `en0`'s link up after a join only once this note is there
-(Kernel). When a value could not be turned off the first time, the note begins `once, updates not read:` and the link
-stays down. Every addon of a package run carries the job, and stages 7p-first to 7x require it (Payload).
+setting for the check itself, `AutomaticCheckEnabled`, was missing at the first read after the writes in a start of 27.3
+(2026-12-31), while these five stayed, so macOS may still ask Apple for updates by itself. The job does not write that
+setting. The file `/private/var/db/tb321fu-updates` marks this as done, and with the mark the job changes no setting
+again. macOS shows its update settings in System Settings, and one turned on there later stays on. Every start reads the
+five values from the file and notes `once, updates read:` with them and the number of those that are on. A setting
+missing from the file counts as on. With `tb321fu-wifi=8` the kernel takes `en0`'s link up after a join only once this
+note is there (Kernel). When a value could not be turned off the first time, the note begins `once, updates not read:`
+and the link stays down. Every addon of a package run carries the job, and stages 7p-first to 7x require it (Payload).
 
 ## Boot image
 

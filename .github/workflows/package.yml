@@ -1099,10 +1099,10 @@ jobs:
             cat "$prefs/notes"
           }
           values() {
-            printf 'AutomaticCheckEnabled %s, AutomaticDownload %s, AutomaticallyInstallMacOSUpdates %s, ' "$1" "$2" "$1"
+            printf 'AutomaticDownload %s, AutomaticallyInstallMacOSUpdates %s, ' "$2" "$1"
             printf 'CriticalUpdateInstall %s, ConfigDataInstall %s, SplatEnabled %s' "$1" "$1" "${3:-$1}"
           }
-          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), 6 on, not turned off" ]
+          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), 5 on, not turned off" ]
           [ ! -e "$once/tb321fu-updates" ]
           [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), 0 on, turned off" ]
           [ -s "$once/tb321fu-updates" ]
@@ -1116,7 +1116,7 @@ jobs:
             sleep 3
           done
           rm "$prefs/com.apple.SoftwareUpdate.plist"
-          [ "$(updates job)" = "kern.tb321fu_note=$read$(values none none), 6 on, left as set" ]
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values none none), 5 on, left as set" ]
           sleep 3
           [ ! -e "$prefs/com.apple.SoftwareUpdate.plist" ]
           login() {
@@ -1166,9 +1166,10 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note lease_note vnode_notes desk_note desk_end file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note update_count lease_note vnode_notes desk_note desk_end file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
-          done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#" >"$work/notes.sh"
+          done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
+            s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g" >"$work/notes.sh"
           rm -f "$work/notes"
           NOTES=$work/notes boot=$(date -v-1H +%s) sh -c '. "$1"; store_notes' notes "$work/notes.sh"
           cat "$work/notes"
@@ -1549,25 +1550,36 @@ jobs:
             entry 49.000000 Default /a/Updates 'x: BackgroundActivity: Perform background scan' \
               '%@: BackgroundActivity: Perform background scan' /a/softwareupdated com.apple.SoftwareUpdate
             entry 47.000000 Error /a/Updates 'download to /Users/ann/b' 'download to %@' /usr/libexec/suhelperd com.apple.SoftwareUpdate
+            entry 50.000000 Default /a/Updates 'x: Failed to start downloading updates. Error: y' \
+              '%@: Failed to start downloading updates. Error: %@' /a/softwareupdated com.apple.SoftwareUpdate
+            entry 51.000000 Default /a/Updates 'x: Start downloading updates: y' '%@: Start downloading updates: %@' \
+              /a/softwareupdated com.apple.SoftwareUpdate
+            entry 52.000000 Default /a/Updates 'Removed legacy user default: x' 'Removed legacy user default: %s' \
+              /a/softwareupdated com.apple.SoftwareUpdate
+            entry 53.000000 Default /a/PackageKit 'PackageKit: ----- Begin install -----' '%{public}@' /a/system_installd com.apple.installd
             echo LOG
           } >"$work/log"
           rm "$work/notes"
+          mkdir -p "$work/updates" "$work/assets/MacSoftwareUpdate"
+          dd if=/dev/zero of="$work/assets/MacSoftwareUpdate/large" bs=1048576 count=2 2>/dev/null
+          echo small >"$work/updates/index.plist"
           export TZ=UTC
           NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
-            sh -c '. "$1"; update_ask; update_note' notes "$work/notes.sh"
+            sh -c '. "$1"; update_ask; update_note; update_count downloads 60 20' notes "$work/notes.sh"
           unset TZ
           cat "$work/notes"
-          sed -n 1p "$work/notes" | grep -E '^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+, (nothing|text) printed$' >/dev/null
-          sed -n 2p "$work/notes" |
-            grep -E '^kern\.tb321fu_note=kept, updates: rc [0-9]+, (nothing|text) printed, other files with the settings: [0-9]+$' >/dev/null
-          rows='kern.tb321fu_note=kept, updates:'
-          printf '%s\n' "$rows log show rc 0, reader rc 0" "$rows 8 messages of the updaters, 7 on checks and installs" \
-            "$rows checks refused as turned off 2, for another or a hidden reason 1, checks begun 1" \
-            "$rows kinds 5 of 5; 45 s x2 softwareupdated: Automatic check is off for %@ at %@; 47 s x1 suhelperd: download to %@; $(
+          sed -n 1p "$work/notes" | grep -E '^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+; $(
+            )the automatic check is (on|off|in no known words); other files with the settings: [0-9]+$' >/dev/null
+          rows='kern.tb321fu_note=kept, updates:' count='downloads begun 1, installs begun 1, checks begun 1, refused as turned off 2, '
+          count="$count"'for another or a hidden reason 1, old settings removed 1, of 12 messages, 9 on checks and installs'
+          printf '%s\n' "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" \
+            "$rows kinds 6 of 7; 45 s x2 softwareupdated: Automatic check is off for %@ at %@; 47 s x1 suhelperd: download to %@; $(
             )48 s x1 softwareupdated: BackgroundActions: Automatic checking disabled" \
             "$rows kinds go on; 48 s x2 softwareupdated: %@: BackgroundActivity: Skipping background scan - %@; 49 s x1 $(
-            )softwareupdated: %@: BackgroundActivity: Perform background scan" |
-            diff - <(sed 1,2d "$work/notes")
+            )softwareupdated: %@: BackgroundActivity: Perform background scan; 50 s x1 softwareupdated: $(
+            )%@: Failed to start downloading updates. Error: %@" \
+            "log show rc 0, reader rc 0, new files over 1 MiB 1, folders not read 0" "$rows $count" |
+            diff - <(sed '1d; s/^kern\.tb321fu_note=kept, updates to [0-9]* s: //' "$work/notes")
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           rows='kern.tb321fu_note=kept, container deletions:'
           [ "$(row deletion_note)" = "$rows 0 of 0 messages, log show rc 137" ]

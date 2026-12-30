@@ -45,7 +45,7 @@ icons_once() {
     /usr/sbin/sysctl kern.tb321fu_note="once, dock icons: $bytes bytes, $left left, $when, $marked" &gt;/dev/null
 }
 prefs=/Library/Preferences/com.apple.SoftwareUpdate off=/private/var/db/tb321fu-updates
-keys='AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates
+keys='AutomaticDownload AutomaticallyInstallMacOSUpdates
 CriticalUpdateInstall ConfigDataInstall SplatEnabled'
 updates_read() {
     values= on=0

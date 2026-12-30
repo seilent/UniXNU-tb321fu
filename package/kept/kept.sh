@@ -940,30 +940,43 @@ name_note() {
 }
 
 update_ask() {
-    asked=/private/var/db/tb321fu-updates-asked
-    /bin/rm -f "$asked"
-    (umask 077 && exec /usr/sbin/softwareupdate --background >"$asked" 2>&1) &
+    /usr/sbin/softwareupdate --background >/dev/null 2>&1 &
     bounded "$!" 30
-    rc=$? text='nothing printed'
-    [ ! -s "$asked" ] || text='text printed'
-    note "updates: a check asked for, rc $rc, $text"
-    /bin/rm -f "$asked"
+    asked=$?
 }
 
 update_note() {
     said=/private/var/db/tb321fu-updates-said set=Library/Preferences/com.apple.SoftwareUpdate.plist
-    /bin/rm -f "$said" "$said.text"
+    /bin/rm -f "$said"
     (umask 077 && exec /usr/sbin/softwareupdate --schedule >"$said" 2>&1) &
     bounded "$!" 20
-    rc=$? text='nothing printed'
-    [ ! -s "$said" ] || text='text printed'
-    note "updates: rc $rc, $text, other files with the settings: $(
+    case $(/usr/bin/sed -n '/^Automatic checking for updates is turned/p' "$said") in
+    'Automatic checking for updates is turned on'*) state=on ;;
+    'Automatic checking for updates is turned off'*) state=off ;;
+    *) state='in no known words' ;;
+    esac
+    note "updates: a check asked for, rc $asked; the automatic check is $state; other files with the settings: $(
         )$(/bin/ls "/Library/Managed Preferences"/com.apple.SoftwareUpdate.plist \
             "/Library/Managed Preferences"/*/com.apple.SoftwareUpdate.plist /private/var/root/$set /Users/*/$set \
             2>/dev/null | /usr/bin/grep -c .)"
-    (umask 077 && exec /usr/bin/log show --info --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" --style ndjson \
-        --predicate 'process IN {"softwareupdated", "suhelperd", "SoftwareUpdateNotificationManager"}' >"$said" 2>&1) &
-    bounded "$!" 60
+    update_count . 60 20
+}
+
+update_count() {
+    said=/private/var/db/tb321fu-updates-said
+    /bin/rm -f "$said" "$said.text"
+    since=$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
+    large=$(/usr/bin/find /Library/Updates /System/Library/AssetsV2/downloadDir /System/Library/AssetsV2/*SoftwareUpdate* \
+        /System/Library/AssetsV2/*RecoveryOSUpdate* /System/Library/AssetsV2/*Splat* -type f -size +2048 -newerct "$since" \
+        ! -name '*.xml' ! -path '*Documentation*' ! -path '*SoftwareUpdateConfiguration*' 2>&1 | /usr/bin/awk '
+            /^find: .*No such file/ { next }
+            /^find: / { errors++; next }
+            { large++ }
+            END { print large + 0 ", folders not read " errors + 0 }')
+    (umask 077 && exec /usr/bin/log show --info --debug --start "$since" --style ndjson \
+        --predicate "process IN {'softwareupdated', 'suhelperd', 'SoftwareUpdateNotificationManager', $(
+            )'SoftwareUpdateConfigData', 'installd', 'system_installd'}" >"$said" 2>&1) &
+    bounded "$!" "$2"
     rc=$?
     (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
         function run(given) {
@@ -971,17 +984,29 @@ update_note() {
             const own = rows.filter((row) =>
                 /automatic|schedule|background|critical|config|download|install/i.test(fixedOf(row)))
             const said = (text) => rows.filter((row) => String(row.eventMessage).includes(text)).length
+            const form = (row) => String((spoken(fixedOf(row)) ? row.formatString : row.eventMessage) || "")
+            const meant = (forms) => rows.filter((row) => forms.test(form(row))).length
+            const downloads = new RegExp(["Starting (a|background|foreground) download", "(^|: )[Ss]tarting download of .*[(]",
+                "Starting download[+]prepare", "Starting a preflight, download", "Start downloading updates",
+                "Downloading .* products: ", "Selected product to download", "Performing Download (and|with) ",
+                "downloading software update asset", "[[]HandleCommandDownload"].join("|"))
+            const installs = new RegExp(["background installing now", "Installing config data", "Install initiated for",
+                "Install started", "Start installing updates", "action[^,]*, installing now", "Starting [Aa]pply", "Starting an apply",
+                "Starting install: ", "Starting a (package )?prepare", "performing MSU apply", "[[]HandleCommand(Prepare|Apply)",
+                "Applying (splat|MSU update)", "[Aa]ctivating semi-splat", "semi-splat activation[.]", "finishing staging now",
+                "Begin install"].join("|"))
             const skips = said("Skipping background scan")
             const named = said("scan - Automatically check for updates disabled")
-            console.log(`+ ${rows.length} messages of the updaters, ${own.length} on checks and installs`)
-            console.log(`+ checks refused as turned off ${said("Automatic checking disabled") + named}, ` +
-                `for another or a hidden reason ${skips - named}, checks begun ${
-                    said("BackgroundActions: checking for updates") + said("BackgroundActivity: Perform")}`)
+            console.log(`+ downloads begun ${meant(downloads)}, installs begun ${meant(installs)}, checks begun ${
+                said("BackgroundActions: checking for updates") + said("BackgroundActivity: Perform")}, ` +
+                `refused as turned off ${said("Automatic checking disabled") + named}, ` +
+                `for another or a hidden reason ${skips - named}, old settings removed ${meant(/Removed legacy user default/)}, ` +
+                `of ${rows.length} messages, ${own.length} on checks and installs`)
             tell("kinds", kindsOf(own, (row) => short(program(row), 20), fixedText, codeText), 6)
         }' "$said" "$boot" >"$said.text" 2>&1) &
-    bounded "$!" 20
-    note "updates: log show rc $rc, reader rc $?"
-    /usr/bin/sed -n 's/^+ //p' "$said.text" | while IFS= read -r line; do note "updates: $line"; done
+    bounded "$!" "$3"
+    note "updates to $until s: log show rc $rc, reader rc $?, new files over 1 MiB $large"
+    /usr/bin/sed -n "/^+ $1/s/^+ //p" "$said.text" | while IFS= read -r line; do note "updates: $line"; done
     /bin/rm -f "$said" "$said.text"
 }
 
@@ -1132,9 +1157,15 @@ if [ -z "$noted" ]; then
         *" tb321fu-load=1 "*) ;;
         *)
             {
-                case $arguments in *" tb321fu-wifi=8 "*) ;; *) update_ask ;; esac
+                update_ask
                 wait_until 290
                 update_note
+                case $arguments in
+                *" tb321fu-wifi=8 "*)
+                    wait_until 518
+                    update_count downloads 40 10
+                    ;;
+                esac
             } &
             ;;
         esac
