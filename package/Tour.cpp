@@ -8,6 +8,7 @@
 #include "Heat.h"
 #include "Rows.h"
 #include "gpu/Gpu.h"
+#include "network/LinkRule.h"
 #include "TourScript.h"
 
 extern "C" volatile uint64_t native_legacy_half_rows[11], native_legacy_half_copies[13], native_legacy_copy_count;
@@ -32,7 +33,7 @@ extern "C" bool native_tb321fu_tour_framed(void);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
-extern "C" void native_wifi_updates_read(void);
+extern "C" void native_wifi_settings_read(uint32_t which);
 extern "C" void native_tb321fu_tasks_held(const char *when);
 extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
@@ -397,15 +398,20 @@ uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
     return all;
 }
 
-static const char kUpdatesRead[] = "once, updates read: ";
+static const struct {
+    const char *text;
+    uint32_t which;
+} kSettings[] = {{"once, updates read: ", network::kUpdatesRead}, {"once, assistants read: ", network::kSwitchesRead}};
 
 int native_tb321fu_note(const char *text)
 {
     if (!text[0]) {
         return EINVAL;
     }
-    if (!strncmp(text, kUpdatesRead, sizeof(kUpdatesRead) - 1)) {
-        native_wifi_updates_read();
+    for (const auto &setting : kSettings) {
+        if (!strncmp(text, setting.text, strlen(setting.text))) {
+            native_wifi_settings_read(setting.which);
+        }
     }
     if (!native_tb321fu_rows) {
         printf("tb321fu note: %s\n", text);

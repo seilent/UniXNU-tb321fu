@@ -15,7 +15,7 @@ extern "C" int native_tb321fu_note(const char *text);
 extern "C" bool native_ethernet_link(bool up);
 extern "C" void native_ethernet_input(mbuf_t chain);
 extern "C" bool native_wifi_output(mbuf_t frame);
-extern "C" void native_wifi_updates_read(void);
+extern "C" void native_wifi_settings_read(uint32_t which);
 
 struct Chain {
     static void set(mbuf_t frame, mbuf_t next)
@@ -29,7 +29,7 @@ static network::FrameList<mbuf_t, Chain, kFramesOut> out;
 static network::FrameList<mbuf_t, Chain, kFramesIn> in;
 static IOSimpleLock *frameLock;
 static mbuf_t sending;
-static uint32_t linkWord, linkOpen, updatesRead, updatesSaid;
+static uint32_t linkWord, linkOpen, settingsRead, settingsSaid;
 
 struct Firmware {
     const char *asked;
@@ -174,9 +174,9 @@ bool native_wifi_output(mbuf_t frame)
     return taken;
 }
 
-void native_wifi_updates_read(void)
+void native_wifi_settings_read(uint32_t which)
 {
-    __atomic_store_n(&updatesRead, 1u, __ATOMIC_RELEASE);
+    __atomic_fetch_or(&settingsRead, which, __ATOMIC_RELEASE);
 }
 
 void wifiHostFrameCopy(const void *frame, uint32_t size, void *to)
@@ -282,13 +282,14 @@ void wifiHostLinkPass(void)
         __atomic_store_n(&linkOpen, 0u, __ATOMIC_RELEASE);
         framesSpill();
     }
-    switch (network::linkStep(told, open, gone, __atomic_load_n(&updatesRead, __ATOMIC_ACQUIRE))) {
+    const bool allowed = __atomic_load_n(&settingsRead, __ATOMIC_ACQUIRE) == network::kSettingsRead;
+    switch (network::linkStep(told, open, gone, allowed)) {
     case network::LinkStep::None:
         return;
     case network::LinkStep::Wait:
-        if (!updatesSaid) {
-            updatesSaid = 1;
-            printf("tb321fu wifi: joined, link waits for the updates note\n");
+        if (!settingsSaid) {
+            settingsSaid = 1;
+            printf("tb321fu wifi: joined, link waits for the settings notes\n");
         }
         return;
     case network::LinkStep::Down:

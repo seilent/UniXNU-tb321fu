@@ -536,6 +536,13 @@ static void faultsPrint(void)
            counts.status, counts.used * 4, counts.peak * 4, counts.full);
 }
 
+static void countsPrint(unsigned minutes)
+{
+    const wifi::Counts counts = wifi::driverCounts();
+    printf("tb321fu wifi: %u min, irqs %u, window %u KiB peak %u full %u\n", minutes, counts.interrupts,
+           counts.used * 4, counts.peak * 4, counts.full);
+}
+
 static void countsNote(void)
 {
     const wifi::Counts counts = wifi::driverCounts();
@@ -585,8 +592,13 @@ static const char *driverOn(void)
     faultsPrint();
     countsNote();
     if (!verdict && runLevel >= WIFI_STATION) {
-        while (wifi::driverWatch()) {
-            faultsPrint();
+        unsigned minutes = 0;
+        for (wifi::Watch seen; (seen = wifi::driverWatch()) != wifi::Watch::Gone;) {
+            if (seen == wifi::Watch::Minute) {
+                countsPrint(++minutes);
+            } else {
+                faultsPrint();
+            }
         }
         verdict = "driver gone";
     }

@@ -5,6 +5,7 @@
 namespace network {
 
 static const uint32_t kLinkDown = 1, kLinkUp = 2;
+static const uint32_t kUpdatesRead = 1, kSwitchesRead = 2, kSettingsRead = kUpdatesRead | kSwitchesRead;
 
 enum class LinkStep { None, Wait, Down, Up };
 

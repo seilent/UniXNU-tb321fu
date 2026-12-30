@@ -14,7 +14,7 @@ struct Post {
     void *argument;
 };
 
-static const uint32_t kLookMs = 1000, kPauseMs = 10, kSilentMs = 10000, kStopMs = 15000;
+static const uint32_t kLookMs = 1000, kPauseMs = 10, kSilentMs = 10000, kStopMs = 15000, kMinuteMs = 60000;
 static const uint32_t kRestMs = 14000, kLinkLooks = 3;
 
 static IOLock *driverLock;
@@ -470,14 +470,22 @@ wifi::Counts wifi::driverCounts(void)
             read(counts.empty), read(counts.kept), read(counts.control), read(counts.data), read(counts.sleeps)};
 }
 
-bool wifi::driverWatch(void)
+wifi::Watch wifi::driverWatch(void)
 {
-    uint32_t last = seen(beats);
-    uint64_t since = wifiNow();
+    static uint64_t minute, since;
+    static uint32_t last;
+    if (!minute) {
+        minute = since = wifiNow();
+        last = seen(beats);
+    }
     while (!waitFor(gone, true, kLookMs)) {
         wifiHostLinkPass();
         if (__atomic_exchange_n(&report, 0u, __ATOMIC_ACQ_REL)) {
-            return true;
+            return Watch::Report;
+        }
+        if (wifiNow() - minute >= msToNs(kMinuteMs)) {
+            minute += msToNs(kMinuteMs);
+            return Watch::Minute;
         }
         const uint32_t beat = seen(beats);
         if (beat != last) {
@@ -488,5 +496,5 @@ bool wifi::driverWatch(void)
         }
     }
     wifiHostLinkPass();
-    return false;
+    return Watch::Gone;
 }

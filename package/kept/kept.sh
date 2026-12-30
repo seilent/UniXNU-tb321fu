@@ -1107,7 +1107,15 @@ asset_note() {
             )(formatString CONTAINS '[StartDownload]: Starting ' OR formatString CONTAINS 'progress(first event)' $(
             )OR formatString CONTAINS '[Manager]: Started download for task' OR formatString CONTAINS 'Background updates ' $(
             )OR formatString CONTAINS '[Manager]: Download for task completed successfully' $(
-            )OR formatString CONTAINS 'Catalog Download Started'))" >"$said" 2>&1) &
+            )OR formatString CONTAINS 'Catalog Download Started')) OR $(
+            )(process == 'WallpaperAerialsExtension' AND (formatString CONTAINS 'Starting download of: ' $(
+            )OR formatString CONTAINS 'Completing download of: ' $(
+            )OR formatString CONTAINS 'automatic system data installs are disabled')) OR $(
+            )(process == 'XProtectUpdateService' AND (formatString CONTAINS ' for installation' $(
+            )OR formatString CONTAINS 'Update completed. ' OR formatString CONTAINS 'Skipping CloudKit updates')) OR $(
+            )(process IN {'triald', 'triald_system'} AND (formatString CONTAINS 'on disk; will be downloaded' $(
+            )OR formatString CONTAINS 'Finished downloading ')) OR $(
+            )formatString CONTAINS '(assistant enabled: ' OR formatString CONTAINS 'Siri IE is now: '" >"$said" 2>&1) &
     bounded "$!" 25
     rc=$?
     (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
@@ -1134,10 +1142,27 @@ asset_note() {
                     having("Catalog Download Started").length}; background updates ${wish}, refused by the settings ${
                     having("unless the download is user-initiated").length}; types ${
                     types.size}${most.map(([type, times]) => `, ${short(type, 22)} x${times}`).join("")}`)
+            const videos = "WallpaperAerialsExtension", lists = "XProtectUpdateService"
+            const count = (text, by) => having(text, by).length
+            const last = (text, form) => {
+                const match = String(having(text).map((row) => row.eventMessage).pop()).match(form)
+                return match ? match[1] : "not said"
+            }
+            const whole = rows.filter((row) => program(row) === videos &&
+                /Completing download of: .*successfully/.test(row.formatString)).length
+            console.log(`: wallpaper videos begun ${count("Starting download of: ", videos)}, done ${whole}, refused ${
+                    count("automatic system data installs are disabled", videos)}; XProtect picked ${
+                    count(" for installation", lists)}, done ${count("Update completed. ", lists)}, refused ${
+                    count("Skipping CloudKit updates", lists)}; triald needs ${
+                    count("on disk; will be downloaded")}, done ${count("Finished downloading ")}; Siri enabled ${
+                    last("(assistant enabled: ", /assistant enabled: (\d+)/)}, Apple Intelligence wants assets ${
+                    last("Siri IE is now: ", /wants assets: (\d+)/)}`)
         }' "$said" "$boot" >"$said.text" 2>&1) &
     bounded "$!" 10
     note "assets to $until s: log show rc $rc, reader rc $?, $fresh; $(
         /usr/bin/sed -n 's/^+ //p' "$said.text")"
+    others=$(/usr/bin/sed -n 's/^: //p' "$said.text")
+    note "other downloads to $until s: ${others:-not read}"
     /bin/rm -f "$said" "$said.text"
 }
 

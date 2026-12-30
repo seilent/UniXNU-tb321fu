@@ -1089,8 +1089,8 @@ jobs:
             sed "s#/private/var/folders/#$once/folders/#; s#/private/var/db/#$once/#; s#/System/Cryptexes/App/.*#$once/app#
                  s#/usr/sbin/sysctl#sh $work/note#; s#/usr/bin/pgrep#sh $once/pgrep#; s#/usr/bin/stat#sh $once/stat#; s#exec /usr/bin/caffeinate#echo awake >>$once/order; echo awake#" \
             >"$once/both.sh"
-          sed '/^updates_off &$/d' "$once/both.sh" >"$once/job.sh"
-          [ "$(($(grep -c . "$once/both.sh") - $(grep -c . "$once/job.sh")))" = 1 ]
+          sed '/^updates_off &$/d; /^assistants_off &$/d' "$once/both.sh" >"$once/job.sh"
+          [ "$(($(grep -c . "$once/both.sh") - $(grep -c . "$once/job.sh")))" = 2 ]
           prefs=$once/prefs read='once, updates read: '
           mkdir "$prefs"
           grep -Fq "\"$read\"" device/package/Tour.cpp
@@ -1123,6 +1123,46 @@ jobs:
           [ "$(updates job)" = "kern.tb321fu_note=$read$(values none none), 5 on, left as set" ]
           sleep 3
           [ ! -e "$prefs/com.apple.SoftwareUpdate.plist" ]
+          homes=$once/homes own=$once/homes/one/Library/Preferences/com.apple read='once, assistants read: '
+          mkdir -p "${own%/*}" "$homes/Shared"
+          sudo chown root "$homes/Shared"
+          grep -Fq "\"$read\"" device/package/Tour.cpp
+          { sed -n '/^assistants=/p; /^setting() {$/,/^}$/p; /^assistants_off() {$/,/^}$/p' "$once/both.sh"; echo assistants_off; } |
+            sed "s#/Users/\*#$homes/*#; s#/sbin/ifconfig#sh $once/ifconfig#" >"$prefs/switches.sh"
+          sed 's#/usr/bin/sudo#false#' "$prefs/switches.sh" >"$prefs/held.sh"
+          sed "s#/Users/\*#$homes/Shared#; s#$homes/\*#$homes/Shared#" "$prefs/switches.sh" >"$prefs/nobody.sh"
+          sudo /sbin/ifconfig feth77 create
+          sudo /sbin/ifconfig feth77 expensive
+          /sbin/ifconfig -v feth77 | grep 'eflags=.*EXPENSIVE'
+          sudo /sbin/ifconfig feth77 destroy
+          echo 'case $1 in -v) [ ! -e "$0.set" ] || echo "eflags=5<TXSTART,EXPENSIVE>" ;; *) [ "$*" = "en0 expensive" ] && : >"$0.set" ;; esac' \
+            >"$once/ifconfig"
+          switch() {
+            plutil -extract "$2" raw -o - "$own.$1.plist"
+          }
+          [ "$(updates nobody)" = 'kern.tb321fu_note=once, assistants not read: users 0, switches 0, on 0, turned off 0; en0 expensive yes' ]
+          [ "$(updates held)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 4, on 4, turned off 0; en0 expensive yes' ]
+          [ ! -e "$once/tb321fu-assistants" ]
+          defaults write "$own.assistant.support" 'Assistant Enabled' -bool true
+          sleep 3
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 4, on 0, turned off 4; en0 expensive yes" ]
+          [ "$(switch assistant.support 'Assistant Enabled') $(switch assistant.support 'Dictation Enabled') $(
+            )$(switch assistant.public 'Dictation Enabled') $(switch CloudSubscriptionFeatures.optIn device)" = 'false false false false' ]
+          [ "$(cat "$once/tb321fu-assistants")" = "$(id -u)" ]
+          defaults write "$own.assistant.support" 'Assistant Enabled' -bool true
+          plutil -create xml1 "${own%/*}/MobileMeAccounts.plist"
+          plutil -insert Accounts -json '[{"AccountDSID":"12345"}]' "${own%/*}/MobileMeAccounts.plist"
+          sleep 3
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 1, turned off 1; en0 expensive yes" ]
+          [ "$(switch assistant.support 'Assistant Enabled') $(switch CloudSubscriptionFeatures.optIn 12345)" = 'true false' ]
+          defaults write "$own.CloudSubscriptionFeatures.optIn" 12345 -bool true
+          sleep 3
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes" ]
+          mkdir "$homes/two"
+          [ "$(updates switches)" = "kern.tb321fu_note=${read}users 1, switches 5, on 2, turned off 0; en0 expensive yes" ]
+          rm "$once/tb321fu-assistants"
+          mkdir "$once/tb321fu-assistants"
+          [ "$(updates switches)" = 'kern.tb321fu_note=once, assistants not read: users 1, switches 5, on 0, turned off 2; en0 expensive yes' ]
           login() {
             : >"$once/notes"
             : >"$once/order"
@@ -1266,7 +1306,7 @@ jobs:
             s#/usr/bin/log show#sh $work/log#; s#bounded \"\$!\" 108#bounded \"\$!\" 3#" "$work/notes.sh"
           sed "s#sh $work/log#/usr/bin/log show#" "$work/notes.sh" >"$work/assets.sh"
           NOTES=$work/live-notes boot=$(date -v-2M +%s) sh -c '. "$1"; asset_note' notes "$work/assets.sh"
-          tail -n 1 "$work/live-notes" | tee /dev/stderr |
+          tail -n 2 "$work/live-notes" | tee /dev/stderr |
             grep -E 'assets to [0-9]+ s: log show rc (0|137|143), reader rc 0, .*; downloads begun [0-9]+ by the service' >/dev/null
           row() {
             NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
@@ -1655,15 +1695,33 @@ jobs:
             logged 52 "$daemon" '[SU_PREFS] Background updates are ' 'not allowed' "$type"
             logged 53 /usr/libexec/one 'Cannot download ' 'Ann Ann unless the download is user-initiated (x).' \
               "$type $type unless the download is user-initiated (x)."
+            videos=/a/WallpaperAerialsExtension lists=/a/XProtectUpdateService
+            logged 54 "$videos" 'Starting download of: ' ann.mov %s
+            logged 54 /a/other 'Starting download of: ' ann.mov %s
+            logged 55 "$videos" 'Completing download of: ' 'ann.mov successfully' '%s successfully'
+            logged 55 "$videos" 'Completing download of: ' 'ann.mov resulted in x' '%s resulted in non-HTTP response: %@'
+            logged 55 "$videos" 'Not allowing full length default aerial download because automatic system data installs are disabled' '' ''
+            logged 56 "$lists" 'Selected ' 'x for installation' '%s for installation'
+            logged 56 "$lists" 'Skipping CloudKit updates due to user preferences' '' ''
+            logged 57 "$lists" 'Update completed. Activated update ' x %s
+            logged 57 /usr/libexec/triald 'Factor pack a requires Trial-CK asset b which is not already on disk; will be downloaded.' '' ''
+            logged 58 /usr/libexec/triald 'Finished downloading ' '2 assets for factor pack set a.' '%tu assets for factor pack set %{public}@.'
+            for enabled in 1 0; do
+              logged 58 /a/one 'x Siri configured for: language a, mode b (assistant enabled: ' "$enabled, c)" '%d, c)'
+            done
+            logged 58 /a/one 'x Siri IE is now: wants assets: ' '1, language: a' '%d, language: a'
             echo LOG
           } >"$work/log"
           export TZ=UTC
           NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
             sh -c '. "$1"; asset_note' notes "$work/notes.sh"
-          tail -n 1 "$work/notes"
-          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s:/:/')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 1, $(
+          tail -n 2 "$work/notes"
+          [ "$(tail -n 2 "$work/notes" | sed -n '1s/ to [0-9]* s:/:/p')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 1, $(
             )2 MiB, errors 0; downloads begun 1 by the service, 1 by mobileassetd; service with bytes 1, done 1, lists 1; $(
             )background updates not allowed, refused by the settings 1; types 2, Font7 x2, Siri-One x1" ]
+          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s:/:/')" = "kern.tb321fu_note=kept, other downloads: wallpaper videos $(
+            )begun 1, done 1, refused 1; XProtect picked 1, done 1, refused 1; triald needs 1, done 1; Siri enabled 0, $(
+            )Apple Intelligence wants assets 1" ]
           unset TZ
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           rows='kern.tb321fu_note=kept, container deletions:'

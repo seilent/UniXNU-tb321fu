@@ -90,6 +90,7 @@ static void links ()
   const uint32_t down = network::kLinkDown, up = network::kLinkUp;
   assert (linkTold (0, true) == up && linkTold (up, true) == up && linkTold (up, false) == down);
   assert (linkTold (down, true) == (down | up) && linkTold (down | up, false) == down);
+  assert (network::kSettingsRead == 3 && (network::kUpdatesRead & network::kSwitchesRead) == 0);
   for (unsigned word = 0; word < 32; word++) {
     const uint32_t told = word & 3;
     const bool open = word & 4, gone = word & 8, allowed = word & 16;
@@ -107,5 +108,5 @@ int main ()
   lists ();
   links ();
   puts ("PASS: frames: 200000 steps on a frame list against a plain queue, none lost without a count; a join "
-        "raises en0 only after the updates note, and the end of the driver takes it down");
+        "raises en0 only after both settings notes, and the end of the driver takes it down");
 }

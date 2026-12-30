@@ -77,8 +77,53 @@ updates_off() {
     fi
     /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $on on, $how" &gt;/dev/null
 }
+assistants=/private/var/db/tb321fu-assistants
+setting() {
+    value=$(/usr/bin/plutil -extract "$2" raw -o - "$1.plist" 2&gt;/dev/null) || value=none
+}
+assistants_off() {
+    users=0 rows=0 on=0 off=0 failed=0 costly=no
+    /sbin/ifconfig en0 expensive
+    ! /sbin/ifconfig -v en0 | /usr/bin/grep -q 'eflags=.*EXPENSIVE' || costly=yes
+    for home in /Users/*; do
+        uid=$(/usr/bin/stat -f %u "$home")
+        [ "$uid" -gt 500 ] &amp;&amp; [ -d "$home/Library/Preferences" ] || continue
+        /usr/bin/id "$uid" &gt;/dev/null 2&gt;&amp;1 || continue
+        users=$((users + 1)) missed=0 known=
+        ! /usr/bin/grep -qx "$uid" "$assistants" 2&gt;/dev/null || known=yes
+        setting "$home/Library/Preferences/MobileMeAccounts" Accounts.0.AccountDSID
+        case $value in *[!0-9]*) account= ;; *) account=$value ;; esac
+        for name in 'assistant.support Assistant Enabled' 'assistant.support Dictation Enabled' \
+            'assistant.public Dictation Enabled' 'CloudSubscriptionFeatures.optIn device' \
+            ${account:+"CloudSubscriptionFeatures.optIn $account"}; do
+            rows=$((rows + 1)) file=$home/Library/Preferences/com.apple.${name%% *} key=${name#* }
+            setting "$file" "$key"
+            if [ "$value" = none ] || { [ -z "$known" ] &amp;&amp; [ "$value" != false ]; }; then
+                for try in 1 2 3 4 5 6 7 8 9 10; do
+                    set -- /usr/bin/sudo -n -H -u "#$uid" /usr/bin/defaults write "$file" "$key" -bool false
+                    /bin/launchctl asuser "$uid" "$@" &gt;/dev/null 2&gt;&amp;1 || "$@"
+                    setting "$file" "$key"
+                    [ "$value" != false ] || break
+                    /bin/sleep 1
+                done
+                if [ "$value" = false ]; then off=$((off + 1)); else missed=$((missed + 1)); fi
+            fi
+            [ "$value" = false ] || on=$((on + 1))
+        done
+        if [ -z "$known" ] &amp;&amp; [ "$missed" = 0 ]; then
+            /bin/sync
+            echo "$uid" &gt;&gt;"$assistants" || missed=1
+        fi
+        failed=$((failed + missed))
+    done
+    first=read
+    [ "$users" != 0 ] &amp;&amp; [ "$failed" = 0 ] || first='not read'
+    note="once, assistants $first: users $users, switches $rows, on $on, turned off $off; en0 expensive $costly"
+    /usr/sbin/sysctl kern.tb321fu_note="$note" &gt;/dev/null
+}
 [ -s "$mark" ] || icons_once &amp;
 updates_off &amp;
+assistants_off &amp;
 exec /usr/bin/caffeinate -d -i</string>
 	</array>
 	<key>RunAtLoad</key>

@@ -19,6 +19,7 @@ void configPut(uint32_t offset, uint32_t value);
 const char *driverStart(unsigned level, wifi_result &found);
 const char *driverStop(void);
 Counts driverCounts(void);
-bool driverWatch(void);
+enum class Watch { Gone, Report, Minute };
+Watch driverWatch(void);
 
 }
