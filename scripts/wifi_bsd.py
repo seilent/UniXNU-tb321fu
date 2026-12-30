@@ -244,16 +244,16 @@ def names(nm, path):
     return defined, imports
 
 
-def host_case(cases, units, includes, out):
+def host_case(main, names, units, includes, out):
     out.mkdir()
     checks = ['xcrun', 'clang', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
     flags = [flag for flag in FLAGS if flag not in ('-mgeneral-regs-only', '-fstack-usage')]
     objects = []
-    for source in (*units, cases / 'MbufCases.c', cases / 'ScanCases.c'):
+    for source in (*units, *(main.with_name(f'{name}Cases.c') for name in names)):
         objects.append(out / f'{source.stem}.o')
         subprocess.run([*checks, *flags, *includes, '-c', str(source), '-o', str(objects[-1])], check=True)
-    program = out / 'HostCases'
-    subprocess.run([*checks, '-std=c11', '-Wall', '-Wextra', '-Werror', str(cases / 'HostCases.c'), *map(str, objects),
+    program = out / main.stem
+    subprocess.run([*checks, '-std=c11', '-Wall', '-Wextra', '-Werror', str(main), *map(str, objects),
                     '-o', str(program)], check=True)
     said = subprocess.run([str(program)], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     passed = [line for line in said.stdout.splitlines() if line.startswith('PASS: ')]
@@ -281,7 +281,8 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out, cases):
         raise SystemExit(f'patches/qwz adds or removes a file: {sorted(held ^ {name for name, *_ in rows})}')
     texts = {name: (source / name).read_text() for name, *_ in rows}
     told = [why for name, text in texts.items() for why in printed_failures(name, text)]
-    told += [why for name in ('Net.c', 'Scan.c') for why in printed_failures(name, (bsd / name).read_text())]
+    told += [why for name in ('Net.c', 'Scan.c', 'Frames.c', 'Join.c')
+             for why in printed_failures(name, (bsd / name).read_text())]
     texts |= {path.name: path.read_text() for path in sorted(bsd.rglob('*.[ch]'))}
     told += [f'{name}: {on[0].strip()} turns debug messages on' for name, text in texts.items()
              for on in DEBUG.finditer(text)]
@@ -292,7 +293,10 @@ def build(record, target, nm, objdump, pin, bsd, patches, cache, out, cases):
     kept = recipe(record)
     includes = ['-I', str(bsd), '-I', str(bsd / 'include'), '-I', str(source), '-include',
                 str(bsd / 'include/shim/prefix.h')]
-    buffers = host_case(cases, (bsd / 'Mbuf.c', bsd / 'Scan.c'), includes, out / 'cases')
+    buffers = '\n  '.join((
+        host_case(cases / 'HostCases.c', ('Mbuf', 'Scan', 'Frame'),
+                  (bsd / 'Mbuf.c', bsd / 'Scan.c', bsd / 'Frames.c'), includes, out / 'cases'),
+        host_case(cases / 'JoinHost.c', ('Join',), (bsd / 'Join.c',), includes, out / 'join-cases')))
 
     def one(item):
         name, path = item

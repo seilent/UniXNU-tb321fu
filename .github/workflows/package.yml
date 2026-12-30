@@ -383,7 +383,7 @@ jobs:
                   if bool(check.outside_failures(blob, stage)) == right:
                       raise SystemExit(f'the payload check {"refuses" if right else "takes"} {table} at stage {stage}')
           wanted = [len(check.firmware_wanted('7y-restart', lines)) for lines in (
-              ['-v'], ['-v tb321fu-wifi=3'], ['-v tb321fu-wifi=4 smp=1'], ['-v', 'tb321fu-wifi=7'], ['xtb321fu-wifi=4'])]
+              ['-v'], ['-v tb321fu-wifi=3'], ['-v tb321fu-wifi=4 smp=1'], ['-v', 'tb321fu-wifi=8'], ['xtb321fu-wifi=4'])]
           if wanted != [4, 4, 7, 7, 4]:
               raise SystemExit(f'the payload check asks for {wanted} firmware files with and without a Wi-Fi driver level')
           eight = {'text-fixup0': check.TEXT_FIXUP, 'tb321fu-xr10': '0'}
@@ -440,9 +440,9 @@ jobs:
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               wifi = {**given, 'tb321fu-wifi': '1'}
-              up = [{**given, 'tb321fu-wifi': level} for level in ('2', '3', '4', '5', '6', '7')]
+              up = [{**given, 'tb321fu-wifi': level} for level in ('2', '3', '4', '5', '6', '7', '8')]
               (right if stage == '7y-restart' else wrong).extend([wifi, {**wifi, 'tb321fu-wifi-hang': '1'}, *up])
-              wrong += [{**given, 'tb321fu-wifi': '8'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
+              wrong += [{**given, 'tb321fu-wifi': '9'}, {**given, 'tb321fu-wifi-hang': '1'}, {**wifi, 'tb321fu-wifi-hang': '0'},
                         *({**line, 'tb321fu-wifi-hang': '1'} for line in up)]
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
@@ -1082,7 +1082,38 @@ jobs:
           plutil -extract ProgramArguments.2 raw -o - "$awake" |
             sed "s#/private/var/folders/#$once/folders/#; s#/private/var/db/#$once/#; s#/System/Cryptexes/App/.*#$once/app#
                  s#/usr/sbin/sysctl#sh $work/note#; s#/usr/bin/pgrep#sh $once/pgrep#; s#/usr/bin/stat#sh $once/stat#; s#exec /usr/bin/caffeinate#echo awake >>$once/order; echo awake#" \
-            >"$once/job.sh"
+            >"$once/both.sh"
+          sed '/^updates_off &$/d' "$once/both.sh" >"$once/job.sh"
+          [ "$(($(grep -c . "$once/both.sh") - $(grep -c . "$once/job.sh")))" = 1 ]
+          prefs=$once/prefs read='once, updates read: '
+          mkdir "$prefs"
+          grep -Fq "\"$read\"" device/package/Tour.cpp
+          { sed -n '/^prefs=/p; /^keys=/p; /^updates_read() {$/,/^}$/p; /^updates_off() {$/,/^}$/p' "$once/both.sh"; echo updates_off; } |
+            sed "s#/Library/Preferences/#$prefs/#" >"$prefs/job.sh"
+          sed 's#/usr/bin/defaults#false#' "$prefs/job.sh" >"$prefs/fails.sh"
+          updates() {
+            : >"$prefs/notes"
+            NOTES=$prefs/notes sh "$prefs/$1.sh"
+            cat "$prefs/notes"
+          }
+          values() {
+            printf 'AutomaticCheckEnabled %s, AutomaticDownload %s, AutomaticallyInstallMacOSUpdates %s, ' "$1" "$2" "$1"
+            printf 'CriticalUpdateInstall %s, ConfigDataInstall %s, SplatEnabled %s' "$1" "$1" "$1"
+          }
+          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), not turned off" ]
+          [ ! -e "$once/tb321fu-updates" ]
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), turned off" ]
+          [ -s "$once/tb321fu-updates" ]
+          defaults write "$prefs/com.apple.SoftwareUpdate" AutomaticDownload -bool true
+          sleep 3
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false true), as set" ]
+          defaults delete "$prefs/com.apple.SoftwareUpdate" SplatEnabled
+          sleep 3
+          absent=$(values false true)
+          [ "$(updates job)" = "kern.tb321fu_note=$read$absent, absent ones turned off" ]
+          rm "$prefs/com.apple.SoftwareUpdate.plist"
+          [ "$(updates fails)" = "kern.tb321fu_note=once, updates not read: $(values none none), not turned off" ]
+          [ "$(updates job)" = "kern.tb321fu_note=$read$(values false false), absent ones turned off" ]
           login() {
             : >"$once/notes"
             : >"$once/order"
@@ -1130,7 +1161,7 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note vnode_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note lease_note vnode_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#" >"$work/notes.sh"
           rm -f "$work/notes"
@@ -1152,6 +1183,13 @@ jobs:
           [ "$(grep -c . "$work/notes")" = 2 ]
           grep -Fqx 'kern.tb321fu_note=kept, hw.memsize, hw.memsize_usable, hw.physmem, hw.usermem, wire limit, swap: 41,2' "$work/notes"
           grep -Eqx 'kern\.tb321fu_note=kept, memory shown by macOS: [0-9.]+ [GT]B' "$work/notes"
+          rm "$work/notes"
+          NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; name_note; lease_note 1' notes "$work/notes.sh"
+          cat "$work/notes"
+          [ "$(grep -c . "$work/notes")" = 2 ]
+          grep -Eqx "kern\.tb321fu_note=kept, name macOS gives a router: (none|holds the name of an account|a model name|$(
+            )another name), [1-9][0-9]* names compared" "$work/notes"
+          grep -Eqx 'kern\.tb321fu_note=kept, lease (no at 1|yes at [0-9]+) s' "$work/notes"
           rm "$work/notes"
           NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; vnode_notes 60 420' notes "$work/notes.sh"
           cat "$work/notes"
@@ -1478,7 +1516,43 @@ jobs:
             '2026-12-29 12:00:05.000 Df other[8:1e] [x:x] usermanagerd[9] No personas for user' LOG >"$work/log"
           [ "$(row persona_note)" = "kern.tb321fu_note=kept, personas: read 1, not read 1, $(
             )made anew 1, of 4 messages, log show rc 0" ]
+          {
+            echo "cat <<'LOG'"
+            for second in 45.000000 45.500000; do
+              entry $second Default /a/Updates 'Automatic check is off for Ann Example at 10.1.2.3' 'Automatic check is off for %@ at %@' \
+                /a/softwareupdated com.apple.SoftwareUpdate
+            done
+            entry 46.000000 Default /a/Updates ready ready /a/softwareupdated com.apple.SoftwareUpdate
+            entry 48.000000 Default /a/Updates 'BackgroundActions: Automatic checking disabled' \
+              'BackgroundActions: Automatic checking disabled' /a/softwareupdated com.apple.SoftwareUpdate
+            entry 48.000000 Default /a/Updates '<private>: BackgroundActivity: Skipping background scan - <private>' \
+              '%@: BackgroundActivity: Skipping background scan - %@' /a/softwareupdated com.apple.SoftwareUpdate
+            entry 48.000000 Default /a/Updates 'x: BackgroundActivity: Skipping background scan - Automatically check for updates disabled' \
+              '%@: BackgroundActivity: Skipping background scan - %@' /a/softwareupdated com.apple.SoftwareUpdate
+            entry 49.000000 Default /a/Updates 'x: BackgroundActivity: Perform background scan' \
+              '%@: BackgroundActivity: Perform background scan' /a/softwareupdated com.apple.SoftwareUpdate
+            entry 47.000000 Error /a/Updates 'download to /Users/ann/b' 'download to %@' /usr/libexec/suhelperd com.apple.SoftwareUpdate
+            echo LOG
+          } >"$work/log"
+          rm "$work/notes"
+          export TZ=UTC
+          NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
+            sh -c '. "$1"; update_ask; update_note' notes "$work/notes.sh"
+          unset TZ
+          cat "$work/notes"
+          sed -n 1p "$work/notes" | grep -E '^kern\.tb321fu_note=kept, updates: a check asked for, rc [0-9]+, ' >/dev/null
+          sed -n 2p "$work/notes" |
+            grep -E '^kern\.tb321fu_note=kept, updates: rc [0-9]+, .*, other files with the settings: [0-9]+$' >/dev/null
+          rows='kern.tb321fu_note=kept, updates:'
+          printf '%s\n' "$rows log show rc 0, reader rc 0" "$rows 8 messages of the updaters, 7 on checks and installs" \
+            "$rows checks refused as turned off 2, for another or a hidden reason 1, checks begun 1" \
+            "$rows kinds 5 of 5; 45 s x2 softwareupdated: Automatic check is off for %@ at %@; 47 s x1 suhelperd: download to %@; $(
+            )48 s x1 softwareupdated: BackgroundActions: Automatic checking disabled" \
+            "$rows kinds go on; 48 s x2 softwareupdated: %@: BackgroundActivity: Skipping background scan - %@; 49 s x1 $(
+            )softwareupdated: %@: BackgroundActivity: Perform background scan" |
+            diff - <(sed 1,2d "$work/notes")
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
+          rows='kern.tb321fu_note=kept, container deletions:'
           [ "$(row deletion_note)" = "$rows 0 of 0 messages, log show rc 137" ]
           disk=$work/disk
           mkdir -p "$disk/private/var/db/one/two/three" "$disk/Users/one"

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#pragma once
+#include <stdint.h>
+
+namespace network {
+
+static const uint32_t kLinkDown = 1, kLinkUp = 2;
+
+enum class LinkStep { None, Wait, Down, Up };
+
+static inline uint32_t linkTold(uint32_t before, bool up)
+{
+    return up ? before | kLinkUp : kLinkDown;
+}
+
+static inline LinkStep linkStep(uint32_t told, bool open, bool gone, bool allowed)
+{
+    if (gone) {
+        return open || (told & kLinkDown) ? LinkStep::Down : LinkStep::None;
+    }
+    if (told & kLinkDown) {
+        return LinkStep::Down;
+    }
+    if (told & kLinkUp) {
+        return allowed ? LinkStep::Up : LinkStep::Wait;
+    }
+    return LinkStep::None;
+}
+
+}

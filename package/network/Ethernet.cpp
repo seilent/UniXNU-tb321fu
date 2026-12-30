@@ -10,6 +10,7 @@
 #include <IOKit/network/IOEthernetController.h>
 #include <IOKit/network/IOEthernetInterface.h>
 #include <IOKit/network/IONetworkMedium.h>
+#include <IOKit/network/IOOutputQueue.h>
 #include "Address.h"
 #pragma clang diagnostic pop
 
@@ -20,6 +21,7 @@ static_assert(sizeof(IOEthernetInterface) == TB321FU_ETHERNET_INTERFACE_SIZE,
 
 extern "C" {
 volatile int native_ethernet_state;
+bool native_wifi_output(mbuf_t frame);
 }
 
 static const UInt64 kSpeed = 1000ULL * 1000 * 1000;
@@ -82,6 +84,23 @@ public:
             __atomic_fetch_or(&linkState, kNoRadio, __ATOMIC_ACQ_REL);
         }
         linkTell();
+    }
+    UInt32 outputPacket(mbuf_t frame, void *) override
+    {
+        if (!native_wifi_output(frame)) {
+            freePacket(frame);
+        }
+        return kIOReturnOutputSuccess;
+    }
+    void receive(mbuf_t chain)
+    {
+        while (chain) {
+            mbuf_t next = mbuf_nextpkt(chain);
+            mbuf_setnextpkt(chain, nullptr);
+            interface->inputPacket(chain, 0, IONetworkInterface::kInputOptionQueuePacket);
+            chain = next;
+        }
+        interface->flushInputQueue();
     }
     IOReturn setPromiscuousMode(bool) override
     {
@@ -193,6 +212,21 @@ extern "C" bool native_ethernet_link(bool up)
     controller->linkSet(up);
     printf("tb321fu net: link %.4s\n", up ? "up" : "down");
     return true;
+}
+
+extern "C" void native_ethernet_input(mbuf_t chain)
+{
+    Tb321fuEthernet *controller = __atomic_load_n(&station, __ATOMIC_ACQUIRE);
+    if (controller) {
+        controller->receive(chain);
+        return;
+    }
+    while (chain) {
+        mbuf_t next = mbuf_nextpkt(chain);
+        mbuf_setnextpkt(chain, nullptr);
+        mbuf_freem(chain);
+        chain = next;
+    }
 }
 
 extern "C" void native_ethernet_start(void)

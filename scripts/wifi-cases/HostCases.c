@@ -9,6 +9,7 @@
 
 int runMbufCases(unsigned int *lost);
 unsigned int runScanCases(void);
+unsigned int runFrameCases(void);
 
 static jmp_buf ended;
 static unsigned int slabs;
@@ -82,5 +83,6 @@ int main(void)
            lost);
     printf("PASS: scan: %u runs with networks, none, no end, a restart and an interface that stays up\n",
            runScanCases());
+    printf("PASS: frames: %u frames each way, whole or in two parts, wrong sizes and no memory\n", runFrameCases());
     return 0;
 }

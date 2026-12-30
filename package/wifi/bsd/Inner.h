@@ -2,8 +2,12 @@
 #pragma once
 #include "Shim.h"
 
-#define WIFI_DRIVER_UNLOCKED
 #define WIFI_MESSAGE_TARGET 0x60100000U
+
+struct wifi_known {
+	uint8_t bytes;
+	uint8_t name[32], key[32];
+};
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +32,10 @@ WIFI_DRIVER_LOCKED void wifiReport(void);
 WIFI_DRIVER_LOCKED const char *wifiFault(void);
 WIFI_WORKER_LOCKED void wifiStart(enum wifi_level level, struct wifi_result *result);
 WIFI_WORKER_LOCKED void wifiStop(void);
+WIFI_WORKER_LOCKED void wifiStationDown(void);
+WIFI_WORKER_LOCKED int wifiStationUp(void);
+WIFI_WORKER_LOCKED const struct wifi_known *wifiKnown(unsigned int index);
+WIFI_WORKER_LOCKED void wifiKnownForget(void);
 
 #ifdef __cplusplus
 }

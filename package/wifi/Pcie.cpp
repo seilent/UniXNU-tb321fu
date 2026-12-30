@@ -2,6 +2,7 @@
 #include <IOKit/IOLib.h>
 #include "DmaWords.h"
 #include "Driver.h"
+#include "Keys.h"
 #include "bsd/Shim.h"
 #include "../gpu/Gpu.h"
 
@@ -41,7 +42,7 @@ static Block config = {wifi::kConfig, kPage, {}}, bar = {wifi::kBar, wifi::kBarB
 static Block *const blocks[] = {&pins[0], &pins[1], &pins[2], &pins[3], &gcc[0], &gcc[1], &gcc[2], &gcc[3],
                                 &gcc[4],  &tcsr,    &parf,    &phy,     &dbi,    &atu,    &config, &bar};
 static struct {
-    bool pins, clocks, switches, reference, pipe, phy, parf, messages, training, firmware, driver;
+    bool pins, clocks, switches, reference, pipe, phy, parf, messages, training, firmware, known, driver;
 } used;
 static uint32_t express;
 static unsigned runLevel;
@@ -541,6 +542,12 @@ static const char *filesRead(void)
     return wifiFirmwareRead() ? nullptr : "firmware files";
 }
 
+static const char *networksRead(void)
+{
+    used.known = true;
+    return wifi::knownRead();
+}
+
 static const char *driverOn(void)
 {
     chipPut(config, wifi::kCommand, wifi::kMemoryOn);
@@ -586,6 +593,10 @@ static void backOut(void)
         }
         chipPut(config, wifi::kCommand, 0);
         change(dbi, {wifi::kCommand, wifi::kMasterOn, 0});
+    }
+    if (used.known && rest) {
+        wifi::knownForget();
+        wifiForget();
     }
     if (used.firmware && rest) {
         wifiFirmwareDrop();
@@ -651,7 +662,8 @@ void wifi::portPut(uint32_t offset, uint32_t value)
 
 const char *wifi::linkRead(const Rails &read, unsigned level)
 {
-    static const Step kSteps[] = {{"firmware", filesRead, 4},
+    static const Step kSteps[] = {{"known networks", networksRead, 8},
+                                  {"firmware", filesRead, 4},
                                   {"dma window", windowOn, 3},
                                   {"rails", railsOn, 2},
                                   {"bus", busOn, 2},

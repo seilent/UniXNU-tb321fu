@@ -12,6 +12,7 @@
 #define WIFI_WORKER_LOCKED
 #define WIFI_DRIVER_LOCKED
 #define WIFI_ANY_THREAD
+#define WIFI_DRIVER_UNLOCKED
 #define WIFI_STARTER
 #define WIFI_STARTER_BOUNDED_OWN_FLAGS_ONLY
 
@@ -30,6 +31,7 @@ enum wifi_level {
 	WIFI_QMI = 5,
 	WIFI_STATION = 6,
 	WIFI_SCAN = 7,
+	WIFI_JOIN = 8,
 };
 
 struct wifi_result {
@@ -40,6 +42,7 @@ struct wifi_result {
 WIFI_DRIVER_LOCKED bool wifiOnWorker(void);
 WIFI_ANY_THREAD bool wifiPost(void (*function)(void *), void *argument);
 WIFI_ANY_THREAD bool wifiGone(void);
+WIFI_ANY_THREAD enum wifi_level wifiLevel(void);
 WIFI_ANY_THREAD uint64_t wifiNow(void);
 WIFI_DRIVER_LOCKED void wifiPause(uint32_t microseconds);
 WIFI_DRIVER_LOCKED void wifiEnd(const char *reason) __attribute__((noreturn));
@@ -51,6 +54,7 @@ WIFI_DRIVER_LOCKED bool wifiWindowAddress(const void *memory, size_t bytes, uint
 WIFI_WORKER_LOCKED void wifiAddress(uint8_t address[6]);
 WIFI_STARTER bool wifiFirmwareRead(void);
 WIFI_STARTER void wifiFirmwareDrop(void);
+WIFI_STARTER void wifiForget(void);
 
 #ifdef __cplusplus
 }

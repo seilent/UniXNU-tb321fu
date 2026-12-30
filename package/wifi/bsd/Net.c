@@ -11,7 +11,8 @@
 #include <net/route.h>
 #include <netinet/in.h>
 #include <netinet/if_ether.h>
-#include "Host.h"
+#include "Frames.h"
+#include "Join.h"
 #include "Scan.h"
 
 u_int8_t etherbroadcastaddr[ETHER_ADDR_LEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
@@ -53,19 +54,24 @@ static void second(void *argument)
 
 	if (ifp->if_timer != 0 && --ifp->if_timer == 0 && ifp->if_watchdog != NULL)
 		ifp->if_watchdog(ifp);
-	wifiScanSecond(ifp);
+	if (wifiLevel() == WIFI_SCAN)
+		wifiScanSecond(ifp);
+	else if (wifiLevel() == WIFI_JOIN)
+		wifiJoinSecond(ifp);
 	timeout_add_sec(&ifp->if_second, 1);
 }
 
 void if_attach(struct ifnet *ifp)
 {
 	ifp->if_snd.ifq_maxlen = IFQ_MAXLEN;
+	wifiFramesAttach(ifp);
 	timeout_set_proc(&ifp->if_second, second, ifp);
 	timeout_add_sec(&ifp->if_second, 1);
 }
 
 void if_deactivate(struct ifnet *ifp)
 {
+	wifiFramesAttach(NULL);
 	timeout_del(&ifp->if_second);
 	ml_purge(&ifp->if_snd.ifq_ml);
 }
@@ -96,12 +102,17 @@ int if_enqueue(struct ifnet *ifp, struct mbuf *m)
 
 void if_input(struct ifnet *ifp, struct mbuf_list *list)
 {
-	ifp->if_ipackets += ml_purge(list);
+	ifp->if_ipackets += (uint64_t)ml_len(list);
+	(void)wifiFramesIn(list);
 }
 
 void if_link_state_change(struct ifnet *ifp)
 {
-	wifiHostLink(LINK_STATE_IS_UP(ifp->if_link_state));
+	const bool up = LINK_STATE_IS_UP(ifp->if_link_state);
+
+	if (!up)
+		ifp->if_oerrors += ml_purge(&ifp->if_snd.ifq_ml);
+	wifiHostLink(up);
 }
 
 int if_addgroup(struct ifnet *ifp, const char *name)

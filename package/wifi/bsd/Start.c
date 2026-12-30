@@ -29,6 +29,7 @@
 #include <dev/ic/qwzreg.h>
 #include <dev/ic/qwzvar.h>
 #include "Inner.h"
+#include "Join.h"
 #include "Scan.h"
 
 #define CHIP_BOOT 0x28
@@ -44,6 +45,7 @@ void qwz_core_init_cleanup(struct qwz_softc *, int);
 
 static struct qwz_softc *chip;
 static void (*attached)(struct device *);
+static int (*newstate)(struct ieee80211com *, enum ieee80211_state, int);
 static bool powered, ready;
 
 void
@@ -98,16 +100,88 @@ chip_firmware(void)
 }
 
 static int
-chip_station(bool up)
+chip_newstate(struct ieee80211com *ic, enum ieee80211_state state, int management)
+{
+	if (state == IEEE80211_S_AUTH) {
+		wifiJoinTry();
+	}
+	return newstate(ic, state, management);
+}
+
+static int
+chip_networks(void)
+{
+	const struct wifi_known *known;
+	struct ieee80211_join join;
+	struct ifreq request;
+	int error = 0;
+
+	newstate = chip->sc_newstate;
+	chip->sc_newstate = chip_newstate;
+	memset(&request, 0, sizeof(request));
+	request.ifr_data = (caddr_t)&join;
+	for (unsigned int index = 0; error == 0 && (known = wifiKnown(index)) != NULL; index++) {
+		memset(&join, 0, sizeof(join));
+		join.i_len = known->bytes;
+		memcpy(join.i_nwid, known->name, known->bytes);
+		join.i_flags = IEEE80211_JOIN_WPA | IEEE80211_JOIN_WPAPSK;
+		join.i_wpaparams.i_enabled = 1;
+		join.i_wpaparams.i_protos = IEEE80211_WPA_PROTO_WPA2;
+		join.i_wpaparams.i_akms = IEEE80211_WPA_AKM_PSK;
+		join.i_wpaparams.i_ciphers = IEEE80211_WPA_CIPHER_CCMP;
+		join.i_wpapsk.i_enabled = 1;
+		memcpy(join.i_wpapsk.i_psk, known->key, sizeof(join.i_wpapsk.i_psk));
+		error = qwz_ioctl(&chip->sc_ic.ic_if, SIOCS80211JOIN, (caddr_t)&request);
+	}
+	explicit_bzero(&join, sizeof(join));
+	wifiKnownForget();
+	return error;
+}
+
+void
+wifiForget(void)
+{
+	struct ieee80211com *ic;
+	struct ieee80211_ess *ess;
+
+	if (chip == NULL) {
+		return;
+	}
+	ic = &chip->sc_ic;
+	TAILQ_FOREACH(ess, &ic->ic_ess, ess_next) {
+		explicit_bzero(ess->psk, sizeof(ess->psk));
+	}
+	explicit_bzero(ic->ic_psk, sizeof(ic->ic_psk));
+	if (ic->ic_bss != NULL) {
+		explicit_bzero(ic->ic_bss->ni_pmk, sizeof(ic->ic_bss->ni_pmk));
+	}
+}
+
+void
+wifiStationDown(void)
 {
 	struct ifnet *const ifp = &chip->sc_ic.ic_if;
-	int error;
 
-	if (up) {
-		ifp->if_flags |= IFF_UP;
-		error = qwz_ioctl(ifp, SIOCSIFFLAGS, NULL);
-	} else {
-		error = qwz_init(ifp);
+	ifp->if_flags &= ~IFF_UP;
+	(void)qwz_ioctl(ifp, SIOCSIFFLAGS, NULL);
+}
+
+int
+wifiStationUp(void)
+{
+	struct ifnet *const ifp = &chip->sc_ic.ic_if;
+
+	ifp->if_flags |= IFF_UP;
+	return qwz_ioctl(ifp, SIOCSIFFLAGS, NULL);
+}
+
+static int
+chip_station(enum wifi_level level)
+{
+	int error = level >= WIFI_JOIN ? chip_networks() : 0;
+
+	if (error == 0) {
+		error = level < WIFI_SCAN ? qwz_init(&chip->sc_ic.ic_if) : wifiStationUp();
 	}
 	ready = error == 0;
 	return error;
@@ -122,7 +196,7 @@ wifiStart(enum wifi_level level, struct wifi_result *result)
 		error = level == WIFI_MHI ? chip_power() : chip_firmware();
 	}
 	if (error == 0 && level >= WIFI_STATION) {
-		error = chip_station(level >= WIFI_SCAN);
+		error = chip_station(level);
 	}
 	result->error = error;
 	if (chip == NULL) {
@@ -155,10 +229,7 @@ wifiFault(void)
 void
 wifiScanDown(void)
 {
-	struct ifnet *const ifp = &chip->sc_ic.ic_if;
-
-	ifp->if_flags &= ~IFF_UP;
-	(void)qwz_ioctl(ifp, SIOCSIFFLAGS, NULL);
+	wifiStationDown();
 	wifiReport();
 }
 

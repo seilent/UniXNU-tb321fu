@@ -107,6 +107,11 @@ bool wifiGone(void)
     return seen(gone);
 }
 
+wifi_level wifiLevel(void)
+{
+    return asked;
+}
+
 uint64_t wifiNow(void)
 {
     uint64_t nanoseconds = 0;
@@ -282,6 +287,13 @@ static void workerWait()
     wifiLock();
 }
 
+static void deliver()
+{
+    wifiUnlock();
+    wifiHostDeliver();
+    wifiLock();
+}
+
 static void lend()
 {
     if (!seen(eventWaits)) {
@@ -325,6 +337,7 @@ static void workerMain(void *, wait_result_t)
             workerWait();
         }
         lend();
+        deliver();
         leaveIfGone();
     }
 }
@@ -354,6 +367,7 @@ static void eventMain(void *, wait_result_t)
         }
         const uint64_t next = wifiRunTimeouts(wifiNow()), now = wifiNow();
         wifiUnlock();
+        wifiHostDeliver();
         const uint64_t left = next > now ? (next - now) / NSEC_PER_MSEC + 1 : 0;
         if (left) {
             wifi::messagesWait(left < kLookMs ? static_cast<uint32_t>(left) : kLookMs);
@@ -428,6 +442,9 @@ const char *wifi::driverStop(void)
     const bool rest = waitFor(running, false, kRestMs);
     printf("tb321fu wifi: driver off, %.60s, stop %.8s, threads %u\n",
            __atomic_load_n(&reason, __ATOMIC_ACQUIRE), clean ? "ok" : "not run", seen(running));
+    if (rest) {
+        wifiHostSpill();
+    }
     return rest ? nullptr : "driver thread stays";
 }
 

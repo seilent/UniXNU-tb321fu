@@ -917,6 +917,79 @@ size_note() {
     bounded "$!" 15
 }
 
+name_note() {
+    name=$(/usr/sbin/scutil --get ComputerName 2>/dev/null)
+    case $name in '' | *[!A-Za-z0-9.-]*) name=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null) ;; esac
+    note "name macOS gives a router: $(/usr/bin/dscl . -list /Users UniqueID | /usr/bin/awk '$2 > 500 { print $1 }' |
+        while IFS= read -r user; do
+            printf '%s\n' "$user"
+            /usr/bin/dscl -plist . -read "/Users/$user" RealName |
+                /usr/bin/plutil -extract 'dsAttrTypeStandard:RealName.0' raw -o - -
+        done | NAME=$name /usr/bin/awk '
+            function plain(text) { text = tolower(text); gsub(/[^a-z0-9]/, "", text); return text }
+            BEGIN { name = plain(ENVIRON["NAME"]) }
+            { users++
+              for (n = 1; n <= NF; n++) { word = plain($n); if (length(word) > 2 && index(name, word)) held++ } }
+            END { if (name == "") kind = "none"
+                  else if (held) kind = "holds the name of an account"
+                  else if (name ~ /^(macbook(pro|air|neo)?|mac(mini|studio|pro)?|imac)[0-9]*$/) kind = "a model name"
+                  else kind = "another name"
+                  printf "%s, %d names compared", kind, users }')"
+}
+
+update_ask() {
+    asked=/private/var/db/tb321fu-updates-asked
+    /bin/rm -f "$asked"
+    (umask 077 && exec /usr/sbin/softwareupdate --background >"$asked" 2>&1) &
+    bounded "$!" 30
+    note "updates: a check asked for, rc $?, $(/usr/bin/sed -n 1p "$asked" | /usr/bin/cut -c 1-120)"
+    /bin/rm -f "$asked"
+}
+
+update_note() {
+    said=/private/var/db/tb321fu-updates-said set=Library/Preferences/com.apple.SoftwareUpdate.plist
+    /bin/rm -f "$said" "$said.text"
+    (umask 077 && exec /usr/sbin/softwareupdate --schedule >"$said" 2>&1) &
+    bounded "$!" 20
+    note "updates: rc $?, $(/usr/bin/sed -n 1p "$said" | /usr/bin/cut -c 1-120), other files with the settings: $(
+        )$(/bin/ls "/Library/Managed Preferences"/com.apple.SoftwareUpdate.plist \
+            "/Library/Managed Preferences"/*/com.apple.SoftwareUpdate.plist /private/var/root/$set /Users/*/$set \
+            2>/dev/null | /usr/bin/grep -c .)"
+    (umask 077 && exec /usr/bin/log show --info --start "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" --style ndjson \
+        --predicate 'process IN {"softwareupdated", "suhelperd", "SoftwareUpdateNotificationManager"}' >"$said" 2>&1) &
+    bounded "$!" 60
+    rc=$?
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
+        function run(given) {
+            const rows = read(given[0], given[1])
+            const own = rows.filter((row) =>
+                /automatic|schedule|background|critical|config|download|install/i.test(fixedOf(row)))
+            const said = (text) => rows.filter((row) => String(row.eventMessage).includes(text)).length
+            const skips = said("Skipping background scan")
+            const named = said("scan - Automatically check for updates disabled")
+            console.log(`+ ${rows.length} messages of the updaters, ${own.length} on checks and installs`)
+            console.log(`+ checks refused as turned off ${said("Automatic checking disabled") + named}, ` +
+                `for another or a hidden reason ${skips - named}, checks begun ${
+                    said("BackgroundActions: checking for updates") + said("BackgroundActivity: Perform")}`)
+            tell("kinds", kindsOf(own, (row) => short(program(row), 20), fixedText, codeText), 6)
+        }' "$said" "$boot" >"$said.text" 2>&1) &
+    bounded "$!" 20
+    note "updates: log show rc $rc, reader rc $?"
+    /usr/bin/sed -n 's/^+ //p' "$said.text" | while IFS= read -r line; do note "updates: $line"; done
+    /bin/rm -f "$said" "$said.text"
+}
+
+lease_note() {
+    until [ -n "$(/usr/sbin/ipconfig getoption en0 lease_time 2>/dev/null)" ]; do
+        if [ "$(($(/bin/date +%s) - boot))" -ge "$1" ]; then
+            note "lease no at $1 s"
+            return
+        fi
+        /bin/sleep 2
+    done
+    note "lease yes at $(($(/bin/date +%s) - boot)) s"
+}
+
 vnode_notes() {
     at=$1 rows=
     while [ "$at" -lt "$2" ]; do
@@ -1012,12 +1085,24 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
     vnode_notes 120 2010 &
+    case $arguments in *" tb321fu-wifi=8 "*) lease_note 500 & ;; esac
     {
         wait_until 110
         stall_notes
         wait_until 180
         store_notes
         size_note
+        name_note &
+        case $arguments in
+        *" tb321fu-load=1 "*) ;;
+        *)
+            {
+                case $arguments in *" tb321fu-wifi=8 "*) ;; *) update_ask ;; esac
+                wait_until 290
+                update_note
+            } &
+            ;;
+        esac
         crash_notes
         tile_note
         container_note

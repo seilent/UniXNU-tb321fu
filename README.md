@@ -830,18 +830,19 @@ macOS 27.3's class with `scripts/software-aes-26C5035r.json`, slot for slot as i
 entry inherited from IOService where the family has its own.
 
 WindowServer waits on clocksyncd, and clocksyncd gets its TimeSync clock from the address of an Ethernet or Wi-Fi
-interface. `package/network/Ethernet.cpp` is an Ethernet controller with no radio behind it. The display probe loads
-IONetworkingFamily and registers the controller class in the same step as NativeAES, with the family load's result on
-the same metaclass line, and the late probe then starts the controller on a thread of its own. It publishes the built in
-primary interface with the fixed address 02:00:00:00:00:01, reports the link up, drops every frame, and prints
+interface. `package/network/Ethernet.cpp` is an Ethernet controller. The display probe loads IONetworkingFamily and
+registers the controller class in the same step as NativeAES, with the family load's result on the same metaclass line,
+and the late probe then starts the controller on a thread of its own. It publishes the built in primary interface with
+the fixed address 02:00:00:00:00:01, reports the link up, and prints
 `tb321fu net: Ethernet controller started, hardware address 02:00:00:00:00:01`, or `tb321fu net: not started (<step>)`.
-With `tb321fu-wifi=6` or 7 the interface reports the link down from about 1 s after the Wi-Fi driver's start on
-(`tb321fu net: link down`), and it stays down when the driver ends. After a failed start the link stays up. The build
-compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds it to macOS 27.3's
-IOEthernetController with `scripts/net-ether-26C5035r.json`.
+Frames go to and come from the Wi-Fi driver once that has joined a network (below), and every other frame is dropped.
+With 8 its link goes up after a join, and with `tb321fu-wifi=6` to 8 the interface reports the link down from about 1 s
+after the Wi-Fi driver's start on (`tb321fu net: link down`), and it stays down when the driver ends. After a failed
+start the link stays up. The build compiles it with Apple's IONetworkingFamily-188 headers at commit bb910e2b and binds
+it to macOS 27.3's IOEthernetController with `scripts/net-ether-26C5035r.json`.
 
 Wi-Fi is a WCN7850 behind the first PCIe controller, and OpenBSD's driver runs it (below). No start with it is recorded
-yet. With `tb321fu-wifi=1` to 7 the late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only
+yet. With `tb321fu-wifi=1` to 8 the late probe starts `package/wifi/Wifi.cpp` on a thread of its own, which first only
 reads what the ABL and the port left. With 1 it ends there. Without the argument nothing of it runs. The thread waits up
 to 180 s for the GPU ladder and for touch to be up or refused, since all three send through TCS 0. It refuses unless the
 ladder passed level 3 and touch came up or was refused by then, so it needs `tb321fu-touch=1`. It reads the chip's
@@ -868,7 +869,7 @@ stays open` shows that the rule ended the pings. `scripts/ufs-cases/WifiWords.cp
 `package/wifi/Wifi.h` at every build.
 
 With `tb321fu-wifi=2` or more the thread goes on to `package/wifi/Pcie.cpp`, which turns the PCIe controller and the
-chip on, trains the link, reads the chip and turns all of it off again, at 6 and 7 only once the driver has ended. It
+chip on, trains the link, reads the chip and turns all of it off again, from 6 on only once the driver has ended. It
 votes for the rails that read low as Linux does, first the mode of each, then rail by rail the voltage and the enable,
 each word on its own and never less than was read, sends the smallest vote for the bus clocks SN4, SH1 and CN0, holds
 the chip's enable pin and the controller's reset pin low, turns on the two supply switches, GPLL0's vote, the clocks and
@@ -902,50 +903,78 @@ holds the words, and `scripts/ufs-cases/DmaWords.cpp` checks them at every build
 The driver for the chip is OpenBSD's `qwz(4)` with its 802.11 stack. `tb321fu-wifi=4` loads and starts `amss.bin`, 5
 also gives the firmware its board data and waits until it is ready, and 6 sets up the station, with no scan and no
 network joined. Level 7 also scans all channels three times and then takes the driver's interface down. The scan only
-listens: the chip sends nothing and joins no network. At 6 and 7 the chip stays on, at 4 and 5 it is turned off again.
-`scripts/wifi_bsd.py` fetches the 84 files `package/wifi/bsd/pins.txt` lists from the OpenBSD commit in `upstream.toml`,
-and refuses a file with another sha256 or license or with an advertising clause. The kernel build applies the patches of
-`patches/qwz` to a copy and compiles it with the kernel's C flags, less its overflow checks, headers and definitions.
-`package/wifi/bsd/include` holds the OpenBSD kernel headers the files include that are not among the 84, with only the
-declarations they use.
+listens: the chip sends nothing and joins no network. Level 8 joins a network (below). From 6 on the chip stays on, at 4
+and 5 it is turned off again. `scripts/wifi_bsd.py` fetches the 84 files `package/wifi/bsd/pins.txt` lists from the
+OpenBSD commit in `upstream.toml`, and refuses a file with another sha256 or license or with an advertising clause. The
+kernel build applies the patches of `patches/qwz` to a copy and compiles it with the kernel's C flags, less its overflow
+checks, headers and definitions. `package/wifi/bsd/include` holds the OpenBSD kernel headers the files include that are
+not among the 84, with only the declarations they use.
 
 `include/shim/prefix.h` renames the functions and variables of these files to start with `qwzk_`, and `kern.h` gives
 `bsearch` that name in the object, since names like `malloc` and `m_freem` are XNU's as well. The port's own functions
 between the C files and the kernel start with `wifi`. The build refuses a name without one of the two prefixes, an
-import other than those of `Kernel.cpp` and `Host.cpp`, `memcpy`, `memmove`, `memset`, `memcmp`, `bzero` and the two
-names of the stack protector, a stack frame over 2 KiB and one of no fixed size.
+import other than those of `Kernel.cpp`, `Host.cpp` and `package/wifi/Keys.cpp`, `memcpy`, `memmove`, `memset`,
+`memcmp`, `bzero` and the two names of the stack protector, a stack frame over 2 KiB and one of no fixed size.
 
 The C files of `package/wifi/bsd` define the 141 functions and variables of the OpenBSD kernel the driver uses and 2
 more. `Dma.c` gives the driver memory of the 32 MiB window, `Pci.c` the chip's registers, configuration space and one
 interrupt, and `Run.c` sleep, tasks, timeouts, locks and references. `Start.c` starts and stops the driver. `Mbuf.c`
 gives it packet buffers from the window, `Net.c` its one interface and `Base.c` memory, text and random numbers.
-Received frames are dropped, and `en0` stays without a radio, until the driver can join a network. `Scan.c` ends the
-scan. After each pass over the channels it writes `tb321fu wifi: wifi scan <n>: <n> access points, <n> on 2.4 GHz, <n>
-on 5 GHz, strongest <n> dBm`, and the same text as a note. It counts all access points heard so far. The line has no
-name and no address, and 0 dBm stands for no signal value. Without a finished pass in 30 s the driver ends with `scan
-time`. No start with 7 is recorded yet. The driver's messages go to the kernel log as `tb321fu wifi:` lines, at most 400
-an hour.
+`Frames.c` moves the frames, and `Join.c` watches the join. `Scan.c` ends the scan of level 7. After each pass over the
+channels it writes `tb321fu wifi: wifi scan <n>: <n> access points, <n> on 2.4 GHz, <n> on 5 GHz, strongest <n> dBm`,
+and the same text as a note. It counts all access points heard so far. The line has no name and no address, and 0 dBm
+stands for no signal value. Without a finished pass in 30 s the driver ends with `scan time`. No start with 7 is
+recorded yet. The driver's messages go to the kernel log as `tb321fu wifi:` lines, at most 400 an hour.
+
+With `tb321fu-wifi=8` the Wi-Fi thread first reads the known networks, before the chip is powered. They lie in two
+blocks of 4096 bytes, 128 blocks apart, at the start of the last GiB of `userdata`, LBA 70459816 on this tablet. MicroOS
+writes them, and this kernel never does. `package/wifi/Keys.h` holds the form: the text `MOSKEYS1`, the version 1, the
+number of networks, a generation, a SHA-256 of the block, and for each of up to 16 networks its name and its WPA2 key of
+32 bytes, which is not the password. The kernel takes the block with a right hash and the higher generation. With
+neither, the start ends with `no known network`. `scripts/ufs-cases/WifiKeys.cpp` checks the fields, the hash and the
+choice at every build. The kernel wipes its copy once the driver has the networks, and the driver's copies of the
+network keys once the driver has ended. The keys of the running connection stay in memory until the restart.
+
+`Start.c` gives the driver each network as a WPA2 network with CCMP before the interface goes up. The driver scans and
+joins one of them, 5 GHz and the newer kinds of Wi-Fi before the stronger signal, and does it again after a loss. When
+the keys are set, `Join.c` prints and notes `wifi joined, keys set, <band>, <n> dBm`, then
+`wifi traffic, <n> s, frames in <n> out <n> dropped <n>` after 10, 60 and 600 s, each with the line of the interrupts,
+the fault words and the window, and `wifi left, ...` with the same counts at a loss. After three failed tries, one try
+without an end in 15 s, or three passes with no known network, the station goes down for 60 s and then looks again:
+`wifi not joined, <reason>, <n> times, next look in 60 s`. The reason is `wrong key`, `no answer or refused` or
+`no known network heard`, and a note comes only when it is another one than before. The driver joins no network outside
+the list, and none that is open, hidden or WPA3 only. A known network with a wrong key that the driver prefers keeps
+another one from being tried. The driver ends with `scan time` when a pass takes longer than 30 s and with
+`station stopped` when its interface is up without running for 30 s. No start with 8 is recorded yet.
+
+A frame from macOS goes on a list of up to 256 and from there, on the driver's own thread, into a buffer of the window.
+A received frame is copied into a buffer of macOS and goes on a list of up to 1024, which `en0` gets once the driver's
+lock is free. A frame that finds its list full, or `en0`'s link down, is dropped, and counted, but for macOS's own
+frames while the link is down. `en0`'s link goes up when the driver has joined and the note about macOS's updates has
+come (USB console), and down when the driver loses the network or ends. `package/network/FrameList.h` and `LinkRule.h`
+hold these rules, and `scripts/ufs-cases/Frames.cpp` checks them at every build.
 
 `Host.cpp` reads `firmware/wcn7850_amss.bin`, `wcn7850_m3.bin` and `wcn7850_board-2.bin` from the GPU addon before the
 chip is powered, and refuses the start without one of them or with another sha256. The payload check asks for the three
-files with `tb321fu-wifi=4` to 7 and refuses them without. At every build `scripts/wifi-cases` runs 200000 steps on
+files with `tb321fu-wifi=4` to 8 and refuses them without. At every build `scripts/wifi-cases` runs 200000 steps on
 packets of `Mbuf.c` against plain copies, also with no memory left, and counts every buffer at the end. The same program
 runs `Scan.c` with networks, with none, with a scan that never ends, one that starts over and an interface that stays
-up.
+up, and `Frames.c` with 20000 frames each way. A second program runs `Join.c` through a join, a loss, a wrong key, no
+answer, no known network, a scan that never ends and a station that stops.
 
 `Kernel.cpp` runs the driver on two threads of its own under one lock: one for its start, tasks and whatever may sleep,
 one for the interrupt and the timeouts. Every wait of the driver ends within 30 s, and so does its start. The Wi-Fi
 thread ends the driver and turns the chip off when the start fails, a driver thread gives no sign for 10 s, the link is
-down for 3 s, the firmware crashes or a scan does not end. At 6 and 7 the same thread looks once a second for a new link
-state and tells `en0`, and after the scan it prints the interrupts, the fault words and the use of the window once more.
-`package/wifi/bsd/WindowPool.h` hands out the window's pages, and `scripts/ufs-cases/WindowPool.cpp` runs 200000 takes
-and gives at every build.
+down for 3 s, the firmware crashes, a scan does not end or the station stops. From 6 on the same thread looks once a
+second for a new link state and tells `en0`, and after the scan it prints the interrupts, the fault words and the use of
+the window once more. `package/wifi/bsd/WindowPool.h` hands out the window's pages, and
+`scripts/ufs-cases/WindowPool.cpp` runs 200000 takes and gives at every build.
 
 The driver must not print a network name, a hardware address or a key. `0002-no-network-names.patch` empties
 `ieee80211_print_essid`, the one function that prints a name. The build reads every message of the patched files,
-`Net.c` and `Scan.c` that is not debug output, about 650 calls, and refuses a text argument it does not know as
-harmless, a number whose name speaks of an address, a name or a key, and a file that turns debug output on. In the built
-objects `ether_sprintf` and `ieee80211_print_essid` may only return, with no call and no load.
+`Net.c`, `Scan.c`, `Frames.c` and `Join.c` that is not debug output, about 650 calls, and refuses a text argument it
+does not know as harmless, a number whose name speaks of an address, a name or a key, and a file that turns debug output
+on. In the built objects `ether_sprintf` and `ieee80211_print_essid` may only return, with no call and no load.
 
 `0001-ring-positions.patch` changes `qwz.c` and `if_qwz_pci.c`. The chip writes its place in each ring to memory, and
 the unchanged driver would follow a wrong place without end. The patch checks each place the driver follows. A place
@@ -1357,7 +1386,7 @@ From stage 6a the payload also carries `boot-shims.bin` of the trustcache artifa
 to 7x the machine that builds the boot images adds the tablet's GMU firmware to it from `.cache/firmware`, at 7j-first
 to 7x its SQE firmware too, at 7k-first to 7x its zap shader, at 7l-first to 7x the Metal bundle of the trustcache
 artifact as `GPUBundles/NativeAdrenoMetal.bundle/` with an empty `GPUBundles/NativeAdrenoMetal.publish`, at 7q-first to
-7x the touch controller's firmware, and with `tb321fu-wifi=4` to 7 the three files of the Wi-Fi chip, with UniXNU's
+7x the touch controller's firmware, and with `tb321fu-wifi=4` to 8 the three files of the Wi-Fi chip, with UniXNU's
 `scripts/addon-add-dir.py`; the CI addon carries no firmware, no bundle and no test script, and of the launchd jobs the
 log stream and the awake job alone. At 7y-first to `routine` the same machine also adds the login jobs, and at 7y-first
 to 7y-load the job of a kept store and its five test scripts, from `package`, and the stress program of the trustcache
@@ -1374,7 +1403,7 @@ require both, any of those with that file and `firmware/gen70900_sqe.fw`, also m
 at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`, also
 mode 644 at its pinned size and sha256; and at stages 7q-first to 7x, which require all four, any of those with the
 three files and `firmware/novatek_ts_boe_fw.bin`, the touch controller's firmware, also mode 644 at its pinned size and
-sha256. With `tb321fu-wifi=4` to 7 it also requires the three files of the Wi-Fi chip (Kernel). Stages 7u-first to 7x
+sha256. With `tb321fu-wifi=4` to 8 it also requires the three files of the Wi-Fi chip (Kernel). Stages 7u-first to 7x
 also require `tour/tour.txt`, the test script, with mode 644 and the bytes of `package/tour/tour.txt`, and every other
 stage refuses it. At those stages the check also compares the script's `full` and `small` marks with the times in
 `package/LaunchAgents/org.unixnu.tb321fu.tour.js`. Stages 7l-first to 7x also require
@@ -1514,7 +1543,7 @@ With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
-`tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-load alone carries `tb321fu-load=1`, with which the
+`tb321fu-wifi=1` to 8, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-load alone carries `tb321fu-load=1`, with which the
 kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry
 `fb-half-keep=0`, `tb321fu-app-protect=0` and `memory-outside=0` (Kernel), the first five also `tb321fu-kick=1`,
 `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0` and `tb321fu-memory-test=1` (Kernel),
@@ -1634,27 +1663,28 @@ The job leaves out messages that contain `GestureEventCollector` or `Invalid eve
 the job also prints a report, once a boot. A restart of the job before the report ends starts the report again. First
 come `tb321fu login log:` lines with the result of `log show` from 2 s before loginwindow started, then the lines of
 each process with their count: up to 120 each of loginwindow and opendirectoryd, up to 40 each of SecurityAgent, authd,
-securityd and keybagd. Lines of loginwindow and SecurityAgent later than 5 s into the stream are left out. A `tb321fu
-scale:` line gives the display scale job's result, or `no result` about 240 s after the stream started. `tb321fu modes:`
-lines give the number of display modes macOS lists and up to 64 of them, each with its points and pixels. `tb321fu
-displays:` lines give the display settings macOS saved, the first 12000 characters of each `com.apple.windowserver*`
-file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included, that the scale job makes. At
-most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:` line gives the result of the
-test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600 s with 3 to 6. With
-`tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`, for 7 s from 721 s
-of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines give, for each of the
-two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the samples of each call seen
-in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was in a call to a driver, or
-worked. When the swap thread is not in the sample, a line says so and the tree is the busiest thread's. A sampler that
-still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines from the boot up to then
-with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each, to `kern.tb321fu_note`,
-which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of them, 21 for the report
-with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, one of the awake job, up to
-40 of the waits at 70 and 100 s (Kernel) and up to 64 of the kept store's job (below), 59 in a boot that ends at 780 s,
-21 more with `tb321fu-dock=1`, up to 29 more with `tb321fu-tour=5` and up to 59 more with `tb321fu-load=1`, which the
-log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the
-scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain
-file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+securityd and keybagd. Lines of loginwindow and SecurityAgent later than 5 s into the stream are left out. A
+`tb321fu scale:` line gives the display scale job's result, or `no result` about 240 s after the stream started.
+`tb321fu modes:` lines give the number of display modes macOS lists and up to 64 of them, each with its points and
+pixels. `tb321fu displays:` lines give the display settings macOS saved, the first 12000 characters of each
+`com.apple.windowserver*` file as XML: those in `/Library/Preferences`, and a copy of the user's, `ByHost` included,
+that the scale job makes. At most 8 files of each are printed, and every cut has a line of its own. A `tb321fu tour:`
+line gives the result of the test script's job, `off` without `tb321fu-tour=`, or `no result` at 870 s of uptime, at 600
+s with 3 to 6. With `tb321fu-measure=1` the report also samples WindowServer and System Settings with `/usr/bin/sample`,
+for 7 s from 721 s of uptime on, the clock of the test script, in the script's third scroll. `tb321fu sample:` lines
+give, for each of the two, the call tree of WindowServer's swap thread or of the main thread, with the depth and the
+samples of each call seen in 7 of 700 or more, up to 300 or 150 lines, then for each thread the samples it waited, was
+in a call to a driver, or worked. When the swap thread is not in the sample, a line says so and the tree is the busiest
+thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2` the report reads the `nmv2-slow` lines
+from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
+to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
+them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, five of refused launches, two
+of the awake job, up to 40 of the waits at 70 and 100 s (Kernel) and up to 72 of the kept store's job (below), 67 in a
+boot that ends at 780 s and fewer with `tb321fu-load=1`, 21 more with `tb321fu-dock=1`, up to 29 more with
+`tb321fu-tour=5` and up to 59 more with `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180
+the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the test
+result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
+id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1732,11 +1762,11 @@ numbers and up to twelve kinds of the Dock's, without those of the library that 
 tiles, icons and addresses first, and six of the others: seconds, number, program, fixed text, and the error's domain
 and code. macOS hides most names in them, so a kind does not tell which tile it is about. The way each bookmark is
 resolved is therefore told apart by its messages: a `dock log: bookmarks` note gives the number of resolutions and of
-the different ways, that is sets of kinds of messages of the same thread and library in the 5 s after `STARTING
-RESOLUTION`. For the most common way and the three rarest a note gives how often it came, its number of kinds and its
-last three, and for a rarer one two more the kinds that it alone has and those it lacks, three of each. A rare way can
-be the tile that differs, but also a resolution cut short or other work of the library on the same thread. One that only
-lacks kinds may be cut short. With `tb321fu-tour=5` the job writes a page of its own to
+the different ways, that is sets of kinds of messages of the same thread and library in the 5 s after
+`STARTING RESOLUTION`. For the most common way and the three rarest a note gives how often it came, its number of kinds
+and its last three, and for a rarer one two more the kinds that it alone has and those it lacks, three of each. A rare
+way can be the tile that differs, but also a resolution cut short or other work of the library on the same thread. One
+that only lacks kinds may be cut short. With `tb321fu-tour=5` the job writes a page of its own to
 `/Users/Shared/tb321fu-page.html` and opens it in Safari at 410 s with `open` as the logged in user, not through the
 Dock. The page asks for no network and has three fields: a white square that moves on blue by CSS, a 2D canvas, green
 with a white square that moves, and a WebGL canvas, green when it works, red when Safari gives no WebGL or takes it
@@ -1808,29 +1838,35 @@ that path is there, whether macOS's default path is, where LaunchServices has Sa
 the default path leads, and the path the tile's bookmark holds and where it leads. When the script behind the note
 crashes, the note keeps what it had read, and the notes after it follow. `default` stands for the default path,
 `cryptex:` for `/System/Volumes/Preboot/Cryptexes/App`, and a path that is neither the system's nor Safari's own reads
-`elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group Containers` and `Library/Daemon
-Containers` of each user and of root with the list of the last start and notes how many are gone, have another inode or
-are new, with the names of the first two kinds, the errors and the folders read. The list is
+`elsewhere`. The job then compares the folders in `Library/Containers`, `Library/Group Containers` and
+`Library/Daemon Containers` of each user and of root with the list of the last start and notes how many are gone, have
+another inode or are new, with the names of the first two kinds, the errors and the folders read. The list is
 `/private/var/db/tb321fu-containers`, mode 600; a start whose folders gave an error or no entry leaves it as it is. Then
 it counts `usermanagerd`'s messages in the log of this boot about its persona file: how often it read the file, how
 often it could not, and how often it found no personas for a user and began to make new ones. The number of all its
 messages and the result of `log show` follow. With 0 for the first two and a result of 0 the log holds neither message,
 which does not show whether the file was read. Last at this time it notes how many of `containermanagerd`'s messages are
-about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. Reading the folders ends
-after 32 s at the latest and the log queries after 42 and 110 s. At 430 s of uptime, before the long scroll of
-`wide.txt`, it notes the space on Data again, the pages stored in and occupied by the compressor, the pages swapped in
-and out, the files of `/private/var/vm` with their size, and the ten programs that used the most CPU time since they
-started, added up by name. From 120 to 1980 s it reads every minute how many vnodes there are, how many of them are on
-the free list and how often one was cleared of its file since the start, deleted files included, with five readings to a
-note. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s, after the marks of `restart.txt`,
-for files over 64 MiB on Data that were written in this boot, at background priority and for 22 s at most. It notes
-their number, the result of `find`, which is not 0 when the search was stopped or could not read everything, and the
-space they take for each folder, down to the fourth level, with all users, `/private/var/folders` and `/private/tmp` as
-one folder each. The notes are written at most once in a boot: a job that launchd starts again writes none. With
-`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
-on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
-6 it restarts at 2010 s, when the menu of the test script did not. The package run checks that the job does nothing
-without one of those arguments.
+about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. It also notes what kind of
+name macOS gives a router with a DHCP request: a model name, one that holds the name of an account, or another. The name
+itself is not noted. Reading the folders ends after 32 s at the latest and the log queries after 42 and 110 s. At 430 s
+of uptime, before the long scroll of `wide.txt`, it notes the space on Data again, the pages stored in and occupied by
+the compressor, the pages swapped in and out, the files of `/private/var/vm` with their size, and the ten programs that
+used the most CPU time since they started, added up by name. From 120 to 1980 s it reads every minute how many vnodes
+there are, how many of them are on the free list and how often one was cleared of its file since the start, deleted
+files included, with five readings to a note. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at
+454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were written in this boot, at background
+priority and for 22 s at most. It notes their number, the result of `find`, which is not 0 when the search was stopped
+or could not read everything, and the space they take for each folder, down to the fourth level, with all users,
+`/private/var/folders` and `/private/tmp` as one folder each. At 180 s it asks macOS for a check for updates with
+`softwareupdate --background`. At 290 s it notes the state of the automatic check, how many other files hold update
+settings, and from the log of the update programs how many checks macOS refused as turned off, how many it refused for
+another or a hidden reason and how many it began. The first six kinds of these messages follow with their fixed text.
+With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it asks for no check. With `tb321fu-wifi=8` it
+also notes `lease yes` with the uptime of the first DHCP lease or, at 500 s, `lease no`, with no address. The notes are
+written at most once in a boot: a job that launchd starts again writes none. With `uefi-watchdog-hang=` it writes 8 GiB
+to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks
+for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with 6 it restarts at 2010 s, when the menu
+of the test script did not. The package run checks that the job does nothing without one of those arguments.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. Then eight
@@ -1863,8 +1899,16 @@ and there was a file, the job stops the Dock, removes the file again and kills t
 file `/private/var/db/tb321fu-dock-icons` on Data marks the removal as done. The mark is written only when a file was
 removed, none is left and the lookup of the Dock worked, so a start on an empty Data, one without Safari's `Info.plist`
 on the App volume and one with a file left leave the removal to the next start. The note `once, dock icons:` in the
-log's slots gives the bytes removed, the files left, the way and the mark, and a start with the mark writes none. Every
-addon of a package run carries the job, and stages 7p-first to 7x require it (Payload).
+log's slots gives the bytes removed, the files left, the way and the mark, and a start with the mark writes none. The
+same job turns macOS's automatic updates off once for each Data, since an update of macOS would replace the system this
+port is made for. It writes `false` to the six settings of `/Library/Preferences/com.apple.SoftwareUpdate.plist`: check,
+download, installs of macOS, of critical updates, of configuration data and of Background Security Improvements. macOS
+shows its update settings in System Settings, and one turned on there later stays on. The file
+`/private/var/db/tb321fu-updates` marks this as done. A setting that is missing at a later start is turned off again
+alone. Every start reads the six values from the file and notes `once, updates read:` with them. With `tb321fu-wifi=8`
+the kernel takes `en0`'s link up after a join only once this note is there (Kernel). When a value could not be turned
+off, the note begins `once, updates not read:` and the link stays down. Every addon of a package run carries the job,
+and stages 7p-first to 7x require it (Payload).
 
 ## Boot image
 

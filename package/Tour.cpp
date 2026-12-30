@@ -32,6 +32,7 @@ extern "C" bool native_tb321fu_tour_framed(void);
 extern "C" uint32_t native_tb321fu_touch_reports(void);
 extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
+extern "C" void native_wifi_updates_read(void);
 extern "C" void native_tb321fu_tasks_held(const char *when);
 extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
@@ -382,10 +383,15 @@ uint32_t native_tb321fu_mark_row_read(uint32_t index, char *row, size_t bytes)
     return all;
 }
 
+static const char kUpdatesRead[] = "once, updates read: ";
+
 int native_tb321fu_note(const char *text)
 {
     if (!text[0]) {
         return EINVAL;
+    }
+    if (!strncmp(text, kUpdatesRead, sizeof(kUpdatesRead) - 1)) {
+        native_wifi_updates_read();
     }
     if (!native_tb321fu_rows) {
         printf("tb321fu note: %s\n", text);
