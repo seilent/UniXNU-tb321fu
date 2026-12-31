@@ -1645,20 +1645,22 @@ console), and no other stage takes that value. 7y-restart may carry `tb321fu-log
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-restart and
 `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and 7y-restart with 8 also
-`tb321fu-xprotect=1` (USB console). 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs the
-load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry `fb-half-keep=0`,
-`fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the
-first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and
-`tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry
-`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
-is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
-from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
-stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
-check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
-kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
-`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
-(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
-`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`tb321fu-xprotect=1` (USB console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds
+(USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`,
+`tb321fu-dock`, `tb321fu-stress` and `tb321fu-xprotect`. 7y-load alone carries `tb321fu-load=1`, with which the kept
+store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry
+`fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
+`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
+`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
+(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
+`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
+other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
+tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
+could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
+7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
+`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
+and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
+builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1786,10 +1788,10 @@ bypass, five of refused launches, up to 18 of processes that ended (Kernel), thr
 waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 in a boot that ends at 780 s and fewer
 with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
 with `tb321fu-dock=1`, 5 more with `tb321fu-xprotect=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with
-`tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads
-four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and
-1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints printable
-ASCII only.
+`tb321fu-load=1`, and with `tb321fu-long=` 18 of the job in place of the 86, or up to 85 with `tb321fu-wifi=8`, which
+the log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's,
+the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a
+plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1837,7 +1839,8 @@ runner, finds its own window in the window list and a small one of its own at th
 own at 399, 219, looks up that System Settings takes the address of the page, and runs the job there as at login, where
 it has to write `off` within 2 s.
 
-One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `6`. It adds a line with the
+One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `6` or with `tb321fu-long=`.
+It adds a line with the
 boot's number and session id to `/Users/Shared/tb321fu-kept` and prints all of them, the swap files, the local snapshots
 and what macOS holds about the port's jobs as background items as `tb321fu kept:` lines. At 110 s of uptime it looks in
 `/Library/Logs/DiagnosticReports` for macOS's reports of a shutdown that stalled (`shutdown_stall*`) and of a hang
@@ -2007,8 +2010,25 @@ shows the other variables of that process at all. An image for this argument nee
 takes `tour/ends.txt` as its `wide.txt`, which only takes a picture before and after each step. The job restarts at 570
 s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from
 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780
-s, with 6 it restarts at 1570 s, when the menu of the test script did not. The package run checks that the job does
-nothing without one of those arguments.
+s, with 6 it restarts at 1570 s, when the menu of the test script did not. With `tb321fu-long=` it restarts at that
+time. The package run checks that the job does nothing without one of those arguments.
+
+With `tb321fu-long=3600` or `4500` the job only watches the desktop and does nothing on the screen, and none of the
+notes above are written unless named here. Every 300 s and once more 180 s before the end it notes the free memory, the
+memory of files, the compressed memory, what was swapped out, the swap in use, the crash reports of this boot, the
+hottest CPU or GPU sensor, the load, the bytes written to the disk, the space on Data, and the minutes WindowServer kept
+its process id. The battery is not in it, since macOS has no driver for it. The last time it also notes the slid pages
+of the shared cache, the pages of the compressor, the files of `/private/var/vm` and the CPU time by program as above.
+With `tb321fu-wifi=8` it reads the link of `en0` every 5 s and notes each of the first 12 changes with its uptime. A
+drop of less than 5 s can be missed here, but the driver notes each join and each loss by itself. A second note every
+300 s has the link, how often it went up and down and when it last did, the lease with its length and the time of day it
+began, the frames, errors and bytes of `en0`, and the number and size of new files in the folders for assets and
+updates. Every 900 s and at the last note it takes one reading of `nettop` and notes the traffic by program, of the
+connections open at each such reading, and the downloads of assets and the updates since the time before. Two such spans
+can share up to 70 s. At the end it calls `shutdown -r now`, and 190 s later `reboot -q` if macOS is still up. No
+deadline of the kernel runs beside it. A second process of the job, which starts first and reads no clock, calls
+`reboot -q` 400 s after that many seconds of its own. Its own process group keeps this process alive when the job dies,
+which launchd then starts again.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25

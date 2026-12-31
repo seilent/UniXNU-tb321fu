@@ -458,6 +458,12 @@ jobs:
               listed = {**up[-1], 'tb321fu-xprotect': '1'}
               (right if stage == '7y-restart' else wrong).append(listed)
               wrong += [{**listed, 'tb321fu-xprotect': '0'}, {**listed, 'tb321fu-wifi': '7'}, {**given, 'tb321fu-xprotect': '1'}]
+              bare = {key: given[key] for key in given if key != 'tb321fu-tour'}
+              rest = {**bare, 'autoreset': '0', 'tb321fu-long': '3600'}
+              (right if stage == '7y-restart' else wrong).extend(
+                  [rest, {**rest, 'tb321fu-long': '4500', 'tb321fu-wifi': '8', 'tb321fu-touch-reset': '300'}])
+              wrong += [{**rest, 'tb321fu-long': '7200'}, {**rest, 'autoreset': '1200'}, {**rest, 'tb321fu-tour': '3'}]
+              wrong += [{**rest, 'tb321fu-wifi': '8', name: '1'} for name in check.LONG_WITHOUT]
               (right if stage in check.TURN_STAGES else wrong).extend({**given, 'fb-turn': turn} for turn in ('1', '3'))
               wrong += [{**given, 'fb-turn': turn} for turn in ('0', '2')]
               safari = {**given, 'tb321fu-tour': '5'}
@@ -1257,10 +1263,11 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note update_count asset_note lease_note traffic_sums traffic_notes port_note xprotect_note \
+            size_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums \
+            traffic_read traffic_notes port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note net_note \
             vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
-          done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
+          done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#; s#/private/var/db/tb321fu-fresh#$work/fresh#
             s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g
             s#/Library/Application Support/com.apple.idleassetsd#$work/idle#
             s#/Users/\*/Library/'Application Support/com.apple.wallpaper'#$work/idle#" >"$work/notes.sh"
@@ -1285,6 +1292,45 @@ jobs:
           grep -Fqx 'kern.tb321fu_note=kept, hw.memsize, hw.memsize_usable, hw.physmem, hw.usermem, wire limit, swap: 41,2' "$work/notes"
           grep -Eqx 'kern\.tb321fu_note=kept, memory shown by macOS: [0-9.]+ [GT]B' "$work/notes"
           rm "$work/notes"
+          up=$(sh -c '. "$1"; echo "$(($(date +%s) - $(uptime_boot)))"' notes "$work/notes.sh")
+          printf '%s\n' 'up 40' 'down 900' 'up 925' >"$work/links"
+          NOTES=$work/notes boot=0 links=$work/links \
+            sh -c '. "$1"; wait_long "$2"; long_note; net_note' notes "$work/notes.sh" "$((up + 3))"
+          cat "$work/notes"
+          [ "$(grep -c . "$work/notes")" = 2 ]
+          now=$(sed -n '1s/.*kept, long, \([0-9]*\) s: .*/\1/p' "$work/notes")
+          [ "$now" -ge "$((up + 3))" ]
+          [ "$now" -lt "$((up + 60))" ]
+          grep -Eqx "kern\.tb321fu_note=kept, long, $now s: MiB free [0-9]+, of files [1-9][0-9]*, compressed [0-9]+, $(
+            )swapped out [0-9]+, swap used [^;]*; crash reports [0-9]+; hottest 4\.1 C; load [^;]*; $(
+            )MiB written ([1-9][0-9]*|not known), [1-9][0-9]* used, [1-9][0-9]* free; WindowServer 41 min" "$work/notes"
+          grep -Eqx "kern\.tb321fu_note=kept, long, $now s: link of en0 (up|down), up 2 times, last at 925 s, $(
+            )down 1 times, last at 900 s; lease (no|yes, [0-9]+ s from [0-9:]*); $(
+            )(in [0-9]+ frames, [0-9]+ errors, [0-9]+ KiB, out [0-9]+ frames, [0-9]+ errors, [0-9]+ KiB)?; $(
+            )assets, find rc [0-9]+, new files [0-9]+, [0-9]+ MiB, errors [0-9]+; $(
+            )updates, new files over 1 MiB [0-9]+, folders not read [0-9]+" "$work/notes"
+          rm "$work/notes"
+          { sed 's#/bin/sleep#sleep#; s/link=$(link_read)/turn=$((turn + 1)) link=$(sed -n "${turn}p" "$READS")/' "$work/notes.sh"
+            echo 'sleep() { [ "$turn" -lt 4 ] || exit 0; }; clock_again() { :; }; link_notes'; } >"$work/links.sh"
+          [ "$(grep -Fc 'turn=$((turn + 1))' "$work/links.sh")" = 1 ]
+          printf '%s\n' down up up down >"$work/reads"
+          : >"$work/links"
+          NOTES=$work/notes boot=0 turn=0 links=$work/links READS=$work/reads sh "$work/links.sh"
+          cat "$work/notes"
+          [ "$(cut -d' ' -f1 "$work/links" | paste -s -d , -)" = up,down ]
+          [ "$(grep -Ecx 'kern\.tb321fu_note=kept, long, link of en0 (up|down) at [0-9]+ s' "$work/notes")" = 2 ]
+          rm "$work/notes"
+          { echo 'say() { :; }'
+            sed -n '/^end_guard() {$/,/^}$/p' device/package/kept/kept.sh | sed "s#/sbin/reboot#echo reboot >>$work/guard#"
+            echo 'end_guard; ps -o pgid= -p "$!"; echo "$!"; case $- in *m*) echo left on ;; esac'; } >"$work/guard.sh"
+          rm -f "$work/guard"
+          last=-395 sh "$work/guard.sh" </dev/null >"$work/groups"
+          cat "$work/groups"
+          [ "$(sed -n 1p "$work/groups" | tr -d ' ')" = "$(sed -n 2p "$work/groups")" ]
+          [ "$(grep -c . "$work/groups")" = 2 ]
+          [ ! -e "$work/guard" ]
+          sleep 8
+          [ "$(cat "$work/guard")" = 'reboot -q' ]
           NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; name_note; lease_note 1' notes "$work/notes.sh"
           cat "$work/notes"
           [ "$(grep -c . "$work/notes")" = 2 ]
@@ -1357,6 +1403,8 @@ jobs:
           NOTES=$work/live-notes boot=$(date -v-2M +%s) sh -c '. "$1"; asset_note' notes "$work/assets.sh"
           tail -n 4 "$work/live-notes" | tee /dev/stderr |
             grep -E 'assets to [0-9]+ s: log show rc (0|137|143), reader rc 0, .*; downloads begun [0-9]+ by the service' >/dev/null
+          NOTES=$work/live-notes boot=$(date -v-2M +%s) from=60 sh -c '. "$1"; asset_note' notes "$work/assets.sh"
+          tail -n 4 "$work/live-notes" | grep -E 'kept, assets from 60 to 1[2-9][0-9] s: log show rc (0|137|143), reader rc 0, ' >/dev/null
           row() {
             NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
             tail -n 1 "$work/notes"

@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) "
-last=780
+last=780 long=
 case $arguments in
 *" tb321fu-tour=2 "*) ends= ;;
 *" tb321fu-tour=3 "* | *" tb321fu-tour=5 "*) ends=-r ;;
 *" tb321fu-tour=4 "*) ends=-h ;;
 *" tb321fu-tour=6 "*) ends=-r last=1570 ;;
+*" tb321fu-long=3600 "*) ends=-r last=3600 long=yes ;;
+*" tb321fu-long=4500 "*) ends=-r last=4500 long=yes ;;
 *) exit 0 ;;
 esac
 case $arguments in *" tb321fu-desk-end=1 "*) last=570 ;; esac
@@ -1036,17 +1038,21 @@ update_note() {
     update_count . 60 20
 }
 
-update_count() {
-    said=/private/var/db/tb321fu-updates-said
-    /bin/rm -f "$said" "$said.text"
-    since=$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
-    large=$(/usr/bin/find /Library/Updates /System/Library/AssetsV2/downloadDir /System/Library/AssetsV2/*SoftwareUpdate* \
-        /System/Library/AssetsV2/*RecoveryOSUpdate* /System/Library/AssetsV2/*Splat* -type f -size +2048 -newerct "$since" \
+large_files() {
+    /usr/bin/find /Library/Updates /System/Library/AssetsV2/downloadDir /System/Library/AssetsV2/*SoftwareUpdate* \
+        /System/Library/AssetsV2/*RecoveryOSUpdate* /System/Library/AssetsV2/*Splat* -type f -size +2048 -newerct "$1" \
         ! -name '*.xml' ! -path '*Documentation*' ! -path '*SoftwareUpdateConfiguration*' 2>&1 | /usr/bin/awk '
             /^find: .*No such file/ { next }
             /^find: / { errors++; next }
             { large++ }
-            END { print large + 0 ", folders not read " errors + 0 }')
+            END { print large + 0 ", folders not read " errors + 0 }'
+}
+
+update_count() {
+    said=/private/var/db/tb321fu-updates-said
+    /bin/rm -f "$said" "$said.text"
+    since=$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
+    large=$(large_files "$since")
     (umask 077 && exec /usr/bin/log show --info --debug --start "$since" --style ndjson \
         --predicate "process IN {'softwareupdated', 'suhelperd', 'SoftwareUpdateNotificationManager', $(
             )'SoftwareUpdateConfigData', 'installd', 'system_installd'}" >"$said" 2>&1) &
@@ -1083,24 +1089,32 @@ update_count() {
             tell("kinds", kinds(own), 6)
         }' "$said" "$boot" >"$said.text" 2>&1) &
     bounded "$!" "$3"
-    note "updates to $until s: log show rc $rc, reader rc $?, new files over 1 MiB $large"
+    note "updates ${from:+from $from }to $until s: log show rc $rc, reader rc $?, new files over 1 MiB $large"
     /usr/bin/sed -n "/^+ $1/s/^+ //p" "$said.text" | while IFS= read -r line; do note "updates: $line"; done
     /bin/rm -f "$said" "$said.text"
+}
+
+fresh_files() {
+    (umask 077 && exec /usr/bin/find /System/Library/AssetsV2/ '/Library/Application Support/com.apple.idleassetsd' \
+        /Users/*/Library/'Application Support/com.apple.wallpaper' -type f -newerBt "$1" \
+        -exec /usr/bin/stat -f 'size %z %N' {} + >"$said" 2>&1) &
+    bounded "$!" 15
+}
+
+fresh_sums() {
+    /usr/bin/awk '
+        $1 == "size" { files++; bytes += $2; next }
+        /No such file/ { next }
+        { errors++ }
+        END { printf "%d, %d MiB, errors %d", files, bytes / 1048576, errors }' "$said"
 }
 
 asset_note() {
     said=/private/var/db/tb321fu-assets-said
     /bin/rm -f "$said" "$said.text"
-    since=$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
-    (umask 077 && exec /usr/bin/find /System/Library/AssetsV2/ '/Library/Application Support/com.apple.idleassetsd' \
-        /Users/*/Library/'Application Support/com.apple.wallpaper' -type f -newerBt "$since" \
-        -exec /usr/bin/stat -f 'size %z %N' {} + >"$said" 2>&1) &
-    bounded "$!" 15
-    fresh="find rc $?, new files $(/usr/bin/awk '
-        $1 == "size" { files++; bytes += $2; next }
-        /No such file/ { next }
-        { errors++ }
-        END { printf "%d, %d MiB, errors %d", files, bytes / 1048576, errors }' "$said")"
+    since=$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
+    fresh_files "$since"
+    fresh="find rc $?, new files $(fresh_sums)"
     disk=$(/usr/bin/awk '
         $1 == "size" && match($0, /com_apple_MobileAsset_[A-Za-z0-9_-]+/) {
             used[substr($0, RSTART + 22, RLENGTH - 22)] += $2 }
@@ -1191,12 +1205,12 @@ asset_note() {
                     last("Siri IE is now: ", /wants assets: (\d+)/)}`)
         }' "$said" "$boot" "$disk" >"$said.text" 2>&1) &
     bounded "$!" 10
-    note "assets to $until s: log show rc $rc, reader rc $?, $fresh; $(
+    note "assets ${from:+from $from }to $until s: log show rc $rc, reader rc $?, $fresh; $(
         /usr/bin/sed -n 's/^+ //p' "$said.text")"
     others=$(/usr/bin/sed -n 's/^: //p' "$said.text")
-    note "other downloads to $until s: ${others:-not read}"
+    note "other downloads ${from:+from $from }to $until s: ${others:-not read}"
     /usr/bin/sed -n 's/^= //p' "$said.text" | while IFS= read -r line; do
-        note "asset kinds to $until s, begun, lists, bytes, done, KiB: $line"
+        note "asset kinds ${from:+from $from }to $until s, begun, lists, bytes, done, KiB: $line"
     done
     /bin/rm -f "$said" "$said.text"
 }
@@ -1238,6 +1252,11 @@ traffic_sums() {
         }' "$said")"
 }
 
+traffic_read() {
+    /usr/bin/nettop -P -x -n -t external -L 1 -J bytes_in,bytes_out >>"$said" 2>/dev/null </dev/null &
+    bounded "$!" 10
+}
+
 traffic_notes() {
     said=/private/var/db/tb321fu-traffic
     if [ ! -x /usr/bin/nettop ]; then
@@ -1248,8 +1267,7 @@ traffic_notes() {
     (umask 077 && : >"$said")
     for at in 75 525; do
         while [ "$(($(/bin/date +%s) - boot))" -lt "$at" ]; do
-            /usr/bin/nettop -P -x -n -t external -L 1 -J bytes_in,bytes_out >>"$said" 2>/dev/null </dev/null &
-            bounded "$!" 10
+            traffic_read
             /bin/sleep 4
         done
         traffic_sums
@@ -1435,7 +1453,142 @@ wait_until() {
     done
 }
 
-boot=$(uptime_boot)
+end_guard() {
+    set -m
+    {
+        until /bin/sleep "$((last + 400))"; do
+            /bin/sleep 1
+        done
+        say "still up 400 s after $last s, reboot now" &
+        /sbin/reboot -q
+    } &
+    set +m
+}
+
+uptime_age() {
+    exec /usr/bin/osascript -l JavaScript -e 'ObjC.import("Foundation")
+        Math.round($.NSProcessInfo.processInfo.systemUptime)'
+}
+
+clock_again() {
+    told=$(uptime_age & bounded "$!" 20)
+    case $told in '' | *[!0-9]*) return 1 ;; esac
+    age=$told boot=$(($(/bin/date +%s) - told))
+}
+
+wait_long() {
+    while :; do
+        left=20
+        if clock_again; then
+            left=$(($1 - age))
+            [ "$left" -gt 0 ] || return 0
+        fi
+        /bin/sleep "$((left < 300 ? left : 300))"
+    done
+}
+
+link_read() {
+    if /sbin/ifconfig en0 2>/dev/null | /usr/bin/grep 'status: active' >/dev/null; then echo up; else echo down; fi
+}
+
+link_notes() {
+    was=$(/usr/bin/tail -n 1 "$links")
+    was=${was%% *}
+    was=${was:-down}
+    while :; do
+        link=$(link_read)
+        if [ "$link" != "$was" ]; then
+            clock_again
+            at=$(($(/bin/date +%s) - boot)) was=$link
+            echo "$link $at" >>"$links"
+            [ "$(/usr/bin/grep -c . "$links")" -gt 12 ] || note "long, link of en0 $link at $at s"
+        fi
+        /bin/sleep 5
+    done
+}
+
+long_note() {
+    now=$(($(/bin/date +%s) - boot)) since=$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')
+    note "long, $now s: MiB $(/usr/bin/vm_stat | /usr/bin/awk -F: '
+        match($0, /page size of [0-9]+/) { size = substr($0, RSTART + 13, RLENGTH - 13) / 1048576 }
+        { gsub(/[ .]/, "", $2) }
+        /^Pages free/ { free = $2 }
+        /^File-backed/ { files = $2 }
+        /^Pages occupied by compressor/ { packed = $2 }
+        /^Swapouts/ { out = $2 }
+        END { printf "free %d, of files %d, compressed %d, swapped out %d", free * size, files * size, packed * size,
+                  out * size }'), swap used $(/usr/sbin/sysctl -n vm.swapusage |
+        /usr/bin/sed -n 's/.*used = \([^ ]*\).*/\1/p'); crash reports $(/usr/bin/find /Library/Logs/DiagnosticReports \
+        /Users/*/Library/Logs/DiagnosticReports -name '*.ips' -newermt "$since" 2>/dev/null |
+        /usr/bin/grep -c .); hottest $(/usr/sbin/sysctl -n kern.tb321fu_heat |
+        /usr/bin/awk 'NR == 1 { printf "%.1f", $1 / 10 }') C; load $(/usr/sbin/sysctl -n vm.loadavg |
+        /usr/bin/awk '{ print $3; exit }'); MiB written $(/usr/sbin/ioreg -rc IOBlockStorageDriver -d 1 -w 0 | /usr/bin/awk '
+        match($0, /"Bytes \(Write\)"=[0-9]+/) {
+            bytes = substr($0, RSTART + 16, RLENGTH - 16) + 0
+            if (!found++ || bytes > most) most = bytes }
+        END { print found ? int(most / 1048576) : "not known" }'), $(/bin/df -m /private/var | /usr/bin/awk '
+        NR == 2 { print $3 " used, " $4 " free" }'); WindowServer $(/usr/sbin/sysctl -n kern.tb321fu_beat |
+        /usr/bin/sed -n 1p) min"
+}
+
+net_note() {
+    said=/private/var/db/tb321fu-fresh
+    fresh_files "$since"
+    rc=$?
+    lease=$(/usr/sbin/ipconfig getoption en0 lease_time 2>/dev/null)
+    case $lease in
+    '' | *[!0-9]*) lease=no ;;
+    *) lease="yes, $lease s from $(/usr/sbin/ipconfig getsummary en0 2>/dev/null |
+        /usr/bin/sed -n 's/^ *LeaseStartTime : .* \([0-9][0-9:]*\)$/\1/p' | /usr/bin/sed -n 1p)" ;;
+    esac
+    note "long, $now s: link of en0 $(link_read), $(/usr/bin/awk '
+        { times[$1]++; last[$1] = $2 }
+        END { printf "up %d times%s, down %d times%s", times["up"], times["up"] ? ", last at " last["up"] " s" : "",
+                  times["down"], times["down"] ? ", last at " last["down"] " s" : "" }' "$links"); lease $lease; $(
+        /usr/sbin/netstat -I en0 -b -n 2>/dev/null | /usr/bin/awk '
+        $3 ~ /^<Link/ { printf "in %d frames, %d errors, %d KiB, out %d frames, %d errors, %d KiB", $(NF - 6), $(NF - 5),
+                            $(NF - 4) / 1024, $(NF - 3), $(NF - 2), $(NF - 1) / 1024; exit }'); assets, find rc $rc, new files $(
+        fresh_sums); updates, new files over 1 MiB $(large_files "$since")"
+    /bin/rm -f "$said"
+}
+
+net_counts() {
+    begun=$(($(/bin/date +%s) - boot)) said=$traffic
+    traffic_read
+    traffic_sums
+    asset_note
+    update_count downloads 40 10
+    from=$begun
+}
+
+long_notes() {
+    at=$((age / 300 * 300 + 300)) net=
+    case $arguments in *" tb321fu-wifi=8 "*) net=yes ;; esac
+    while [ "$at" -lt "$((last - 180))" ]; do
+        wait_long "$at"
+        long_note
+        if [ -n "$net" ]; then
+            net_note
+            [ $((at % 900)) != 0 ] || net_counts
+        fi
+        at=$((at + 300))
+    done
+    wait_long "$((last - 180))"
+    long_note
+    [ -z "$net" ] || net_note
+    memory_notes
+    [ -z "$net" ] || net_counts
+}
+
+if [ -n "$long" ]; then
+    end_guard
+    trap 'exit 1' EXIT
+    until clock_again; do
+        /bin/sleep 20
+    done
+else
+    boot=$(uptime_boot)
+fi
 case $boot in
 '' | *[!0-9]*)
     say 'no uptime'
@@ -1460,7 +1613,13 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     { item = item $0 "\n" }
     END { if (item ~ /tb321fu/) printf "%s", item }' | /usr/bin/head -n 160 |
     while IFS= read -r line; do say "items $line"; done &
-if [ -z "$noted" ]; then
+if [ -n "$long" ]; then
+    links=/private/var/db/tb321fu-links traffic=/private/var/db/tb321fu-traffic
+    [ -n "$noted" ] || /bin/rm -f "$links" "$traffic"
+    (umask 077 && : >>"$links" && : >>"$traffic")
+    long_notes &
+    case $arguments in *" tb321fu-wifi=8 "*) link_notes & ;; esac
+elif [ -z "$noted" ]; then
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-desk-end=1 "*) desk_end & ;; esac
@@ -1552,7 +1711,16 @@ case $arguments in
     say "awake at 500 s, beats $(/usr/sbin/sysctl -n kern.tb321fu_beat)"
     ;;
 esac
-if [ -n "$ends" ]; then
+if [ -n "$long" ]; then
+    wait_long "$last"
+    say "$last s are over, shutdown $ends now" &
+    /sbin/shutdown "$ends" now &
+    /bin/sleep 180
+    say 'still up 180 s after the shutdown was asked, reboot now' &
+    /bin/sync &
+    /bin/sleep 10
+    /sbin/reboot -q
+elif [ -n "$ends" ]; then
     wait_until "$last"
     say "still up at $(($(/bin/date +%s) - boot)) s, shutdown $ends now"
     /sbin/shutdown "$ends" now
