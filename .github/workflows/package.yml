@@ -1257,8 +1257,8 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note update_count asset_note lease_note port_note xprotect_note vnode_notes desk_note \
-            desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
+            size_note name_note update_ask update_note update_count asset_note lease_note traffic_sums traffic_notes port_note xprotect_note \
+            vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#
             s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g
@@ -1355,7 +1355,7 @@ jobs:
             s#/usr/bin/log show#sh $work/log#; s#bounded \"\$!\" 108#bounded \"\$!\" 3#" "$work/notes.sh"
           sed "s#sh $work/log#/usr/bin/log show#" "$work/notes.sh" >"$work/assets.sh"
           NOTES=$work/live-notes boot=$(date -v-2M +%s) sh -c '. "$1"; asset_note' notes "$work/assets.sh"
-          tail -n 2 "$work/live-notes" | tee /dev/stderr |
+          tail -n 4 "$work/live-notes" | tee /dev/stderr |
             grep -E 'assets to [0-9]+ s: log show rc (0|137|143), reader rc 0, .*; downloads begun [0-9]+ by the service' >/dev/null
           row() {
             NOTES=$work/notes boot=$(date -v-5M +%s) sh -c '. "$1"; '"$1" notes "$work/notes.sh"
@@ -1376,6 +1376,24 @@ jobs:
           grep -Eqx "$rows TCP, lsof rc [01]: ${ports}47111([ ,].*)?" "$work/live-ports"
           grep -Eqx "$rows UDP, lsof rc [01]: ${ports}47112([ ,].*)?" "$work/live-ports"
           [ "$(grep -c 47113 "$work/live-ports" || true)" = 0 ]
+          sudo perl -e 'alarm 30; exec @ARGV' /usr/bin/nettop -P -x -n -t external -L 2 -s 1 -J bytes_in,bytes_out >"$work/nettop" || true
+          sed -n 1,8p "$work/nettop"
+          curl -sS --limit-rate 2k --max-time 25 -o /dev/null https://github.com/ 2>/dev/null &
+          process=$!
+          sudo env NOTES="$work/live-notes" boot=$(($(date +%s) - 505)) sh -c '. "$1"; traffic_notes' notes "$work/assets.sh"
+          kill "$process" 2>/dev/null || true
+          tail -n 2 "$work/live-notes" | tee "$work/live-traffic"
+          rows='kern\.tb321fu_note=kept, traffic to [0-9]+ s, KiB in and out: (en0 [0-9]+ [0-9]+)?;'
+          [ "$(grep -Ec "$rows [0-9]+ samples, [0-9]+ programs" "$work/live-traffic")" = 2 ]
+          tail -n 1 "$work/live-traffic" | grep -Ex "$rows [1-9][0-9]* samples, [1-9][0-9]* programs: [^,;]+ [0-9]+ [0-9]+(, [^,;]+ [0-9]+ [0-9]+)*" >/dev/null
+          printf '%s\n' ,bytes_in,bytes_out, launchd.1,0,0, mobileassetd.210,1000,2000, 'two words.7,10,0,' ,bytes_in,bytes_out, \
+            mobileassetd.210,5000,2000, 'two words.7,4,0,' ,bytes_in,bytes_out, mobileassetd.210,5000,2100, 11:02:33.5,9,9, \
+            'two words.7,3000,0,' mobileassetd.900,100,0, 'tcp6 fe80::1.5<->fe80::2.443,9,9,' >"$work/traffic"
+          echo 'echo "en0 1500 <Link#4> 02:00:00:00:00:01 9 0 20480 9 0 10240 0"' >"$work/netstat"
+          sed "s#/usr/sbin/netstat#sh $work/netstat#" "$work/notes.sh" >"$work/sums.sh"
+          NOTES=$work/notes boot=$(date -v-75S +%s) said=$work/traffic sh -c '. "$1"; traffic_sums' notes "$work/sums.sh"
+          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s,/,/')" = "kern.tb321fu_note=kept, traffic, KiB in and out: en0 20 10; $(
+            )3 samples, 2 programs: mobileassetd 5 3, two words 3 0" ]
           printf '%s\n' "printf '%s\\n' p1 cone f3 PTCP 'n*:22' f4 PTCP 'n[::]:22' f5 PTCP 'n10.0.0.2:22->10.0.0.9:4' \\" \
             "  f6 PUDP 'n*:*' f7 PUDP 'n*:5353' p2 'ctwo words' f3 PTCP 'n127.0.0.1:631' f4 PTCP 'n[::1]:631' \\" \
             "  f5 PTCP 'n10.0.0.2:7000' f6 PTCP 'n*:7001' f7 PUDP 'n10.0.0.2:68->10.0.0.9:67' f8 PICMP 'n*:1'" >"$work/lsof"
@@ -1748,8 +1766,9 @@ jobs:
             echo LOG
           } >"$work/log"
           rm "$work/notes"
-          mkdir -p "$work/updates" "$work/assets/MacSoftwareUpdate"
+          mkdir -p "$work/updates" "$work/assets/MacSoftwareUpdate" "$work/assets/com_apple_MobileAsset_VoiceServices_CustomVoice/a"
           dd if=/dev/zero of="$work/assets/MacSoftwareUpdate/large" bs=1048576 count=2 2>/dev/null
+          dd if=/dev/zero of="$work/assets/com_apple_MobileAsset_VoiceServices_CustomVoice/a/small" bs=1024 count=3 2>/dev/null
           echo small >"$work/updates/index.plist"
           export TZ=UTC
           NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
@@ -1787,6 +1806,14 @@ jobs:
             logged 49 "$daemon" '[Progress]: Forwarding progress(first event) | ' Ann "$type"
             logged 50 "$service" '[Manager]: Download for task completed successfully(Skipping move) | ' Ann "$type"
             logged 51 "$daemon" 'Catalog Download Started with taskID: ' 7 "$type"
+            voice=com_apple_MobileAsset_VoiceServices_CustomVoice within='[StartDownload]: The in process download taskID is: '
+            logged 51 "$daemon" "$within" "3 and url is: https://one.example/$voice/$voice.xml and x. task $voice.xml.b" "$type"
+            logged 51 "$daemon" "$within" "4 and url is: https://one.example/$voice/a.zip and x. task $voice.0a.b" "$type"
+            for from in "$daemon" "$service"; do
+              logged 52 "$from" '[Progress]: Forwarding progress(first event) | ' "TaskDescriptor:$voice.0a.b | Session:x" "$type"
+            done
+            logged 52 "$daemon" 'Download process complete for: ' "$voice.0a.b, with 0. task x" "$type"
+            logged 52 "$daemon" 'Download process complete for: ' "com_apple_MobileAsset_Font7.0c, with 24. task x" "$type"
             logged 44 "$daemon" 'Background updates ' 'are allowed' '%{public}s allowed'
             logged 52 "$daemon" '[SU_PREFS] Background updates are ' 'not allowed' "$type"
             logged 53 /usr/libexec/one 'Cannot download ' 'Ann Ann unless the download is user-initiated (x).' \
@@ -1811,13 +1838,15 @@ jobs:
           export TZ=UTC
           NOTES=$work/notes boot=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-29 12:00:00' +%s) \
             sh -c '. "$1"; asset_note' notes "$work/notes.sh"
-          tail -n 2 "$work/notes"
-          [ "$(tail -n 2 "$work/notes" | sed -n '1s/ to [0-9]* s:/:/p')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 1, $(
-            )2 MiB, errors 0; downloads begun 1 by the service, 1 by mobileassetd; service with bytes 1, done 1, lists 1; $(
-            )background updates not allowed, refused by the settings 1; types 2, Font7 x2, Siri-One x1" ]
-          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s:/:/')" = "kern.tb321fu_note=kept, other downloads: wallpaper videos $(
+          tail -n 3 "$work/notes"
+          [ "$(tail -n 3 "$work/notes" | sed -n '1s/ to [0-9]* s:/:/p')" = "kern.tb321fu_note=kept, assets: log show rc 0, reader rc 0, find rc 1, new files 2, $(
+            )2 MiB, errors 0; downloads begun 1 by the service, 1 by mobileassetd; service with bytes 2, done 1, lists 1; $(
+            )background updates not allowed, refused by the settings 1; kinds 4" ]
+          [ "$(tail -n 2 "$work/notes" | sed -n '1s/ to [0-9]* s:/:/p')" = "kern.tb321fu_note=kept, other downloads: wallpaper videos $(
             )begun 1, done 1, refused 1; XProtect picked 1, done 1, refused 1; triald needs 1, done 1; Siri enabled 0, $(
             )Apple Intelligence wants assets 1" ]
+          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s,/,/')" = "kern.tb321fu_note=kept, asset kinds, begun, lists, bytes, done, KiB: $(
+            )VoiceServices.CustomVoice 0 1 1 1 3; no kind 0 0 2 0 0; Font7 2 0 0 0 0; Siri-One 1 0 0 0 0" ]
           unset TZ
           printf '%s\n' "trap '' TERM" 'while :; do sleep 1; done' >"$work/log"
           rows='kern.tb321fu_note=kept, container deletions:'

@@ -1094,19 +1094,24 @@ asset_note() {
     since=$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S') until=$(($(/bin/date +%s) - boot))
     (umask 077 && exec /usr/bin/find /System/Library/AssetsV2/ '/Library/Application Support/com.apple.idleassetsd' \
         /Users/*/Library/'Application Support/com.apple.wallpaper' -type f -newerBt "$since" \
-        -exec /usr/bin/stat -f 'size %z' {} + >"$said" 2>&1) &
+        -exec /usr/bin/stat -f 'size %z %N' {} + >"$said" 2>&1) &
     bounded "$!" 15
     fresh="find rc $?, new files $(/usr/bin/awk '
         $1 == "size" { files++; bytes += $2; next }
         /No such file/ { next }
         { errors++ }
         END { printf "%d, %d MiB, errors %d", files, bytes / 1048576, errors }' "$said")"
+    disk=$(/usr/bin/awk '
+        $1 == "size" && match($0, /com_apple_MobileAsset_[A-Za-z0-9_-]+/) {
+            used[substr($0, RSTART + 22, RLENGTH - 22)] += $2 }
+        END { for (kind in used) printf "%s %d ", kind, (used[kind] + 1023) / 1024 }' "$said")
     (umask 077 && exec /usr/bin/log show --info --start "$since" --style ndjson \
         --predicate "formatString CONTAINS 'unless the download is user-initiated' OR $(
             )(process IN {'mobileassetd', 'com.apple.MobileAsset.DownloadService.Builtin'} AND $(
             )(formatString CONTAINS '[StartDownload]: Starting ' OR formatString CONTAINS 'progress(first event)' $(
             )OR formatString CONTAINS '[Manager]: Started download for task' OR formatString CONTAINS 'Background updates ' $(
             )OR formatString CONTAINS '[Manager]: Download for task completed successfully' $(
+            )OR formatString CONTAINS 'The in process download taskID is' OR formatString CONTAINS 'Download process complete for: ' $(
             )OR formatString CONTAINS 'Catalog Download Started')) OR $(
             )(process == 'WallpaperAerialsExtension' AND (formatString CONTAINS 'Starting download of: ' $(
             )OR formatString CONTAINS 'Completing download of: ' $(
@@ -1125,13 +1130,40 @@ asset_note() {
                 String(row.formatString).includes(text) && (!by || program(row) === by))
             const daemon = having("[StartDownload]: Starting daemon managed asset download")
             const typed = [...daemon, ...having("[StartDownload]: Starting service managed asset download")]
-            const types = new Map()
-            for (const row of typed) {
-                const found = String(row.eventMessage).match(/com\.apple\.MobileAsset\.([\w.-]+)/)
-                const type = found ? found[1] : "no type"
-                types.set(type, (types.get(type) || 0) + 1)
+            const kinds = new Map()
+            const kindOf = (row) => {
+                const found = String(row.eventMessage).match(/com([._])apple\1MobileAsset\1([\w-]+(?:\.[\w-]+)*)/)
+                if (!found) return "no kind"
+                return (found[1] === "_" ? found[2].split(".")[0] : found[2]).replace(/\.(xml|pmv)(\..*)?$/, "").replace(/_/g, ".")
             }
-            const most = [...types].sort((one, two) => two[1] - one[1]).slice(0, 4)
+            const add = (kind, what, much = 1) => {
+                const one = kinds.get(kind) || { begun: 0, lists: 0, bytes: 0, done: 0, disk: 0 }
+                one[what] += much
+                kinds.set(kind, one)
+            }
+            for (const row of typed) add(kindOf(row), "begun")
+            for (const row of having("The in process download taskID is")) {
+                if (/com[._]apple[._]MobileAsset[^ ]*\.xml/.test(row.eventMessage)) add(kindOf(row), "lists")
+            }
+            const counted = new Set()
+            for (const row of having("progress(first event)")) {
+                const task = (String(row.eventMessage).match(/TaskDescriptor:([^ ]+)/) || [])[1]
+                if (!task || !counted.has(task)) add(kindOf(row), "bytes")
+                counted.add(task)
+            }
+            for (const row of having("Download process complete for: ")) {
+                if (/, with 0\. task /.test(row.eventMessage)) add(kindOf(row), "done")
+            }
+            const disk = String(given[2] || "").split(" ")
+            for (let at = 0; at + 1 < disk.length; at += 2) add(disk[at].replace(/_/g, "."), "disk", Number(disk[at + 1]))
+            const shown = [...kinds].sort((one, two) => two[1].disk - one[1].disk || two[1].bytes - one[1].bytes ||
+                two[1].begun - one[1].begun)
+            const most = shown.slice(0, 14), left = shown.length - most.length
+            for (let at = 0; at < most.length; at += 7) {
+                const some = most.slice(at, at + 7).map(([kind, one]) =>
+                    `${short(kind, 25)} ${one.begun} ${one.lists} ${one.bytes} ${one.done} ${one.disk}`)
+                console.log(`= ${some.join("; ")}${left && at + 7 >= most.length ? `; ${left} more` : ""}`)
+            }
             const said = having("Background updates ").map((row) => String(row.eventMessage)).pop()
             const found = String(said).match(/Background updates are (not )?allowed/)
             const wish = found ? `${found[1] || ""}allowed` : said ? "in no known words" : "not said"
@@ -1140,8 +1172,8 @@ asset_note() {
                     having("progress(first event)", from).length}, done ${
                     having("[Manager]: Download for task completed successfully", from).length}, lists ${
                     having("Catalog Download Started").length}; background updates ${wish}, refused by the settings ${
-                    having("unless the download is user-initiated").length}; types ${
-                    types.size}${most.map(([type, times]) => `, ${short(type, 22)} x${times}`).join("")}`)
+                    having("unless the download is user-initiated").length}; kinds ${
+                    kinds.size}`)
             const videos = "WallpaperAerialsExtension", lists = "XProtectUpdateService"
             const count = (text, by) => having(text, by).length
             const last = (text, form) => {
@@ -1157,12 +1189,15 @@ asset_note() {
                     count("on disk; will be downloaded")}, done ${count("Finished downloading ")}; Siri enabled ${
                     last("(assistant enabled: ", /assistant enabled: (\d+)/)}, Apple Intelligence wants assets ${
                     last("Siri IE is now: ", /wants assets: (\d+)/)}`)
-        }' "$said" "$boot" >"$said.text" 2>&1) &
+        }' "$said" "$boot" "$disk" >"$said.text" 2>&1) &
     bounded "$!" 10
     note "assets to $until s: log show rc $rc, reader rc $?, $fresh; $(
         /usr/bin/sed -n 's/^+ //p' "$said.text")"
     others=$(/usr/bin/sed -n 's/^: //p' "$said.text")
     note "other downloads to $until s: ${others:-not read}"
+    /usr/bin/sed -n 's/^= //p' "$said.text" | while IFS= read -r line; do
+        note "asset kinds to $until s, begun, lists, bytes, done, KiB: $line"
+    done
     /bin/rm -f "$said" "$said.text"
 }
 
@@ -1175,6 +1210,51 @@ lease_note() {
         /bin/sleep 2
     done
     note "lease yes at $(($(/bin/date +%s) - boot)) s"
+}
+
+traffic_sums() {
+    note "traffic to $(($(/bin/date +%s) - boot)) s, KiB in and out: $(/usr/sbin/netstat -I en0 -b -n 2>/dev/null | /usr/bin/awk '
+        $3 ~ /^<Link/ { printf "en0 %d %d", $(NF - 4) / 1024, $(NF - 1) / 1024; exit }'); $(/usr/bin/awk -F, '
+        /bytes_in/ { samples++; came = went = 0
+            for (n = 1; n <= NF; n++) { if ($n == "bytes_in") came = n; if ($n == "bytes_out") went = n }
+            next }
+        /<->/ { next }
+        came && went {
+            for (n = 1; n <= NF && $n !~ /[A-Za-z].*\.[0-9]+$/; n++) continue
+            if (n > NF || $came !~ /^[0-9]+$/ || $went !~ /^[0-9]+$/) next
+            one = $n; name = one; sub(/\.[0-9]+$/, "", name)
+            into[name] += $came > last[one, 1] ? $came - last[one, 1] : 0
+            out[name] += $went > last[one, 2] ? $went - last[one, 2] : 0
+            last[one, 1] = $came; last[one, 2] = $went }
+        END {
+            for (name in into) if (into[name] + out[name]) { programs++; left[name] = into[name] + out[name] }
+            printf "%d samples, %d programs", samples, programs
+            for (shown = 0; shown < 8 && shown < programs; shown++) {
+                most = ""
+                for (name in left) if (most == "" || left[name] > left[most]) most = name
+                printf "%s %.18s %d %d", shown ? "," : ":", most, (into[most] + 1023) / 1024, (out[most] + 1023) / 1024
+                delete left[most]
+            }
+        }' "$said")"
+}
+
+traffic_notes() {
+    said=/private/var/db/tb321fu-traffic
+    if [ ! -x /usr/bin/nettop ]; then
+        note 'traffic, no nettop'
+        return
+    fi
+    /bin/rm -f "$said"
+    (umask 077 && : >"$said")
+    for at in 75 525; do
+        while [ "$(($(/bin/date +%s) - boot))" -lt "$at" ]; do
+            /usr/bin/nettop -P -x -n -t external -L 1 -J bytes_in,bytes_out >>"$said" 2>/dev/null </dev/null &
+            bounded "$!" 10
+            /bin/sleep 4
+        done
+        traffic_sums
+    done
+    /bin/rm -f "$said"
 }
 
 port_note() {
@@ -1389,6 +1469,7 @@ if [ -z "$noted" ]; then
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
     vnode_notes 120 1440 &
+    case $arguments in *" tb321fu-wifi=8 "*) traffic_notes & ;; esac
     case $arguments in
     *" tb321fu-xprotect=1 "*) { lease_note 500; xprotect_note; } & ;;
     *" tb321fu-wifi=8 "*) lease_note 500 & ;;

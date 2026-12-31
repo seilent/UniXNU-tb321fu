@@ -1783,7 +1783,7 @@ from the boot up to then with `log show`, 90 s at most, and writes their number 
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
 bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job, up to 40 of the
-waits at 70 and 100 s (Kernel) and up to 80 of the kept store's job (below), 75 in a boot that ends at 780 s and fewer
+waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 in a boot that ends at 780 s and fewer
 with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
 with `tb321fu-dock=1`, 5 more with `tb321fu-xprotect=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with
 `tb321fu-load=1`, which the log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads
@@ -1977,23 +1977,28 @@ assets that a program asks for. No check of the settings was found in the schedu
 models for Siri and Apple Intelligence, so the awake job turns those two off as well. One note has how many downloads
 its download service and it itself began, how many of the service's got bytes and how many are done, how many lists of
 assets it fetched, whether it takes background updates as allowed, how many downloads macOS refused because of the five
-settings, the four most frequent types of asset, and the number and size of the files made in this boot in
+settings, the number of kinds of asset, and the number and size of the files made in this boot in
 `/System/Library/AssetsV2` and in the two folders for moving wallpapers. The return code of `find` in it is 1 when one
 of the folders is missing. A second note counts the downloads of moving wallpapers, XProtect's malware lists and Apple's
 experiments (`triald`), begun, done and refused, and says whether macOS took Siri as on and Apple Intelligence as
-wanting models. With `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it counts both once more at 518 s,
-after the last scroll of `wide.txt` and before the restart. At 446 s it notes the open ports of macOS as `lsof` gives
-them, one note for TCP and one for UDP: how many other devices can reach, how many are open to this device alone, and
-each program with its ports of the first kind. A list over 300 characters ends with `and more`. No address is in the
-notes. With `tb321fu-xprotect=1` beside it the job also updates XProtect's malware lists, at 180 s if it has an address
-by 220 s: it runs `xprotect version`, `check`, `update` and `version` again, notes the return code, the seconds and the
-output of each, then the size of the lists. `ConfigDataInstall` stays off. When the note of the second count is missing,
-the start says nothing about the time after the first count. With `tb321fu-wifi=8` it also notes `lease yes` with the
-uptime of the first DHCP lease or, at 500 s, `lease no`, with no address. The notes are written at most once in a boot:
-a job that launchd starts again writes only how the desktop is then and a minute later, for the first two such starts,
-which it counts with `again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run,
-and from `launchctl print` the state, the number of starts and the last end of the first two, with the processor time of
-audiomxd and configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with
+wanting models. Up to two more name 14 kinds of asset, each with how many downloads began, how many of them fetched only
+the list of the kind, how many got bytes, how many are done, and the size of its files made in this boot. With
+`tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it counts all of these once more at 518 s, after the
+last scroll of `wide.txt` and before the restart. With `tb321fu-wifi=8` it also runs `nettop`, which reads the traffic
+of each program every 5 to 6 s, and notes at 75 and 525 s the bytes in and out of `en0` and of the 8 programs with the
+most, with no address, host or port. The numbers of a program are the least it moved, since a connection that opens and
+closes between two reads is missed. At 446 s it notes the open ports of macOS as `lsof` gives them, one note for TCP and
+one for UDP: how many other devices can reach, how many are open to this device alone, and each program with its ports
+of the first kind. A list over 300 characters ends with `and more`. No address is in the notes. With
+`tb321fu-xprotect=1` beside it the job also updates XProtect's malware lists, at 180 s if it has an address by 220 s: it
+runs `xprotect version`, `check`, `update` and `version` again, notes the return code, the seconds and the output of
+each, then the size of the lists. `ConfigDataInstall` stays off. When the note of the second count is missing, the start
+says nothing about the time after the first count. With `tb321fu-wifi=8` it also notes `lease yes` with the uptime of
+the first DHCP lease or, at 500 s, `lease no`, with no address. The notes are written at most once in a boot: a job that
+launchd starts again writes only how the desktop is then and a minute later, for the first two such starts, which it
+counts with `again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from
+`launchctl print` the state, the number of starts and the last end of the first two, with the processor time of audiomxd
+and configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with
 `launchctl reboot logout`, then ends WindowServer with SIGKILL at 360, 420 and 480 s, to show whether macOS comes back
 to its login window and draws it whole. It notes the same before the log out, 45 s after each step and at 555 s. Before
 the last kill it asks launchd for `NATIVE_METAL_DISABLE_UBWC=1` in the environment of WindowServer, with which the Metal
