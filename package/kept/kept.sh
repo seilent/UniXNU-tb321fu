@@ -1380,6 +1380,69 @@ traffic_notes() {
     /bin/rm -f "$said"
 }
 
+fetch_note() {
+    said=/private/var/db/tb321fu-fetched
+    /bin/rm -f "$said"
+    (umask 077 && exec /usr/bin/log show --style ndjson --start "$2" --end "$3" \
+        --predicate "(subsystem == 'com.apple.CFNetwork' AND eventMessage CONTAINS 'response_bytes=') OR $(
+            )(subsystem == 'com.apple.network' AND eventMessage CONTAINS 'bytes in/out: ')" >"$said" 2>/dev/null) &
+    bounded "$!" 40
+    rc=$?
+    for kind in fetches connections; do
+        note "$kind of $1, log show rc $rc, $(/usr/bin/awk -v kind="$kind" '
+            function told(name) {
+                printf ", %.18s %d %d %d %d", name, times[name], (into[name] + 1023) / 1024,
+                    (out[name] + 1023) / 1024, (largest[name] + 1023) / 1024
+                delete into[name] }
+            { came = went = "" }
+            kind == "fetches" && match($0, /[ {]response_bytes=[0-9]+/) {
+                came = substr($0, RSTART + 16, RLENGTH - 16)
+                if (match($0, /[ {]request_bytes=[0-9]+/)) went = substr($0, RSTART + 15, RLENGTH - 15) }
+            kind == "connections" && match($0, /bytes in\\*\/out: *[0-9]+\\*\/[0-9]+/) {
+                split(substr($0, RSTART, RLENGTH), part, /[^0-9]+/)
+                came = part[2]; went = part[3] }
+            came == "" || !match($0, /"processImagePath" *: *"[^"]*"/) { next }
+            { name = substr($0, RSTART, RLENGTH - 1); sub(/.*[\/"]/, "", name)
+              times[name]++; into[name] += came; out[name] += went; all++; sum += came; sent += went
+              if (came + 0 > largest[name] + 0) largest[name] = came + 0 }
+            END {
+                printf "%d, KiB in %d out %d; number, in, out, largest", all, sum / 1024, sent / 1024
+                told("trustd")
+                told("ValidUpdater")
+                for (shown = 0; shown < 4; shown++) {
+                    most = ""
+                    for (name in into) if (most == "" || into[name] + out[name] > into[most] + out[most]) most = name
+                    if (most == "") break
+                    told(most)
+                }
+            }' "$said")"
+    done
+    /bin/rm -f "$said"
+}
+
+last_fetches() {
+    at=$(/bin/date -r "$boot" +%Y%m%d%H%M%S)
+    case $arguments in *" tb321fu-log-at="*) at=${arguments#* tb321fu-log-at=} at=${at%% *}59 ;; esac
+    begun=$(/usr/bin/awk -v at="$at" '
+        $1 == "boot" { when = $4 $5; gsub(/[^0-9]/, "", when)
+            if (when + 0 <= at + 0) { found = $4 " " $5; after = "" } else if (after == "") after = $4 " " $5 }
+        END { if (found != "") print found; if (found != "" && after != "") print after }' "$file")
+    after=$(echo "$begun" | /usr/bin/sed -n 2p) begun=$(echo "$begun" | /usr/bin/sed -n 1p)
+    if [ -z "$after" ]; then
+        note "fetches, no start at $at in the list of starts"
+        return
+    fi
+    before=$(/bin/date -j -v-1M -f '%Y-%m-%d %H:%M:%S' "$begun" '+%Y-%m-%d %H:%M:%S')
+    after=$(/bin/date -j -v-1M -f '%Y-%m-%d %H:%M:%S' "$after" '+%Y-%m-%d %H:%M:%S')
+    fetch_note "the start at $begun" "$before" "$after"
+    file_note 8 "$before"
+}
+
+own_fetches() {
+    fetch_note "this start${from:+ from $from} to $(($(/bin/date +%s) - boot)) s" \
+        "$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S')" "$(/bin/date '+%Y-%m-%d %H:%M:%S')"
+}
+
 port_note() {
     said=/private/var/db/tb321fu-ports
     /bin/rm -f "$said"
@@ -1525,13 +1588,14 @@ memory_notes() {
 }
 
 file_note() {
-    found=/private/var/db/tb321fu-files
-    (umask 077 && exec /usr/sbin/taskpolicy -b /usr/bin/find -x /System/Volumes/Data -type f -size +64M \
-        -newermt "$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')" -exec /usr/bin/stat -f '%b %N' {} \; \
+    found=/private/var/db/tb321fu-files newer=-newermt
+    [ -z "$2" ] || newer=-newerct
+    (umask 077 && exec /usr/sbin/taskpolicy -b /usr/bin/find -x /System/Volumes/Data -type f -size "+${1:-64}M" \
+        "$newer" "${2:-$(/bin/date -r "$boot" '+%Y-%m-%d %H:%M:%S')}" -exec /usr/bin/stat -f '%b %N' {} \; \
         >"$found" 2>/dev/null) &
     bounded "$!" 20
     rc=$?
-    note "new files over 64 MiB: $(/usr/bin/awk -v rc="$rc" -v top=/System/Volumes/Data '
+    note "new files over ${1:-64} MiB${2:+ since $2}: $(/usr/bin/awk -v rc="$rc" -v top=/System/Volumes/Data '
         index($2, top "/") != 1 { next }
         { size = $1 / 2048; sub(/^[0-9]+ /, ""); path = substr($0, length(top) + 1)
           count = split(path, part, "/"); folder = ""
@@ -1662,6 +1726,7 @@ net_counts() {
     traffic_read
     traffic_sums
     asset_note
+    own_fetches
     update_count downloads 40 10
     from=$begun
 }
@@ -1669,7 +1734,7 @@ net_counts() {
 long_notes() {
     at=$((age / 300 * 300 + 300)) net=
     case $arguments in *" tb321fu-wifi=8 "*) net=yes ;; esac
-    while [ "$at" -lt "$((last - 180))" ]; do
+    while [ "$at" -lt "$((last - 240))" ]; do
         wait_long "$at"
         long_note
         if [ -n "$net" ]; then
@@ -1678,7 +1743,7 @@ long_notes() {
         fi
         at=$((at + 300))
     done
-    wait_long "$((last - 180))"
+    wait_long "$((last - 240))"
     long_note
     [ -z "$net" ] || net_note
     memory_notes
@@ -1751,11 +1816,13 @@ elif [ -z "$noted" ]; then
         *)
             {
                 update_ask
+                case $arguments in *" tb321fu-wifi=8 "*) last_fetches ;; esac
                 wait_until 290
                 update_note
                 asset_note
                 case $arguments in
                 *" tb321fu-wifi=8 "*)
+                    own_fetches
                     wait_until 446
                     port_note
                     wait_until 518

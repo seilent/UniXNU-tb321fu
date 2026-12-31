@@ -83,6 +83,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-l3': (('0', '1'), HOLD_STAGES),
             'tb321fu-small-cores': (('0', '1'), HOLD_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
+LOG_AT = r'20[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9]'
 LONG_WITHOUT = ('tb321fu-desk-end', 'tb321fu-kick', 'tb321fu-dock', 'tb321fu-stress', 'tb321fu-tools', 'tb321fu-xprotect')
 ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
@@ -228,6 +229,9 @@ def argument_failures(arguments, stage):
     optional = {name: wants for name, (wants, stages) in OPTIONAL.items() if stage in stages}
     if stage == 'routine':
         optional.update(ROUTINE)
+    at = values.get('tb321fu-log-at', [''])[0]
+    if stage in KEPT_STAGES[2:3] and values.get('tb321fu-wifi') == ['8'] and re.fullmatch(LOG_AT, at):
+        optional['tb321fu-log-at'] = (at,)
     required = {name: wants for name, pairs in REQUIRED.items() for wants, stages in pairs if stage in stages}
     if 'tb321fu-long' in values and 'tb321fu-long' in optional:
         wanted['autoreset'] = '0'
