@@ -135,9 +135,11 @@ static void controlsRead(void)
         link.counting = linkRead(i, panel::kCounting);
         link.running = linkRead(i, panel::kRunning);
         link.fetchFrom = linkRead(i, panel::kFetchFrom);
-        printf("tb321fu panel: link %u, config %08x across %08x down %08x counting %x running %x fetch from %u, "
-               "frame %u line %u, signature control %08x\n", i + 1, link.config, link.across, link.down, link.counting,
-               link.running, link.fetchFrom,
+        link.first = linkRead(i, panel::kFirst);
+        link.end = linkRead(i, panel::kEnd);
+        printf("tb321fu panel: link %u, config %08x across %08x down %08x counting %x running %x, picture %u to %u "
+               "fetch from %u, frame %u line %u, signature control %08x\n", i + 1, link.config, link.across,
+               link.down, link.counting, link.running, link.first, link.end, link.fetchFrom,
                linkRead(i, panel::kFrames), linkRead(i, panel::kLine), linkRead(i, panel::kSignControl));
     }
     eventsWord = mmioRead(display, panel::kEvents);
@@ -583,7 +585,7 @@ static const char *rehearse(void)
     const uint32_t faults = mmioRead(smmu, bankWord(kCbFsr)), events = mmioRead(display, panel::kEvents);
     printf("tb321fu panel: rehearsed, faults %08x events %08x, a frame stays %u refreshes, last line %u of %u, "
            "address %s\n", faults, events, stay, lastLine, lines, plan.reads ? "read" : "not measured");
-    if (faults != faultWord) {
+    if ((faults ^ faultWord) & kFsrFault) {
         return "the display's bank has a fault";
     }
     if (events & panel::kUnderruns) {
@@ -740,7 +742,8 @@ void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t h
         return;
     }
     if (fault) {
-        panic("tb321fu panel: fb-flip=2 refused, %s", fault);
+        panic("tb321fu panel: fb-flip=2 refused, %s, fetch from %u %u", fault, reads.link[0].fetchFrom,
+              reads.link[1].fetchFrom);
     }
     span = argument("fb-flip-one");
     compare = argument("fb-flip-compare");

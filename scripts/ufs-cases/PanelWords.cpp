@@ -12,7 +12,7 @@ static panel::Reads lit ()
 {
   panel::Reads reads = {};
   reads.bank = {true, 3, 0x80021c00, 3, 0x10000, 0xe0, 0};
-  for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 0, 1, 0, 184, true};
+  for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 0, 1, 0, 0, 0, 184, true};
   reads.control[0].links = 6;
   reads.milliHertz = 120004;
   reads.half[0] = reads.half[1] = 7;
@@ -132,7 +132,7 @@ static void measured ()
 {
   panel::Reads reads = {};
   reads.bank = {true, 3, 0x80021c00, 0x00000003, 0x0001f000, 0x000000e0, 0x00000400};
-  for (panel::Link &link : reads.link) link = {0x80800000, 0x02700014, 0x001b22e0, 0, 1, 0, 184, true};
+  for (panel::Link &link : reads.link) link = {0x80800000, 0x02700014, 0x001b22e0, 0, 1, 0, 0, 0, 184, true};
   reads.control[0].links = 0x00000006;
   reads.control[0].fetch = 0x00030000;
   reads.control[0].stage[0][0] = reads.control[0].stage[1][0] = 0x0100002d;
@@ -160,14 +160,25 @@ static void refusals ()
   broken ("a link does not run", [] (Reads &r) { r.link[1].running = 0; });
   broken ("a link does not count its refreshes", [] (Reads &r) { r.link[1].passed = 0; });
   broken ("a link does not count its refreshes", [] (Reads &r) { r.link[0].moves = false; });
+  broken ("a link does not count its refreshes", [] (Reads &r) {
+    for (panel::Link &link : r.link) link.passed = 0, link.moves = false;
+  });
   broken ("the links differ in their times", [] (Reads &r) { r.link[1].down++; });
   broken ("the links differ in their refreshes", [] (Reads &r) { r.link[1].passed += 2; });
   broken ("the links differ in their refreshes", [] (Reads &r) { r.link[1].passed -= 2; });
-  broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].down = r.link[1].down = 2500 * kAcross; });
+  broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].down = r.link[1].down = 2560 * kAcross; });
   broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].across = r.link[1].across = 0; });
-  broken ("a refresh leaves too little time for a switch", [] (Reads &r) {
+  broken ("the early fetch begins inside the picture", [] (Reads &r) {
     r.link[1].config = 1u << 31;
-    r.link[1].fetchFrom = 2550 * kAcross;
+    r.link[1].fetchFrom = 2559 * kAcross;
+  });
+  broken ("the early fetch begins inside the picture", [] (Reads &r) {
+    for (panel::Link &link : r.link) {
+      link.config = 1u << 31;
+      link.first = 260 * kAcross;
+      link.end = 2820 * kAcross - 1;
+      link.fetchFrom = 2700 * kAcross;
+    }
   });
   broken ("the refresh rate is neither 120 nor 165 Hz", [] (Reads &r) { r.milliHertz = 60000; });
   broken ("the refresh rate is neither 120 nor 165 Hz", [] (Reads &r) { r.milliHertz = 0; });
@@ -301,8 +312,22 @@ static void stays ()
   panel::Link early = link;
   early.fetchFrom = 0;
   assert (panel::lastLine (early) == 2500);
-  early.fetchFrom = ~0u;
-  assert (panel::lastLine (early) == 2500);
+  for (uint32_t fetch : {0u, 1u, 100 * kAcross, 2559 * kAcross, 2560 * kAcross, kLines * kAcross, ~0u}) {
+    early.fetchFrom = fetch;
+    assert (panel::lastLine (early) == 2500);
+  }
+  early.fetchFrom = 2849 * kAcross;
+  assert (panel::lastLine (early) == 2789);
+  early.first = 260 * kAcross;
+  early.end = 2820 * kAcross - 1;
+  for (uint32_t fetch : {0u, 1u, 259 * kAcross, 2820 * kAcross, 2849 * kAcross + 1, kLines * kAcross, ~0u}) {
+    early.fetchFrom = fetch;
+    assert (!panel::fetchInside (early));
+  }
+  for (uint32_t fetch : {260 * kAcross, 1000 * kAcross, 2820 * kAcross - 1}) {
+    early.fetchFrom = fetch;
+    assert (panel::fetchInside (early));
+  }
   panel::Reads reads = lit ();
   assert (panel::lastLine (reads.link) == kLines - 60);
   reads.link[1] = link;

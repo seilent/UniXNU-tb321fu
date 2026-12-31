@@ -825,12 +825,13 @@ the original class code is reached at its fixed collection address.
 reserved for the panel. The copier writes the buffer the panel does not read. Then the driver adds the distance of the
 two buffers to the source address of each lit pipe and sets the pipes' flush bits, and the display takes the addresses
 at its next refresh. Each switch is timed so that a frame stays two refreshes at 120 Hz, or three at 165, and longer
-after a copy of more than about 16 ms. It is never written in the last lines of a refresh. Its swap returns to
-WindowServer before that wait. A buffer is written again once its flush bits are clear and a refresh has passed. Each
-buffer has its own row hashes, so rows that changed while a buffer was hidden are written to it with the next frame. The
-copier also fills the panel black for a swap with no surface. A switch 50 ms late prints `the switch waits` with the
-flush, frame and line words, then again once a second, and the copier writes nothing until it is done or the driver
-stops.
+after a copy of more than about 16 ms. It is never written in the last 60 lines before the next refresh, or before the
+display's early fetch for it. If the word for that fetch names no line after the picture, no switch is written after
+line 2500. Its swap returns to WindowServer before that wait. A buffer is written again once its flush bits are clear
+and a refresh has passed. Each buffer has its own row hashes, so rows that changed while a buffer was hidden are written
+to it with the next frame. The copier also fills the panel black for a swap with no surface. A switch 50 ms late prints
+`the switch waits` with the flush, frame and line words, then again once a second, and the copier writes nothing until
+it is done or the driver stops.
 
 With `fb-flip=1` the driver only reads and prints. The driver reads the display's bus clock first, then its power and
 its register and core clocks, and stops if one of them is off. Then come the SMMU bank of stream 0x1c00, the ten pipes,
@@ -838,8 +839,9 @@ the six controls and the two DSI links, the refresh rate over one second, and a 
 the start of that second, at its end and at 60 s. The last line says `as expected` or names the first word that differs:
 the bank has to pass physical addresses, one control has to drive both links, the pipes that control stages have to
 cover 1600x2560 from the boot framebuffer at 6400 bytes a row and 4 bytes a pixel, the line counters of both links have
-to move and their frame counters to pass the same number of refreshes, give or take one, the rate has to be 120 or 165
-Hz, and the second buffer's memory has to stay unchanged. `package/PanelWords.h` holds these rules, and
+to move and their frame counters to pass the same number of refreshes, give or take one, a refresh has to have more than
+2560 lines, the same on both links, an early fetch must not begin inside the picture, the rate has to be 120 or 165 Hz,
+and the second buffer's memory has to stay unchanged. `package/PanelWords.h` holds these rules, and
 `scripts/ufs-cases/PanelWords.cpp` checks them at every build. With `fb-flip=2` the kernel panics with that word if one
 differs, without `fb-map=1` or `fb-half-rate`, and beside `dpu-scanout`. Before WindowServer starts it clears the
 display's refresh and underrun status and switches to the first buffer's own address, then copies the boot framebuffer
@@ -855,9 +857,9 @@ and are the old ones after the switch back. Before the first switch the kernel p
 control does not take the write, no signature comes, it changes while nothing is written, or a refresh was missed five
 times. The start then goes on if the word for the address was good, and panics if not. `fb-flip-one=10` writes into the
 buffer on the panel for the first 10 of every 20 seconds, for comparison: there one change is allowed for each copy, so
-the count holds only copies that ran across a refresh, and may miss some. `fb-flip-compare=64` converts every 64th frame
-once more in full and compares a sixteenth of its rows with the written buffer, 16 times for one buffer and then for the
-other, and prints `stale` when a color differs. That frame takes longer and may stay a refresh more.
+the count holds only copies that ran across a refresh, and may miss some. `fb-flip-compare=64` converts about every 64th
+frame once more in full and compares a sixteenth of its rows with the written buffer, 16 times for one buffer and then
+for the other, and prints `stale` when a color differs. That frame takes longer and may stay a refresh more.
 
 The report's `tb321fu panel:` lines give the switches, how many refreshes each frame stayed, the waits, the late
 flushes, the underruns, the SMMU faults and the stale copies, and separately for two buffers and for one the writes into

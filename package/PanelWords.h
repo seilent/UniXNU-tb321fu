@@ -15,8 +15,9 @@ static const uint32_t kSize = 0x0, kPlace = 0x8, kOutSize = 0xc, kOutPlace = 0x1
                       kStride = 0x24, kFormat = 0x30, kReading = 0xa4, kSecondReading = 0xa8, kSecondPlace = 0x168,
                       kSecondSize = 0x16c, kRects = 0x170, kSecondFormat = 0x174;
 static const uint32_t kFlush = 0x18, kLinksOn = 0xf4, kFetchOn = 0xfc;
-static const uint32_t kConfig = 0x4, kAcross = 0x8, kDown = 0xc, kCounting = 0xa8, kFrames = 0xac, kLine = 0xb0,
-                      kFetchFrom = 0x170, kSignControl = 0x180, kSign = 0x184, kRunning = 0x26c;
+static const uint32_t kConfig = 0x4, kAcross = 0x8, kDown = 0xc, kFirst = 0x1c, kEnd = 0x24, kCounting = 0xa8,
+                      kFrames = 0xac, kLine = 0xb0, kFetchFrom = 0x170, kSignControl = 0x180, kSign = 0x184,
+                      kRunning = 0x26c;
 static const uint32_t kEvents = 0x14, kEventsClear = 0x18, kLinkEvents = 15u << 26, kUnderruns = 1u << 26 | 1u << 28;
 static const uint32_t kParts = 16;
 static const uint32_t kLinkBits = 1u << 1 | 1u << 2, kSecondRect = 1u << 1;
@@ -47,7 +48,7 @@ static const Place kRectPlace[kPipes] = {{3, 0, 15, 0}, {3, 4, 15, 0}, {3, 8, 15
                                          {2, 12, 15, 0}, {2, 16, 15, 0}, {2, 20, 15, 0}, {4, 8, 15, 0}, {4, 12, 15, 0}};
 
 struct Link {
-    uint32_t config, across, down, counting, running, fetchFrom, passed;
+    uint32_t config, across, down, counting, running, fetchFrom, first, end, passed;
     bool moves;
 };
 
@@ -134,10 +135,22 @@ static inline const char *rateFault(uint32_t milliHertz)
 static inline uint32_t lastLine(const Link &link)
 {
     const uint32_t across = link.across >> 16, lines = across ? link.down / across : 0;
-    const uint32_t fetch = across && link.config >> 31 ? link.fetchFrom / across : lines;
-    const uint32_t known = fetch && (fetch < lines || !(link.config >> 31)) ? fetch : kLineTo + kGuard;
-    const uint32_t end = known < lines ? known : lines;
-    return end > kGuard ? end - kGuard : 0;
+    if (!(link.config >> 31)) {
+        return lines > kGuard ? lines - kGuard : 0;
+    }
+    const uint32_t fetch = across ? link.fetchFrom / across : 0;
+    return fetch >= kLineTo + kGuard && fetch < lines ? fetch - kGuard : kLineTo;
+}
+
+static inline bool fetchInside(const Link &link)
+{
+    if (!(link.config >> 31) || !link.fetchFrom || link.fetchFrom >= link.down) {
+        return false;
+    }
+    if (link.first && link.first < link.end && link.end < link.down) {
+        return link.fetchFrom >= link.first && link.fetchFrom <= link.end;
+    }
+    return link.fetchFrom / (link.across >> 16) < kLineTo + kGuard;
 }
 
 static inline const char *linkFault(const Link (&link)[kLinks])
@@ -155,11 +168,11 @@ static inline const char *linkFault(const Link (&link)[kLinks])
         if (one.passed + 1 - link[0].passed > 2) {
             return "the links differ in their refreshes";
         }
-        if (!(one.across >> 16) || (one.down / (one.across >> 16)) <= kLineTo) {
+        if (!(one.across >> 16) || (one.down / (one.across >> 16)) <= kLineTo + kGuard) {
             return "the lines of a refresh are too few";
         }
-        if (lastLine(one) < kLineTo) {
-            return "a refresh leaves too little time for a switch";
+        if (fetchInside(one)) {
+            return "the early fetch begins inside the picture";
         }
     }
     return nullptr;
