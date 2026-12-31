@@ -1793,12 +1793,12 @@ them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the C
 bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job, up to 40 of the
 waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 in a boot that ends at 780 s and fewer
 with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
-with `tb321fu-dock=1`, 5 more with `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with `tb321fu-tools=1`, up
-to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and with `tb321fu-long=` 18 of the job in
-place of the 86, or up to 95 with `tb321fu-wifi=8`, which the log window's slots repeat as `[note]` rows. Past 180 the
-last ones are lost. The job reads four files of the user's, the scale result, the mode list, that copy and the test
-result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session
-id. The report prints printable ASCII only.
+with `tb321fu-dock=1`, up to 13 more with `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with
+`tb321fu-tools=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and with `tb321fu-long=`
+18 of the job in place of the 86, or up to 115 with `tb321fu-wifi=8`, which the log window's slots repeat as `[note]`
+rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that
+copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
+this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -2036,10 +2036,14 @@ one. One note has the web fetches that CFNetwork ended, the other the connection
 their number, the KiB in and out in all, then `trustd` and its `ValidUpdater`, which fetch the list of revoked
 certificates, and the four other programs that moved the most, each with its number, its KiB in and out and the largest
 one. No address or name of a host is in them. A fetch appears in both notes, also one that failed, and one that still
-runs in neither. A download that a program leaves to the system counts for `nsurlsessiond`. After the first it notes the
-files over 8 MiB on Data that were written since that start began, by folder as at 454 s. The earlier start is the one
-before this in the `boot` lines of `/Users/Shared/tb321fu-kept`, or with `tb321fu-log-at=` and a time as `202612311210`
-the one that ran then. Neither note waits for a network or needs one.
+runs in neither. A download that a program leaves to the system counts for `nsurlsessiond`. So each is followed by up to
+four notes on the fetches over 8 MiB: for the three largest the size, the program that ended it and the time, then the
+other programs whose log lines have the same task id, and the names that begin with `com.apple.` in those lines. The
+first of these notes has the names in all lines of `nsurlsessiond`. Long numbers in a name are noted as `#` and the
+user's names as `~`. When the lines of a fetch name no other program, it can have begun before the span the notes are
+about. After the first it notes the files over 8 MiB on Data that were written since that start began, by folder as at
+454 s. The earlier start is the one before this in the `boot` lines of `/Users/Shared/tb321fu-kept`, or with
+`tb321fu-log-at=` and a time as `202612311210` the one that ran then. Neither note waits for a network or needs one.
 
 With `tb321fu-long=3600` or `4500` the job only watches the desktop and does nothing on the screen, and none of the
 notes above are written unless named here. Every 300 s and once more 240 s before the end it notes the free memory, the
@@ -2053,7 +2057,7 @@ drop of less than 5 s can be missed here, but the driver notes each join and eac
 began, the frames, errors and bytes of `en0`, and the number and size of new files in the folders for assets and
 updates. Every 900 s and at the last note it takes one reading of `nettop` and notes the traffic by program, of the
 connections open at each such reading, and the downloads of assets, the fetches and connections of each program and the
-updates since the time before. Two such spans can share up to 110 s. At the end it calls `shutdown -r now`, and 190 s
+updates since the time before. Two such spans can share up to 150 s. At the end it calls `shutdown -r now`, and 190 s
 later `reboot -q` if macOS is still up. No deadline of the kernel runs beside it. A second process of the job, which
 starts first and reads no clock, calls `reboot -q` 400 s after that many seconds of its own. Its own process group keeps
 this process alive when the job dies, which launchd then starts again.

@@ -1380,9 +1380,55 @@ traffic_notes() {
     /bin/rm -f "$said"
 }
 
+owner_note() {
+    large=$(/usr/bin/awk '
+        match($0, /[ {]response_bytes=[0-9]+/) {
+            came = substr($0, RSTART + 16, RLENGTH - 16) + 0
+            if (came > 8388608 && match($0, /Task <[0-9A-Fa-f-]+>/))
+                print came, substr($0, RSTART + 6, RLENGTH - 7) }' "$said" | /usr/bin/sort -rn |
+        /usr/bin/awk '!seen[$2]++ && ++tasks < 4')
+    asked=$(echo "$large" | /usr/bin/awk '
+        NF == 2 { printf "%s eventMessage CONTAINS \047%s\047", tasks++ ? " OR" : "", $2 }')
+    [ -z "$asked" ] || asked=" OR (subsystem == 'com.apple.CFNetwork' AND ($asked))"
+    (umask 077 && exec /usr/bin/log show --info --style ndjson --start "$2" --end "$3" \
+        --predicate "(process == 'nsurlsessiond' AND eventMessage CONTAINS 'com.apple.')$asked" >"$said" 2>/dev/null) &
+    bounded "$!" 25
+    rc=$?
+    (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '
+        function run(given) {
+            const rows = read(given[0], 0)
+            const own = /^com\.apple\.(CFNetwork|network|nsurlsessiond)\b/, users = named(given.slice(2))
+            const names = (row) => (String(row.eventMessage).match(/\bcom\.apple\.[\w.-]*\w/g) || [])
+                .map((name) => users.reduce((text, user) => text.replace(user, "~"), name)
+                    .replace(/[\da-f]{8}-[\da-f-]{27}|[\da-f]{12,}|\d{5,}/gi, "#")).filter((name) => !own.test(name))
+            const counted = (list, most) => {
+                const times = new Map()
+                for (const one of list) times.set(one, (times.get(one) || 0) + 1)
+                return [...times].sort((one, two) => two[1] - one[1]).slice(0, most)
+                    .map(([one, count]) => `${short(one, 48)} ${count}`).join(", ") || "none"
+            }
+            for (const line of given[1].split("\n").filter(Boolean)) {
+                const [bytes, task] = line.split(" ")
+                const having = rows.filter((row) => String(row.eventMessage).includes(task))
+                const end = having.find((row) => String(row.eventMessage).includes("response_bytes=")) || {}
+                console.log(`+ ${Math.ceil(bytes / 1024)} KiB by ${short(program(end), 24)}, ended ${
+                    String(end.timestamp || "").slice(11, 19)}, lines ${having.length}; other programs ${
+                    counted(having.map(program).filter((name) => name !== program(end)), 3)}; names ${
+                    counted(having.flatMap(names), 3)}`)
+            }
+            if (!given[1]) console.log("+ none over 8 MiB")
+            console.log(`= names in all lines of nsurlsessiond: ${
+                counted(rows.filter((row) => program(row) === "nsurlsessiond").flatMap(names), 5)}`)
+        }' "$said" "$large" "$(/usr/bin/id -F 501 2>/dev/null)" "$(/usr/bin/id -un 501 2>/dev/null)" \
+        >"$said.text" 2>&1) &
+    bounded "$!" 10
+    note "large fetches of $1, log show rc $rc, reader rc $?, $(/usr/bin/sed -n 's/^= //p' "$said.text")"
+    /usr/bin/sed -n 's/^+ //p' "$said.text" | while IFS= read -r line; do note "large fetches: $line"; done
+}
+
 fetch_note() {
     said=/private/var/db/tb321fu-fetched
-    /bin/rm -f "$said"
+    /bin/rm -f "$said" "$said.text"
     (umask 077 && exec /usr/bin/log show --style ndjson --start "$2" --end "$3" \
         --predicate "(subsystem == 'com.apple.CFNetwork' AND eventMessage CONTAINS 'response_bytes=') OR $(
             )(subsystem == 'com.apple.network' AND eventMessage CONTAINS 'bytes in/out: ')" >"$said" 2>/dev/null) &
@@ -1417,7 +1463,8 @@ fetch_note() {
                 }
             }' "$said")"
     done
-    /bin/rm -f "$said"
+    owner_note "$1" "$2" "$3"
+    /bin/rm -f "$said" "$said.text"
 }
 
 last_fetches() {

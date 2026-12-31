@@ -1269,7 +1269,7 @@ jobs:
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
             size_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums \
-            traffic_read traffic_notes fetch_note last_fetches own_fetches port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note net_note \
+            traffic_read traffic_notes owner_note fetch_note last_fetches own_fetches port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note net_note \
             vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
           done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#; s#/private/var/db/tb321fu-fresh#$work/fresh#
@@ -1413,7 +1413,9 @@ jobs:
           nscurl -o /dev/null https://github.com/ >/dev/null 2>&1 || true
           sleep 5
           NOTES=$work/live-notes boot=$(date -v-2M +%s) from= sh -c '. "$1"; own_fetches' notes "$work/assets.sh"
-          tail -n 2 "$work/live-notes" | tee "$work/live-fetches"
+          tail -n 6 "$work/live-notes" | tee "$work/live-fetches"
+          grep -Eq 'kept, large fetches of this start to 1[2-9][0-9] s, log show rc (0|137|143), reader rc 0, names in all lines of nsurlsessiond: .' "$work/live-fetches"
+          grep -Eq 'kept, large fetches: (none over 8 MiB|[1-9][0-9]* KiB by )' "$work/live-fetches"
           for kind in fetches connections; do
             grep -Eq "kept, $kind of this start to 1[2-9][0-9] s, log show rc (0|137|143), [0-9]+, KiB in [0-9]+ out [0-9]+; number, in, out, largest, trustd [0-9]+ " "$work/live-fetches"
           done
@@ -1932,18 +1934,38 @@ jobs:
           printf '%s\n' 'boot 1 A 2026-12-31 11:12:00' 'boot 2 B 2026-12-31 12:04:50' 'boot 3 C 2026-12-31 12:30:00' \
             'boot 4 D 2026-12-31 13:40:00' >"$file"
           arguments=' -v tb321fu-log-at=202612311210 tb321fu-hold=1 ' row last_fetches
-          tail -n 3 "$work/notes" >"$work/last"
+          tail -n 5 "$work/notes" >"$work/last"
           rows='kern.tb321fu_note=kept,' tail='of the start at 2026-12-31 12:04:50, log show rc 0,' list='number, in, out, largest'
           [ "$(sed -n 1p "$work/last")" = "$rows fetches $tail 3, KiB in 4000 out 3; $list, trustd 2 4001 3 4000, ValidUpdater 0 0 0 0, two words 1 1 1 1" ]
           [ "$(sed -n 2p "$work/last")" = "$rows connections $tail 2, KiB in 6 out 1; $list, trustd 0 0 0 0, ValidUpdater 0 0 0 0, two words 1 5 1 5, other 1 1 0 1" ]
-          sed -n 3p "$work/last" | grep -Fq "$rows new files over 8 MiB since 2026-12-31 12:03:50: "
+          [ "$(sed -n 3p "$work/last")" = "$rows large fetches $tail reader rc 0, names in all lines of nsurlsessiond: none" ]
+          [ "$(sed -n 4p "$work/last")" = "$rows large fetches: none over 8 MiB" ]
+          sed -n 5p "$work/last" | grep -Fq "$rows new files over 8 MiB since 2026-12-31 12:03:50: "
           grep -Fqx '2026-12-31 12:03:50' "$work/asked"
           grep -Fqx '2026-12-31 12:29:00' "$work/asked"
           printf '%s\n' 'boot 1 A 2020-01-01 11:12:00' 'boot 2 B 2020-01-01 12:04:50' "boot 3 C $(date '+%Y-%m-%d %H:%M:%S')" >"$file"
           arguments=' -v ' row last_fetches
-          tail -n 3 "$work/notes" | sed -n 1p | grep -Fq "$rows fetches of the start at 2020-01-01 12:04:50, "
+          tail -n 5 "$work/notes" | sed -n 1p | grep -Fq "$rows fetches of the start at 2020-01-01 12:04:50, "
           arguments=' tb321fu-log-at=201912311210 ' row last_fetches
           tail -n 1 "$work/notes" | grep -Fqx "$rows fetches, no start at 20191231121059 in the list of starts"
+          cat >"$work/log" <<'LOG'
+          printf '%s\n' "$@" >"$ASKED"
+          row() { printf '{"timestamp":"2026-12-31 12:05:%s.000000+0900","messageType":"Default","processImagePath":"\\/usr\\/libexec\\/%s","eventMessage":"%s"}\n' "$1" "$2" "$3"; }
+          task=1A2B3C4D-0000-1111-2222-333344445555
+          row 10 mobileassetd "Task <$task>.<1> resuming, session com.apple.MobileAsset.client-12345678"
+          row 11 nsurlsessiond "session <com.apple.MobileAsset.client-12345678> begins <$task>"
+          row 12 nsurlsessiond "com.apple.nsurlsessiond asks com.apple.weather.0123456789abcdef and com.apple.test.$(id -un 501)"
+          row 40 nsurlsessiond "Task <$task>.<1> summary for task success {request_bytes=100, response_bytes=73592000}"
+          row 41 trustd 'Task <AAAABBBB-0000-1111-2222-333344445555>.<1> summary for task success {request_bytes=1, response_bytes=8388608}'
+          LOG
+          arguments=' tb321fu-log-at=202001011210 ' row last_fetches
+          tail -n 3 "$work/notes" >"$work/last"
+          [ "$(sed -n 1p "$work/last")" = "$rows large fetches of the start at 2020-01-01 12:04:50, log show rc 0, reader rc 0, $(
+            )names in all lines of nsurlsessiond: com.apple.MobileAsset.client-# 1, com.apple.weather.# 1, com.apple.test.~ 1" ]
+          [ "$(sed -n 2p "$work/last")" = "$rows large fetches: 71868 KiB by nsurlsessiond, ended 12:05:40, lines 3; $(
+            )other programs mobileassetd 1; names com.apple.MobileAsset.client-# 2" ]
+          grep -Fq "CONTAINS '1A2B3C4D-0000-1111-2222-333344445555'))" "$work/asked"
+          [ "$(grep -c AAAABBBB "$work/asked" || true)" = 0 ]
           [ "$(cd "$work" && echo tb321fu-*)" = 'tb321fu-containers tb321fu-stall-names' ]
       - name: Sample lines
         id: sample
