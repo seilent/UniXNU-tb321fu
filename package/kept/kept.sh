@@ -1603,11 +1603,11 @@ owner_note() {
             if (came > 8388608 && match($0, /Task <[0-9A-Fa-f-]+>/))
                 print came, substr($0, RSTART + 6, RLENGTH - 7) }' "$said" | /usr/bin/sort -rn |
         /usr/bin/awk '!seen[$2]++ && ++tasks < 4')
-    asked=$(echo "$large" | /usr/bin/awk '
+    chosen=$(echo "$large" | /usr/bin/awk '
         NF == 2 { printf "%s eventMessage CONTAINS \047%s\047", tasks++ ? " OR" : "", $2 }')
-    [ -z "$asked" ] || asked=" OR (subsystem == 'com.apple.CFNetwork' AND ($asked))"
+    [ -z "$chosen" ] || chosen=" OR (subsystem == 'com.apple.CFNetwork' AND ($chosen))"
     (umask 077 && exec /usr/bin/log show --info --style ndjson --start "$2" --end "$3" \
-        --predicate "(process == 'nsurlsessiond' AND eventMessage CONTAINS 'com.apple.')$asked" >"$said" 2>/dev/null) &
+        --predicate "(process == 'nsurlsessiond' AND eventMessage CONTAINS 'com.apple.')$chosen" >"$said" 2>/dev/null) &
     bounded "$!" 25
     rc=$?
     (umask 077 && exec /usr/bin/osascript -l JavaScript -e "$(log_tools)" -e '

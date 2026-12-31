@@ -2295,14 +2295,15 @@ this at the next start, not before. After that the job only fills in a switch th
 System Settings stays on. Every start notes `once, assistants read:` with the number of users, of switches, of those
 that are on and of those turned off in this start, with no name. When a switch could not be turned off, or there is no
 user yet, the note begins `once, assistants not read:`, and `en0`'s link stays down. `ConfigDataInstall`, one of the
-five update settings, also stops the full video of the default wallpaper, the updates of XProtect's malware lists and
-Apple's experiments, as read in macOS's code. The job also marks `en0` as an expensive network, as macOS does for a
-phone's hotspot, and the same note says whether macOS shows the mark. Background downloads of macOS that avoid such a
-network then wait. `mobileassetd` allows it by default for downloads that a program asks for. Whether a wallpaper video
-that someone picks waits is not known. `sudo ifconfig en0 -expensive` takes the mark away until the next start. `en0`'s
-link does not wait for it. The job turns off the kernel's own lines about TCP and UDP connections with
-`net.inet.tcp.log.enable` and `net.inet.udp.log.enable`, since they hold addresses and filled the log in the first start
-with a network, and the note gives both values as read back.
+five update settings, also stops the full video of the default wallpaper and Apple's experiments, as read in macOS's
+code. It does not stop all updates of XProtect's malware lists: macOS updated them once by itself on 2026-12-31 with the
+five settings off. The job also marks `en0` as an expensive network, as macOS does for a phone's hotspot, and the same
+note says whether macOS shows the mark. Background downloads of macOS that avoid such a network then wait.
+`mobileassetd` allows it by default for downloads that a program asks for. Whether a wallpaper video that someone picks
+waits is not known. `sudo ifconfig en0 -expensive` takes the mark away until the next start. `en0`'s link does not wait
+for it. The job turns off the kernel's own lines about TCP and UDP connections with `net.inet.tcp.log.enable` and
+`net.inet.udp.log.enable`, since they hold addresses and filled the log in the first start with a network, and the note
+gives both values as read back.
 
 With `tb321fu-remote=1` beside `tb321fu-wifi=8` the job starts macOS's own SSH server for one other computer in the same
 network, so that builds can be started from there. Without the argument nothing of it runs and nothing is left turned
