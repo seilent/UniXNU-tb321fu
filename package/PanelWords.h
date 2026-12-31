@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <stdint.h>
+
+namespace panel {
+
+static const uint32_t kPipes = 10, kControls = 6, kLinks = 2, kRegisters = 2;
+static const uint32_t kPipe[kPipes] = {0x4000, 0x6000, 0x8000, 0xa000, 0x24000, 0x26000, 0x28000, 0x2a000, 0x2c000,
+                                       0x2e000};
+static const uint8_t kFlushBit[kPipes] = {0, 1, 2, 18, 11, 12, 24, 25, 13, 14};
+static const uint8_t kFetchBit[kPipes] = {16, 17, 18, 19, 0, 1, 2, 3, 4, 5};
+static const uint32_t kControl = 0x15000, kControlStep = 0x1000, kLink = 0x35000, kLinkStep = 0x1000;
+static const uint32_t kSize = 0x0, kPlace = 0x8, kOutSize = 0xc, kOutPlace = 0x10, kSource = 0x14, kSecond = 0x18,
+                      kStride = 0x24, kFormat = 0x30, kReading = 0xa4, kSecondReading = 0xa8, kSecondPlace = 0x168,
+                      kSecondSize = 0x16c, kRects = 0x170, kSecondFormat = 0x174;
+static const uint32_t kFlush = 0x18, kLinksOn = 0xf4, kFetchOn = 0xfc;
+static const uint32_t kConfig = 0x4, kAcross = 0x8, kDown = 0xc, kCounting = 0xa8, kFrames = 0xac, kLine = 0xb0,
+                      kSignControl = 0x180, kSign = 0x184, kRunning = 0x26c;
+static const uint32_t kEvents = 0x14, kUnderruns = 1u << 26 | 1u << 28;
+static const uint32_t kLinkBits = 1u << 1 | 1u << 2, kSecondRect = 1u << 1;
+static const uint32_t kRegion = 0xd5100000, kRegionBytes = 0x2b00000;
+static const uint32_t kClockOff = 1u << 31, kGated = 1u << 0 | 1u << 1, kPowerOn = 1u << 31, kTranslates = 1u << 0;
+static const uint32_t kStream = 0x1c00, kValid = 1u << 31;
+static const uint32_t kSignClear = 1u << 10, kSignRun = 1u << 31 | 1u << 24 | 1u << 8 | 1u, kSignReady = 1u << 9;
+static const uint32_t kLineFrom = 200, kLineTo = 2500, kOpenFor = 3, kSettle = 8;
+
+struct Pipe {
+    uint32_t source, second, stride, format, size, place, outSize, outPlace, rects, secondSize, secondPlace,
+        secondFormat, reading, secondReading;
+};
+
+struct Control {
+    uint32_t flush, links, fetch;
+};
+
+struct Link {
+    uint32_t config, across, down, counting, running;
+};
+
+struct Bank {
+    bool found;
+    uint32_t slot, match, route, attributes, control, faults;
+};
+
+struct Reads {
+    Pipe pipe[kPipes];
+    Control control[kControls];
+    Link link[kLinks];
+    Bank bank;
+    uint32_t milliHertz;
+    uint64_t half[2];
+};
+
+struct Wanted {
+    uint32_t first, other, bytes, stride, width, height;
+};
+
+struct Register {
+    uint32_t offset, reading, add;
+};
+
+struct Plan {
+    Register registers[kRegisters];
+    uint32_t count, flush, mask, lit;
+    bool reads;
+};
+
+static inline bool busRuns(uint32_t bus)
+{
+    return bus != UINT32_MAX && (!(bus & kClockOff) || (bus & kGated) == kGated);
+}
+
+static inline bool clocksRun(uint32_t bus, uint32_t power, uint32_t registers, uint32_t core)
+{
+    return busRuns(bus) && (power & kPowerOn) && !(registers & kClockOff) && !(core & kClockOff);
+}
+
+static inline bool inside(uint32_t address, uint32_t base, uint32_t bytes)
+{
+    return address >= base && address - base < bytes;
+}
+
+static inline bool plainWords(uint32_t format)
+{
+    return (format & (3u << 9)) == 3u << 9 && !(format & (3u << 30 | 1u << 22 | 1u << 15 | 1u << 14));
+}
+
+static inline const char *bankFault(const Bank &bank)
+{
+    if (!bank.found) {
+        return "no stream entry for the display";
+    }
+    if ((bank.route >> 16) & 3) {
+        return "the display's stream goes to no bank";
+    }
+    return bank.control & kTranslates ? "the display's bank translates" : nullptr;
+}
+
+static inline const char *rateFault(uint32_t milliHertz)
+{
+    const bool known = (milliHertz >= 119000 && milliHertz <= 121000) || (milliHertz >= 164000 && milliHertz <= 166000);
+    return known ? nullptr : "the refresh rate is neither 120 nor 165 Hz";
+}
+
+static inline const char *linkFault(const Link (&link)[kLinks])
+{
+    for (const Link &one : link) {
+        if (!(one.running & 1)) {
+            return "a link does not run";
+        }
+        if ((one.counting & 3) != 3) {
+            return "a link does not count its refreshes";
+        }
+        if (one.across != link[0].across || one.down != link[0].down) {
+            return "the links differ in their times";
+        }
+        if (!(one.across >> 16) || (one.down / (one.across >> 16)) <= kLineTo) {
+            return "the lines of a refresh are too few";
+        }
+    }
+    return nullptr;
+}
+
+static inline const char *judge(const Reads &reads, const Wanted &wanted, Plan &plan)
+{
+    plan = Plan();
+    const char *fault = bankFault(reads.bank);
+    fault = fault ? fault : linkFault(reads.link);
+    fault = fault ? fault : rateFault(reads.milliHertz);
+    if (fault) {
+        return fault;
+    }
+    uint32_t owners = 0, fetched = 0, open = 0;
+    for (uint32_t i = 0; i < kControls; i++) {
+        if (reads.control[i].links & kLinkBits) {
+            owners++;
+            plan.flush = kControl + i * kControlStep + kFlush;
+            fetched = reads.control[i].fetch;
+            open = reads.control[i].flush;
+            if ((reads.control[i].links & kLinkBits) != kLinkBits) {
+                return "a control drives one link alone";
+            }
+        }
+    }
+    if (owners != 1) {
+        return "not one control for both links";
+    }
+    uint32_t across = 0;
+    bool starts[2] = {};
+    plan.reads = true;
+    for (uint32_t i = 0; i < kPipes; i++) {
+        const Pipe &pipe = reads.pipe[i];
+        const bool two = pipe.rects & kSecondRect;
+        if (inside(pipe.source, wanted.other, wanted.bytes) ||
+            (two && inside(pipe.second, wanted.other, wanted.bytes))) {
+            return "a pipe points into the free half";
+        }
+        const bool here = inside(pipe.source, wanted.first, wanted.bytes);
+        if (fetched ? !(fetched >> kFetchBit[i] & 1) : !here) {
+            continue;
+        }
+        const uint32_t sources[2] = {pipe.source, pipe.second}, sizes[2] = {pipe.size, pipe.secondSize};
+        const uint32_t places[2] = {pipe.place, pipe.secondPlace}, readings[2] = {pipe.reading, pipe.secondReading};
+        if (!plainWords(pipe.format) || (two && !plainWords(pipe.secondFormat))) {
+            return "a lit pipe reads another format";
+        }
+        for (uint32_t rect = 0; rect < (two ? 2u : 1u); rect++) {
+            const uint32_t add = sources[rect] - wanted.first;
+            if (!inside(sources[rect], wanted.first, wanted.stride) || (add & 3)) {
+                return "a lit pipe starts elsewhere";
+            }
+            if ((pipe.stride >> (16 * rect) & 0xffff) != wanted.stride) {
+                return "a lit pipe has another stride";
+            }
+            const uint32_t start = add / 4 + (places[rect] & 0xffff), width = sizes[rect] & 0xffff;
+            if (places[rect] >> 16 || sizes[rect] >> 16 != wanted.height || (start && start != wanted.width / 2) ||
+                (width != wanted.width && width != wanted.width / 2) || starts[start != 0]) {
+                return "a lit pipe has another size or place";
+            }
+            if (plan.count == kRegisters) {
+                return "more than two sources are lit";
+            }
+            starts[start != 0] = true;
+            across += width;
+            plan.registers[plan.count++] = {kPipe[i] + (rect ? kSecond : kSource),
+                                            kPipe[i] + (rect ? kSecondReading : kReading), add};
+            plan.reads = plan.reads && readings[rect] == sources[rect];
+        }
+        plan.mask |= 1u << kFlushBit[i];
+        plan.lit |= 1u << i;
+    }
+    if (!plan.count || !starts[0] || across != wanted.width) {
+        return "the lit pipes do not cover the panel";
+    }
+    if (open & plan.mask) {
+        return "a flush is left open";
+    }
+    if (reads.half[0] != reads.half[1]) {
+        return "the free half changes";
+    }
+    return nullptr;
+}
+
+static inline bool freed(uint32_t flush, uint32_t mask, uint32_t frames, uint32_t shownAt)
+{
+    return !(flush & mask) && frames != shownAt;
+}
+
+static inline bool oneBuffer(uint32_t seconds, uint32_t span)
+{
+    return span && !(seconds / span & 1);
+}
+
+static inline uint32_t untilRefresh(uint32_t line, uint32_t lines, uint32_t refreshUs)
+{
+    const uint32_t left = line < lines ? (uint32_t)((uint64_t)(lines - line) * refreshUs / lines) : 0;
+    return left < 100 ? 100 : left > 2000 ? 2000 : left;
+}
+
+struct Signs {
+    uint32_t frame, sign[kLinks], open, granted, settled;
+    bool seen, one;
+    uint64_t grants, refreshes, missed, changes, loose[2];
+};
+
+static inline bool signTime(uint32_t line)
+{
+    return line >= kLineFrom && line < kLineTo;
+}
+
+static inline void signStep(Signs &signs, uint32_t frame, const uint32_t (&sign)[kLinks], uint64_t grants, bool one)
+{
+    if (signs.seen && frame == signs.frame) {
+        return;
+    }
+    if (grants != signs.grants) {
+        const uint64_t more = grants - signs.grants;
+        signs.open = signs.open + more > 2 ? 2 : signs.open + (uint32_t)more;
+        signs.grants = grants;
+        signs.granted = frame;
+    }
+    if (signs.open && frame - signs.granted > kOpenFor) {
+        signs.open = 0;
+    }
+    if (!signs.seen || one != signs.one) {
+        signs.one = one;
+        signs.settled = frame + kSettle;
+    }
+    if (signs.seen) {
+        signs.refreshes++;
+        signs.missed += frame - signs.frame - 1;
+        if (sign[0] != signs.sign[0] || sign[1] != signs.sign[1]) {
+            signs.changes++;
+            if (signs.open) {
+                signs.open--;
+            } else if (frame - signs.frame == 1 && (int32_t)(frame - signs.settled) >= 0) {
+                signs.loose[one]++;
+            }
+        }
+    }
+    signs.seen = true;
+    signs.frame = frame;
+    signs.sign[0] = sign[0];
+    signs.sign[1] = sign[1];
+}
+
+}

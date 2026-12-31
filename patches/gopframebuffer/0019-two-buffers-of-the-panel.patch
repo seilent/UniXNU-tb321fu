@@ -1,0 +1,103 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index e5cc134..e88b022 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -43,6 +43,8 @@ extern "C" void native_legacy_swap_validation_observed(bool,unsigned,const void
+ // The surface of a rejected swap, as the validator read it: width, height, format, planes, stride, allocation, descriptor length.
+ extern "C" void native_legacy_surface_rejected(uint64_t,uint64_t,uint32_t,uint32_t,uint64_t,uint64_t,uint64_t);
+ extern "C" bool native_legacy_prepare_scanout(void);
++extern "C" volatile void *native_legacy_panel_begin(volatile void *boot,unsigned *buffer);
++extern "C" void native_legacy_panel_show(void);
+ extern "C" void native_legacy_transfer_observed(IOReturn,const void *,uint64_t);
+ extern "C" void native_legacy_copy_timing_observed(uint64_t ticks,uint64_t bytes);
+ extern "C" void native_legacy_retirement_observed(IOService *);
+@@ -206,6 +208,8 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     void *shadow=nullptr;uint64_t shadowBytes=0;bool shadowValid=false;
+     uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfTiles=0,halfSince=0;
+     native_legacy_half_key halfKey={};bool halfValid=false;
++    struct HalfRows {uint64_t *hashes;uint8_t *changed;uint32_t rows,tiles,since;native_legacy_half_key key;bool valid;};
++    HalfRows halfOther={};unsigned halfBuffer=0;
+     struct HeldFrame {
+         const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
+         uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
+@@ -523,7 +527,7 @@ public:
+         endHeld();
+         if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
+         stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);
+-        dropHashes();
++        dropHashes();swapHashes();dropHashes();
+         IOMobileFramebufferLegacy::free();
+     }
+     void stop(IOService *provider) override {
+@@ -728,17 +732,28 @@ public:
+         kept=true;
+         return map;
+     }
++    void swapHashes() {
++        const HalfRows rows={halfHashes,halfChanged,halfRows,halfTiles,halfSince,halfKey,halfValid};
++        halfHashes=halfOther.hashes;halfChanged=halfOther.changed;halfRows=halfOther.rows;halfTiles=halfOther.tiles;
++        halfSince=halfOther.since;halfKey=halfOther.key;halfValid=halfOther.valid;
++        halfOther=rows;
++    }
++    volatile void *panelBegin() {
++        unsigned buffer=0;
++        volatile void *const panel=native_legacy_panel_begin(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),&buffer);
++        if(buffer!=halfBuffer){swapHashes();halfBuffer=buffer;}
++        return panel;
++    }
+     void dropHashes() {
+         if(halfHashes)IOFreeData(halfHashes,uint64_t(halfRows)*halfTiles*8);
+         if(halfChanged)IOFreeData(halfChanged,(halfRows+7)/8);
+         halfHashes=nullptr;halfChanged=nullptr;halfRows=0;halfTiles=0;halfValid=false;
+     }
+-    bool convertHalf(IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,const native_legacy_place &place,uint32_t pixel,
+-                     uint64_t mapTicks) {
++    bool convertHalf(volatile void *panel,IOMemoryMap *source,uint64_t sourceStride,uint64_t rowBytes,const native_legacy_place &place,
++                     uint32_t pixel,uint64_t mapTicks) {
+         static int rowsOff=-1;
+         if(rowsOff<0){unsigned v=1;PE_parse_boot_argn("fb-half-rows",&v,sizeof v);rowsOff=(v==0);}
+         const uint32_t width=place.width,height=place.height;
+-        volatile void *panel=reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress());
+         const unsigned turn=native_legacy_turn();
+         uint32_t frameWidth=0,frameHeight=0;getDisplayDimensions(&frameWidth,&frameHeight);
+         const native_legacy_place shown=native_legacy_place_turn(&place,turn,frameWidth,frameHeight);
+@@ -822,6 +837,7 @@ public:
+     }
+     IOReturn copyHalf(OSObject *surface,IOMemoryDescriptor *memory,uint64_t allocation,uint64_t sourceStride,uint64_t rowBytes,
+                       const native_legacy_place &place,uint32_t pixel,uint64_t length) {
++        volatile void *const panel=panelBegin();
+         const uint64_t mapStart=halfClock();
+         bool kept=false;
+         IOMemoryMap *source=takeMap(surface,memory,kept);
+@@ -833,13 +849,14 @@ public:
+         const uint64_t copyStart=halfClock();
+         flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
+         const uint64_t flushed=halfClock()-copyStart;
+-        if(!convertHalf(source,sourceStride,rowBytes,place,pixel,copyStart-mapStart)) {
++        if(!convertHalf(panel,source,sourceStride,rowBytes,place,pixel,copyStart-mapStart)) {
+             if(!kept)OSSafeReleaseNULL(source);
+             halfValid=false;return kIOReturnBadArgument;
+         }
+         __asm__ volatile("dsb sy" ::: "memory");
+         const uint64_t whole=halfClock()-copyStart;
+         native_legacy_copy_timing_observed(whole,length);
++        native_legacy_panel_show();
+         const uint64_t releaseStart=halfClock();
+         if(!kept)OSSafeReleaseNULL(source);
+         const uint64_t released=halfClock()-releaseStart;
+@@ -1074,11 +1091,11 @@ public:
+             }
+             if(!native_legacy_prepare_scanout()) {native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
+             directToBoot();
+-            if(!native_legacy_fill_pixels(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),
+-                bootMapping->getLength(),blank.v_rowBytes,bw,bh,0xff000000U)) {
++            if(!native_legacy_fill_pixels(panelBegin(),bootMapping->getLength(),blank.v_rowBytes,bw,bh,0xff000000U)) {
+                 native_legacy_transfer_observed(kIOReturnBadArgument,request,0);return;
+             }
+             __asm__ volatile("dsb sy" ::: "memory");
++            native_legacy_panel_show();
+             shadowValid=false;halfValid=false;
+             transferred=true;
+             native_legacy_frame_observed(1,0,0,0,0,0);

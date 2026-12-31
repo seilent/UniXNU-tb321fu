@@ -90,7 +90,8 @@ void
 native_tb321fu_picture(const char *name)
 {
 	static uint32_t number;
-	const uint64_t base = native_tb321fu_panel[0], stride = native_tb321fu_panel[3];
+	uint64_t base = native_tb321fu_panel[0];
+	const uint64_t stride = native_tb321fu_panel[3];
 	const uint32_t width = (uint32_t)native_tb321fu_panel[1], height = (uint32_t)native_tb321fu_panel[2];
 	const unsigned turn = native_legacy_turn();
 	struct picture_record record;
@@ -117,6 +118,7 @@ native_tb321fu_picture(const char *name)
 		start = mach_absolute_time();
 		started = native_tb321fu_copies_started;
 		record.copies_before = native_legacy_copy_count;
+		base = native_tb321fu_panel[0];
 		picture_read(base, width, height, stride, turn, (uint16_t *)(void *)raw);
 		record.copies_after = native_legacy_copy_count;
 		record.torn = record.copies_after != record.copies_before || native_tb321fu_copies_started != started;

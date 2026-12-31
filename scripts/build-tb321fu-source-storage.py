@@ -306,6 +306,7 @@ def host_cases(staged, unlocked, device, out, ram, kit, xnu):
               (device / 'scripts/ufs-cases/StorageGate.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/BootLogOpen.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/PictureRecord.cpp', ['-I', str(device / 'package')], []),
+              (device / 'scripts/ufs-cases/PanelWords.cpp', ['-I', str(device / 'package')], []),
               (device / 'scripts/ufs-cases/TourScript.cpp', ['-I', str(device / 'package')],
                [str(device / f'package/tour/{name}.txt')
                 for name in ('tour', 'kept', 'restart', 'shutdown', 'wide', 'safari', 'load')]),

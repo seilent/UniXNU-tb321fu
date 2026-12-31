@@ -970,12 +970,14 @@ def main():
     heat_source, tour_source = device / 'package/Heat.cpp', device / 'package/Tour.cpp'
     wifi_source, pcie_source = device / 'package/wifi/Wifi.cpp', device / 'package/wifi/Pcie.cpp'
     gpu, metal, heat, tour, wifi = (out / name for name in ('Gpu.o', 'Metal.o', 'Heat.o', 'Tour.o', 'Wifi.o'))
+    panel_source, panel = device / 'package/Panel.cpp', out / 'Panel.o'
     pcie, window, messages, keys = (out / name for name in ('Pcie.o', 'Window.o', 'Msi.o', 'Keys.o'))
     window_source, messages_source, keys_source = (pcie_source.with_name(name) for name in
                                                    ('Window.cpp', 'Msi.cpp', 'Keys.cpp'))
     compile_source(build, target, record, gpu_source, gpu, gpu_includes)
     compile_source(build, target, record, metal_source, metal, gpu_includes)
     compile_source(build, target, record, heat_source, heat, gpu_includes)
+    compile_source(build, target, record, panel_source, panel, gpu_includes)
     compile_source(build, target, record, tour_source, tour, gpu_includes)
     compile_source(build, target, record, wifi_source, wifi, gpu_includes)
     compile_source(build, target, record, pcie_source, pcie, gpu_includes)
@@ -1035,9 +1037,9 @@ def main():
     compile_source(build, target, record, source, display, includes)
     objects = [late, *originals, *aes_objects, *net_objects, *touch_objects, *kit_objects, pm4_object,
                *adreno_objects, *accelerator_objects, gop_late, gpu, metal, heat, tour, wifi, pcie,
-               window, messages, keys, wifi_driver, wifi_host, *wifi_objects, tasks, picture, display]
+               window, messages, keys, wifi_driver, wifi_host, *wifi_objects, tasks, picture, panel, display]
     ux = [*kit_objects, pm4_object, *adreno_objects, accelerator_objects[0], gop_late, gpu, metal, heat, tour, wifi,
-          pcie, window, messages, keys, wifi_driver, wifi_host, tasks, picture]
+          pcie, window, messages, keys, wifi_driver, wifi_host, tasks, picture, panel]
     storage = tree / 'build/tb321fu-source-storage/libTb321fuSourceStorage.a'
     require(storage.is_file(), f'{storage} is missing: build-tb321fu-source-storage.py builds it before this recipe')
     kernel, builtins = kernel_symbols(tree, nm)
@@ -1055,8 +1057,8 @@ def main():
         raise SystemExit('the display imports:\n' + '\n'.join(
             failures or ['an archive without Display.o or without NativeAdrenoPublish.o passes']))
     passed('imports: every native_ and sheng_ import, every weak import of the archive and every import of the '
-           f'{len(ux) - 13} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Pcie.o, Window.o, Msi.o, Keys.o, '
-           f'WifiDriver.o, WifiHost.o, Tasks.o and Picture.o is defined in it, in {storage.name} (' +
+           f'{len(ux) - 14} UniXNU objects, Gpu.o, Metal.o, Heat.o, Tour.o, Wifi.o, Pcie.o, Window.o, Msi.o, Keys.o, '
+           f'WifiDriver.o, WifiHost.o, Tasks.o, Picture.o and Panel.o is defined in it, in {storage.name} (' +
            (', '.join(resolved) or 'none') +
            ') or in the kernel\'s objects, ' + ', '.join(path.name for path in builtins) + ' and the arch profile\'s ' +
            ', '.join(path.name for path in linked) + ', with ' +
@@ -1080,7 +1082,8 @@ def main():
                 *(net_source.with_name(name) for name in ('Address.h', 'FrameCount.h', 'FrameList.h', 'LinkRule.h')),
                 *sorted(path for path in wifi_cache.rglob('*') if path.is_file()), tasks_source,
                 tasks_source.with_name('FrameReports.h'), tasks_source.with_name('Rows.h'), picture_source,
-                picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
+                picture_source.with_name('PictureRecord.h'), panel_source, panel_source.with_name('PanelWords.h'),
+                fixture, aes_fixture, net_fixture,
                 touch_source, touch_source.with_name('TouchProtocol.h'), spi / 'GeniSpi.h', touch_fixture,
                 *sorted(headers.glob('*.h')), *sorted((hid_headers / 'IOHIDFamily').glob('*.h')),
                 Path(__file__).resolve()])

@@ -35,6 +35,9 @@ extern "C" bool native_touch_load(kern_return_t *result);
 extern "C" void native_touch_start(uint32_t widthMm, uint32_t heightMm);
 extern "C" void native_tb321fu_gpu_start(void);
 extern "C" void native_tb321fu_tour_start(void);
+extern "C" void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t height);
+extern "C" void native_tb321fu_panel_report(void);
+extern "C" void native_tb321fu_panel_stop(void);
 extern "C" void native_tb321fu_wifi_start(void);
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *identifier);
@@ -426,6 +429,7 @@ static void loadReport(void)
                    (unsigned long long)(band >> 28), kinds[(band >> 26) & 3]);
         }
     }
+    native_tb321fu_panel_report();
     native_tb321fu_tasks_report();
     native_tb321fu_heat_report();
 }
@@ -715,6 +719,7 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     native_tb321fu_panel[2] = height;
     native_tb321fu_panel[3] = height ? mapping->getLength() / height : 0;
     __atomic_store_n(&native_tb321fu_panel[0], mapping->getVirtualAddress(), __ATOMIC_RELEASE);
+    native_tb321fu_panel_start(mapping, width, height);
     unsigned enabled = 0;
     PE_parse_boot_argn("offline-legacy-unit-scale", &enabled, sizeof(enabled));
     if (!enabled) {
@@ -979,6 +984,7 @@ void native_legacy_display_late_probe(void)
             }
         }
         native_legacy_stage = 6;
+        native_tb321fu_panel_stop();
         __atomic_store_n(&native_tb321fu_panel[0], 0, __ATOMIC_RELEASE);
         finishUnitScalePolicy(false);
         if (attached) {

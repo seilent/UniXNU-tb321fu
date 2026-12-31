@@ -139,44 +139,44 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   waits, swap cores, faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route
   lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
   `[touch]`, `[heat]`, `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`,
-  `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map`, `tb321fu-cores` and
-  `tb321fu-take` strings, so the display, its report lines, the core preference, the row compare, the held copies, their
-  checks, the kept mappings and the copier's core are compiled in. `_native_tb321fu_heat` and
-  `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so
-  the temperature line, its sysctl and the clock lines are compiled in. `_native_tb321fu_picture` and
-  `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so the pictures of the panel
-  memory are compiled in. `_native_tb321fu_tour_start` is defined, `native_legacy_display_late_probe` calls it, and the
-  kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and the `tb321fu-tour` and `tour/tour.txt` strings, so
-  the test script is compiled in. `_start_first_cpu` clears 20 pages of `_bootstrap_pagetables` and stops both first
-  maps at 20, and 20 pages lie before the next symbol, so the kernel's first page tables fit a window of 8 GiB. The
-  kernel holds the five lines of the memory outside the window and the string `tb321fu-memory-test`, so
-  `tb321fu-memory-outside.patch` is compiled in. The kernel also holds the two `text-fixup:` lines and the format of the
-  USB console's status line for stages with a storage argument, which ends `smmu not read beside storage`.
-  `_native_software_aes_load` and `_native_software_aes_start` are defined, `native_legacy_display_probe` calls the
-  first before its `OSMetaClass::preModLoad` and NativeAES's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu aes: IOAESAccelerator
-  registered` string, so the software AES provider is compiled in. `_native_ethernet_load` and `_native_ethernet_start`
-  are defined, `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the Ethernet
-  controller's static initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the
-  second, and the kernel holds the `tb321fu net: Ethernet controller started, hardware address` string, so the Ethernet
-  controller is compiled in. `_native_tb321fu_gpu_start` is defined, `native_legacy_display_late_probe` calls it, and
-  the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu gpu: level %u start`, `tb321fu gpu: level %u %s, %s`
-  and `tb321fu gpu: level %u step %u %s, %s` strings, with the fields and the two refusals of level 7's perf vote, so
-  the GPU power ladder is compiled in. `_native_adreno_publish`, `_native_gpu_dcvs` and `_native_gop_handoff_call` are
-  defined and the kernel holds the 28 `tb321fu gpu: metal` line formats, so the Metal device, its report lines and its
-  hang lines are compiled in. The kernel also holds the names and the sha256 of the GMU, SQE and zap firmware that
-  `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each pin's mode and size. `_native_touch_load`,
-  `_native_touch_start` and `_native_gpu_ladder` are defined, `native_legacy_display_probe` calls the first before its
-  `OSMetaClass::preModLoad` and the touch device's static initializer between that and its `postModLoad`,
-  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu-touch` and
-  `tb321fu-touch-frame` strings, the 40 `tb321fu touch:` line formats and the names of the touch thread's 32 refusals,
-  so the touch thread and its HID device are compiled in. `_native_ufs_touch_stream`, `_native_ufs_touch_stream_a3`,
-  `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`, `_native_ufs_touch_bytes`,
-  `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds the `NativeUfs: touch
-  stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its stream route and the
-  touch banks, so ShengUfs's two touch streams are compiled in. `_native_ufs_wifi_stream`, `_native_ufs_wifi_tables`,
-  `_native_ufs_wifi_error` and `_native_ufs_wifi_faults` are defined and the kernel holds the two `NativeUfs: wifi`
-  formats and the three refusals of the Wi-Fi chip's bank, so its stream is compiled in too.
+  `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map`, `fb-flip`, `fb-flip-one`,
+  `fb-flip-sign`, `tb321fu-cores` and `tb321fu-take` strings, so the display, its report lines, the core preference, the
+  row compare, the held copies, their checks, the kept mappings and the copier's core are compiled in.
+  `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
+  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
+  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
+  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
+  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
+  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
+  first page tables fit a window of 8 GiB. The kernel holds the five lines of the memory outside the window and the
+  string `tb321fu-memory-test`, so `tb321fu-memory-outside.patch` is compiled in. The kernel also holds the two
+  `text-fixup:` lines and the format of the USB console's status line for stages with a storage argument, which ends
+  `smmu not read beside storage`. `_native_software_aes_load` and `_native_software_aes_start` are defined,
+  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and NativeAES's static initializer
+  between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel holds the
+  `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
+  `_native_ethernet_load` and `_native_ethernet_start` are defined, `native_legacy_display_probe` calls the first before
+  its `OSMetaClass::preModLoad` and the Ethernet controller's static initializer between that and its `postModLoad`,
+  `native_legacy_display_late_probe` calls the second, and the kernel holds the `tb321fu net: Ethernet controller
+  started, hardware address` string, so the Ethernet controller is compiled in. `_native_tb321fu_gpu_start` is defined,
+  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu-gpu`, `tb321fu-gpu-level`, `tb321fu
+  gpu: level %u start`, `tb321fu gpu: level %u %s, %s` and `tb321fu gpu: level %u step %u %s, %s` strings, with the
+  fields and the two refusals of level 7's perf vote, so the GPU power ladder is compiled in. `_native_adreno_publish`,
+  `_native_gpu_dcvs` and `_native_gop_handoff_call` are defined and the kernel holds the 28 `tb321fu gpu: metal` line
+  formats, so the Metal device, its report lines and its hang lines are compiled in. The kernel also holds the names and
+  the sha256 of the GMU, SQE and zap firmware that `check-tb321fu-payload.py` pins, and `package/gpu/Gpu.cpp` gives each
+  pin's mode and size. `_native_touch_load`, `_native_touch_start` and `_native_gpu_ladder` are defined,
+  `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and the touch device's static
+  initializer between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel
+  holds the `tb321fu-touch` and `tb321fu-touch-frame` strings, the 40 `tb321fu touch:` line formats and the names of the
+  touch thread's 32 refusals, so the touch thread and its HID device are compiled in. `_native_ufs_touch_stream`,
+  `_native_ufs_touch_stream_a3`, `_native_ufs_touch_iova`, `_native_ufs_touch_va`, `_native_ufs_touch_pa`,
+  `_native_ufs_touch_bytes`, `_native_ufs_touch_error` and `_native_ufs_touch_faults` are defined and the kernel holds
+  the `NativeUfs: touch stream` and `NativeUfs: touch bank` formats and the 20 SMMU refusals of ShengUfs's planner, its
+  stream route and the touch banks, so ShengUfs's two touch streams are compiled in. `_native_ufs_wifi_stream`,
+  `_native_ufs_wifi_tables`, `_native_ufs_wifi_error` and `_native_ufs_wifi_faults` are defined and the kernel holds the
+  two `NativeUfs: wifi` formats and the three refusals of the Wi-Fi chip's bank, so its stream is compiled in too.
   `_native_tb321fu_wifi_start`, `_native_touch_settled`, `_tb321fu_access_open` and `_tb321fu_access_close` are defined,
   `native_legacy_display_late_probe` calls the first, and the kernel holds the `tb321fu-wifi` and `tb321fu-wifi-hang`
   strings, the 13 `tb321fu wifi:` line formats of `Wifi.cpp` and the texts of `Pcie.cpp`, `Window.cpp` and `Msi.cpp`, so
@@ -732,14 +732,15 @@ XNU may wake a sleeping thread about 1 ms late, and before the patch each such d
 always waiting, 57.5 a second were copied at a rate of 60 (2026-12-30). A frame that comes a whole period late or later
 begins a new row of places. `fb-half-grid=0` counts from the wake as before. `0018-fence-check-held-copy.patch` brings
 the driver's own fence test, `Test/check-fence-wait.py`, up to the held copies: it compiles the driver's real methods
-and checks that a cancelled swap drops a copy that has not begun and leaves a running one to the copier. The package run
-applies all eighteen, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
-GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`. With
-`offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers
-the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
-display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service
-carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a
-display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
+and checks that a cancelled swap drops a copy that has not begun and leaves a running one to the copier.
+`0019-two-buffers-of-the-panel.patch` keeps the row hashes of two panel buffers and asks `package/Panel.cpp` for the
+buffer to write (below). The package run applies all nineteen, in order, to UniXNU's checkout before the kernel build.
+`Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
+With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
+registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts
+the display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The
+service carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes
+a display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
 registered, a line every 10 s counts the swaps by format and path, whether or not the display started, and the next line
 gives IOKit's busy count, which is 0 once every service has finished matching. Then come cpu 0's idle, user and system
 ticks, its idle thread's time and idle entries, with the times of the report and of the last swap and the copies' time;
@@ -794,6 +795,36 @@ these processes hang. A stackshot that is refused for 2 s, by another one or by 
 `scripts/build-tb321fu-legacy-display.py` binds the driver to macOS 27.3's class with
 `scripts/legacy-display-26C5035r.json`: every virtual slot keeps the original's pointer authentication diversity, and
 the original class code is reached at its fixed collection address.
+
+`package/Panel.cpp` gives the panel a second buffer with `fb-flip=2`, right behind the boot framebuffer in the memory
+reserved for the panel. The copier writes the buffer the panel does not read. Then the driver writes its address into
+the lit display pipes and sets their flush bits, and the display takes the address at its next refresh. Of the display's
+registers it writes only the pipes' source addresses and `CTL_FLUSH`. A buffer is written again once its flush bits are
+clear and a refresh has passed. Each buffer has its own row hashes, so rows that changed while a buffer was hidden are
+written to it with the next frame. When a frame waits for a switch that is 50 ms old or more, the kernel prints `the
+switch waits` with the flush, frame and line words, then again once a second. The copier writes nothing until the switch
+is done.
+
+With `fb-flip=1` the driver only reads and prints. It reads the display's bus clock first, then its power and its
+register and core clocks, and stops if one of them is off. Then come the SMMU bank of stream 0x1c00, the ten pipes, the
+six controls and the two DSI links, the refresh rate over one second, and a hash of the second buffer's memory at the
+start of that second, at its end and at 60 s. The last line says `as expected` or names the first word that differs: the
+bank has to pass physical addresses, one control has to drive both links, the lit pipes have to cover 1600x2560 from the
+boot framebuffer at 6400 bytes a row and 4 bytes a pixel, the rate has to be 120 or 165 Hz, and the second buffer's
+memory has to stay unchanged. `package/PanelWords.h` holds these rules, and `scripts/ufs-cases/PanelWords.cpp` checks
+them at every build. With `fb-flip=2` the kernel panics with that word if one differs, and without `fb-map=1` or
+`fb-half-rate`. Before WindowServer starts it copies the boot framebuffer to the second buffer, switches to it, and
+checks the address the pipes read, the SMMU faults and the underruns. A failed check puts the first buffer's address
+back and panics.
+
+Two arguments are for tests with `fb-flip=2`. With `fb-flip-sign=1` the display makes a signature of each refresh it
+sends on the two links, and a thread compares them: a signature that changes without a switch comes from a write into
+the buffer on the panel. This also writes the signature control of both links. `fb-flip-one=10` writes into the buffer
+on the panel for the first 10 of every 20 seconds, for comparison. The report's `tb321fu panel:` lines give the
+switches, the refreshes each frame stayed, the waits, the underruns and the SMMU faults, and separately for two buffers
+and for one the writes into the buffer on the panel and the signatures that changed without a switch. `address not
+measured` means that the display has no word for the address it reads, and the first of the two counts then rests on the
+last switch.
 
 `package/Heat.cpp` reads the chip's temperature sensors: the status words of the three TSENS blocks at 0xc228000,
 0xc229000 and 0xc22a000, mapped read only, with the places and the format of Linux's `sm8650.dtsi` and `tsens-v2.c`.
@@ -1669,25 +1700,27 @@ which the Metal device logs its slow command buffers (CI) and the log stream job
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
-(Kernel). 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and beside it
-`tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also `tb321fu-xprotect=1`
-and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart may carry `tb321fu-long=3600`
-or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none
-of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and
-`tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs the load program (USB
-console), and `autoreset=2400`, and it runs no log stream. All six may carry `tb321fu-take=1` (Kernel),
-`fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
-`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
-`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
-(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
-`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
-other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
-tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
-could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
-7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
-`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
-and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
-builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+(Kernel). 7y-restart alone may carry `fb-flip=1` or `fb-flip=2` (Kernel), and with 2 `fb-flip-one=10` and
+`fb-flip-sign=1`, neither of them beside `tb321fu-remote`. 7y-restart and `routine` may carry `tb321fu-wifi=8`, with
+which macOS joins the known networks, and beside it `tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB
+console), and 7y-restart with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute
+(USB console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then
+with `autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`,
+`tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
+which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
+may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
+`tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`,
+`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and
+`tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5
+s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
+`data-reset=1`; the other four test stages start from the Data store it leaves, which takes an image with the same Data
+seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
+which this port could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two
+login jobs, and at 7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`,
+`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load
+also `tour/load.txt` and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives
+UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
+its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -2410,6 +2443,13 @@ the clock domains, the place of each sensor and the cores of each domain from `a
 whose SPDX line names BSD-3-Clause, the status word's place and format from `drivers/thermal/qcom/tsens-v2.c`, and the
 clock registers and the table's format from `drivers/cpufreq/qcom-cpufreq-hw.c`, and the L3 clock's register from
 `drivers/interconnect/qcom/osm-l3.c`, whose SPDX lines name GPL-2.0.
+
+`package/Panel.cpp` and `package/PanelWords.h` take facts from files of Linux commit 7475ea8b and no line of any: the
+places of the pipes, controls and links from `drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_10_0_sm8650.h`, their registers
+from `dpu_hw_sspp.c`, `dpu_hw_ctl.c`, `dpu_hw_intf.c`, `dpu_hw_util.c` and `dpu_hwio.h` beside it, the wait for the
+flush bits from `dpu_encoder_phys_vid.c`, the address a pipe reads from
+`drivers/gpu/drm/msm/registers/display/mdp5.xml`, and the clock words from `drivers/clk/qcom/gcc-sm8650.c` and
+`dispcc-sm8550.c`.
 
 `package/wifi/Wifi.cpp`, `package/wifi/Wifi.h` and `vrmRead` in `package/gpu/Gpu.cpp` take facts from eight files of
 Linux commit 7475ea8b and no line of any: the switches, clock words and resets from `drivers/clk/qcom/gcc-sm8650.c` and

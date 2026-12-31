@@ -64,6 +64,9 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'fb-half-keep': (('0',), HOLD_STAGES),
             'fb-half-grid': (('0',), HOLD_STAGES),
             'fb-turn': (('1', '3'), TURN_STAGES),
+            'fb-flip': (('1', '2'), KEPT_STAGES[2:3]),
+            'fb-flip-one': (('10',), KEPT_STAGES[2:3]),
+            'fb-flip-sign': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),
             'tb321fu-app-protect': (('0',), HOLD_STAGES),
@@ -269,6 +272,10 @@ def argument_failures(arguments, stage):
         failures.append('tb321fu-wifi-hang without tb321fu-wifi=1')
     if 'tb321fu-remote' in values and values.get('tb321fu-wifi') != ['8']:
         failures.append('tb321fu-remote without tb321fu-wifi=8')
+    failures += [f'{name} without fb-flip=2' for name in ('fb-flip-one', 'fb-flip-sign')
+                 if name in values and values.get('fb-flip') != ['2']]
+    failures += [f'{name} beside tb321fu-remote, which goes into everyday images'
+                 for name in ('fb-flip-one', 'fb-flip-sign') if name in values and 'tb321fu-remote' in values]
     if 'tb321fu-xprotect' in values and values.get('tb321fu-wifi') != ['8']:
         failures.append('tb321fu-xprotect without tb321fu-wifi=8')
     failures += [f'{name} beside tb321fu-long, whose start leaves it out' for name in LONG_WITHOUT
