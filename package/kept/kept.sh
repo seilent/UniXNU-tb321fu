@@ -1825,7 +1825,7 @@ elif [ -z "$noted" ]; then
                     own_fetches
                     wait_until 446
                     port_note
-                    wait_until 518
+                    wait_until 522
                     update_count downloads 40 10
                     asset_note
                     ;;
