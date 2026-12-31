@@ -2034,13 +2034,14 @@ lease until 300 s of uptime and fetches two of the nine packages of product 142-
 `CLTools_Executables.pkg` and `CLTools_macOSNMOS_SDK.pkg`, the SDK of macOS 27.3, 427 MB together. Both have to have the
 SHA-256 in the script and a signature `pkgutil` accepts. A fetch that stopped goes on in the next start. `pkgutil
 --expand-full` unpacks them, no installer runs, and the result moves to `/Library/Developer/CommandLineTools` in one
-step, about 2.5 GiB. The tools stay on Data for the starts after this one, which need no network. Tools that came
-another way are left as they are and not used. As the logged in user the job then asks for the versions, builds and runs
-a C program and a Swift program that uses Foundation, and compiles a C file for iOS 15, for which no SDK is needed. With
-nobody logged in nothing is built. Each step gives one note, with the seconds and the largest memory of a build. A step
-that fails gives the return code and who refused the program, as above, and ends the test. The last note says whether
-all steps passed. The job restarts a minute later, with `tb321fu-wifi=8` not before 620 s, so that the counts of the
-network come first, and at 1080 s at the latest. An image for it takes `tour/tools.txt` as its `wide.txt` too. With
+step, about 2.5 GiB. The tools stay on Data for the starts after this one, which need no network. macOS 27.3 comes with
+`/Library/Developer/CommandLineTools`, empty but for the link `.beta`, which is kept. Tools that came another way are
+left as they are and not used. As the logged in user the job then asks for the versions, builds and runs a C program and
+a Swift program that uses Foundation, and compiles a C file for iOS 15, for which no SDK is needed. With nobody logged
+in nothing is built. Each step gives one note, with the seconds and the largest memory of a build. A step that fails
+gives the return code and who refused the program, as above, and ends the test. The last note says whether all steps
+passed. The job restarts a minute later, with `tb321fu-wifi=8` not before 620 s, so that the counts of the network come
+first, and at 1080 s at the latest. An image for it takes `tour/tools.txt` as its `wide.txt` too. With
 `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
 on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
 6 it restarts at 1570 s, when the menu of the test script did not. With `tb321fu-long=` it restarts at that time. The

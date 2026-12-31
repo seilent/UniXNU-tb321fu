@@ -821,6 +821,10 @@ clt_unpack() {
     return 1
 }
 
+clt_other() {
+    /bin/ls -A "$clt" 2>/dev/null | /usr/bin/grep -v -x -F .beta
+}
+
 clt_install() {
     /bin/rm -rf /Library/Developer/CommandLineTools.tb321fu /private/var/db/tb321fu-clt/CLTools_Executables \
         /private/var/db/tb321fu-clt/CLTools_macOSNMOS_SDK
@@ -847,15 +851,31 @@ clt_install() {
         /bin/ln -s MacOSX27.3.sdk "$fresh/SDKs/MacOSX.sdk" &&
         echo '27.3 142-28105' >"$fresh/.tb321fu" && /bin/sync
     rc=$?
-    if [ -e "$clt" ]; then
+    if [ -n "$(clt_other)" ]; then
         note 'clt: other tools came meanwhile, left as they are'
         return 1
     fi
-    [ "$rc" != 0 ] || /bin/mv "$fresh" "$clt" || rc=1
+    if [ "$rc" = 0 ] && [ -L "$clt/.beta" ] && [ ! -L "$fresh/.beta" ]; then
+        /bin/cp -RP "$clt/.beta" "$fresh/.beta" || rc=1
+    fi
+    if [ "$rc" = 0 ] && [ -e "$clt" ]; then
+        /bin/mv "$clt" "$held/before" || rc=1
+    fi
+    if [ "$rc" = 0 ] && { ! /bin/mv "$fresh" "$clt" || [ ! -s "$clt/.tb321fu" ]; }; then
+        rc=1
+        [ -e "$clt" ] || [ ! -e "$held/before" ] || /bin/mv "$held/before" "$clt"
+    fi
     note "clt: unpacked, rc $rc, $(/usr/bin/find "$clt" 2>/dev/null | /usr/bin/grep -c .) files, $(
         /usr/bin/du -sm "$clt" 2>/dev/null | /usr/bin/cut -f 1) MiB, $(($(/bin/date +%s) - since)) s; $(
         /bin/df -m /private/var | /usr/bin/awk 'NR == 2 { print $4 }') MiB free"
     [ "$rc" = 0 ] || return 1
+    if [ -e "$held/before" ]; then
+        /bin/rm -f "$held/before/.beta"
+        if ! /bin/rmdir "$held/before"; then
+            /bin/mv "$held/before" "/Library/Developer/CommandLineTools.before.$(/bin/date +%s)" || return 0
+            note 'clt: the folder from before was not empty, it is kept beside the new one'
+        fi
+    fi
     /bin/rm -rf /private/var/db/tb321fu-clt
 }
 
@@ -927,12 +947,15 @@ clt_notes() {
     (umask 077 && : >"$said")
     wait_until 130
     ready=
+    if [ ! -e "$clt" ] && [ -e "$held/before" ]; then
+        /bin/mv "$held/before" "$clt" || note 'clt: the folder of macOS did not come back'
+    fi
     if [ -s "$clt/.tb321fu" ]; then
         note "clt: $(/usr/bin/sed -n 1p "$clt/.tb321fu") is there from an earlier start"
         /bin/rm -rf /private/var/db/tb321fu-clt
         ready=yes
-    elif [ -e "$clt" ]; then
-        note 'clt: other tools are there, left as they are'
+    elif [ -n "$(clt_other)" ]; then
+        note "clt: other tools are there, left as they are: $(clt_other | /usr/bin/head -5 | /usr/bin/tr '\n' ' ')"
         /bin/rm -rf /Library/Developer/CommandLineTools.tb321fu /private/var/db/tb321fu-clt
     else
         case $arguments in
