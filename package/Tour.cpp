@@ -36,6 +36,13 @@ extern "C" int native_tb321fu_tour_size(int *value, int set);
 extern "C" int native_tb321fu_note(const char *text);
 extern "C" void native_wifi_settings_read(uint32_t which);
 extern "C" void native_tb321fu_tasks_held(const char *when);
+extern "C" void native_tb321fu_tasks_slow_watch(uint32_t ms);
+extern "C" void native_tb321fu_tasks_slow_rows(const char *name);
+extern "C" void native_tb321fu_clocks_mark(const char *name);
+extern "C" unsigned native_tb321fu_scroll_reads(void);
+extern "C" void native_tb321fu_frames_prepare(void);
+extern "C" void native_tb321fu_frames_ask(const char *name, int timed);
+extern "C" void native_tb321fu_frames_tell(uint32_t ms, int last);
 extern "C" int native_tb321fu_tour_window(const char *text);
 extern "C" {
 volatile uint32_t native_tb321fu_mark_open;
@@ -50,6 +57,9 @@ static volatile bool scriptSized;
 static bool sizeFirst;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
 static const uint32_t kHeldEarlyMs = 70000, kHeldMs = 100000;
+static const uint32_t kSlowWatchMs = 3000, kFramesLastMs = 3000, kTimedMs = 4500;
+static const char *const kSlowMark = "scroll-a";
+static bool scrollReads;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
@@ -336,6 +346,18 @@ static void markAhead(unsigned index, const tour::Step *&walked)
     walked = &script.steps[index];
 }
 
+static void marksRead(const char *name, unsigned next)
+{
+    if (!scrollReads) {
+        return;
+    }
+    if (tour::wordIs(name, kSlowMark)) {
+        native_tb321fu_tasks_slow_rows(name);
+    }
+    native_tb321fu_frames_tell(0, 0);
+    native_tb321fu_frames_ask(name, next == script.count || script.steps[next].at >= uptimeMs() + kTimedMs);
+}
+
 static void tourMain(void *, wait_result_t)
 {
     if (!scriptRead()) {
@@ -354,11 +376,15 @@ static void tourMain(void *, wait_result_t)
             countsRead(to, false, peak);
             native_tb321fu_tasks_crowd(0);
             __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
+            if (scrollReads) {
+                native_tb321fu_clocks_mark(mark->name);
+            }
             markLines(mark->name, from, to, peak, watch);
             mapRows(mark->name, from, to);
             takenRow(mark->name, from, to);
             heatRow(mark->name, watch);
             native_tb321fu_tasks_mark_lines(mark->name);
+            marksRead(mark->name, next);
             mark = nullptr;
             continue;
         }
@@ -366,6 +392,10 @@ static void tourMain(void *, wait_result_t)
             markAhead(next, walked);
         }
         const tour::Step &step = script.steps[next++];
+        const uint32_t now = uptimeMs();
+        if (scrollReads) {
+            native_tb321fu_frames_tell(step.at > now ? step.at - now : 0, 0);
+        }
         sleepUntil(step.at);
         if (step.kind == tour::kPicture) {
             native_tb321fu_picture(step.name);
@@ -377,9 +407,15 @@ static void tourMain(void *, wait_result_t)
             tb321fu::heatWatch(watch, true, hottest);
             countsRead(from, true, peak);
             native_tb321fu_tasks_crowd(1);
+            if (scrollReads && tour::wordIs(step.name, kSlowMark)) {
+                native_tb321fu_tasks_slow_watch(kSlowWatchMs);
+            }
         } else {
             touchStep(step);
         }
+    }
+    if (scrollReads) {
+        native_tb321fu_frames_tell(kFramesLastMs, 1);
     }
     printf("tb321fu tour: done at %u ms\n", uptimeMs());
     thread_terminate(current_thread());
@@ -500,6 +536,10 @@ void native_tb321fu_tour_start(void)
         return;
     }
     sizeFirst = enabled > 1;
+    scrollReads = native_tb321fu_scroll_reads() != 0;
+    if (scrollReads) {
+        native_tb321fu_frames_prepare();
+    }
     scriptName = enabled == 3 && native_legacy_turn() ? kWideScript : kScripts[enabled - 1];
     thread_t thread = nullptr, held = nullptr;
     if (kernel_thread_start(heldMain, nullptr, &held) == KERN_SUCCESS) {

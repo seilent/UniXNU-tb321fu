@@ -763,8 +763,9 @@ and checks that a cancelled swap drops a copy that has not begun and leaves a ru
 `0019-two-buffers-of-the-panel.patch` keeps the row hashes of two panel buffers and asks `package/Panel.cpp` for the
 buffer to write (below). `0020-share-of-the-rows.patch` replaces the full conversion in every 60th copy into a buffer
 with a share of the rows in each copy. Before the patch, in a start with two buffers, 82 of 4806 copies were full and 87
-frames stayed for three refreshes in place of two (2027-01-01). The package run applies all twenty, in order, to
-UniXNU's checkout before the kernel build.
+frames stayed for three refreshes in place of two (2027-01-01). `0021-look-at-the-kept-maps.patch` lets the
+copier's thread hand the frames it keeps mapped to `package/FrameReads.cpp` when a test asks for it (below). The package
+run applies all twenty-one, in order, to UniXNU's checkout before the kernel build.
 `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
 With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
 registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts
@@ -915,56 +916,70 @@ boot menu left on the panel. `restart.txt` opens System Settings from the Apple 
 scrolls its side list, moves its window there and back and then taps Restart. With `fb-turn` the kernel reads `wide.txt`
 in place of `restart.txt`. Its places are those of the turned display, and it opens System Settings, drags in the middle
 of its window on the Desktop & Dock page, first for 11 s and then, from 460 s on, for 60 s, measures the striped window
-of the kept store's job (USB console) from 560 s on for 10 s, and taps Restart.
-`safari.txt` needs `fb-turn` too: it takes pictures 12 and 28 s after the kept store's job (USB console) opened a page
-of its own in Safari at 410 s, and taps Restart in the Apple menu from 545 s on, after that job's notes. It types
-nothing. `load.txt` takes a picture before the load of stage 7y-load, in its second and its third part and after it, and
-taps Restart in the Apple menu at 1460 s. A script with an unknown form, a step out of order, a mark or a touch inside
-another, or a picture inside a mark or less than 5 s before one is refused with its line number. The touch thread adds
-the scripted finger to the controller's own contacts as contact 10, at each turn of its loop that comes at least that
-time after the last report, so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at
-its end, fourteen with `tb321fu-take=1`: its measured length with the frames, rows and times of the copier, WindowServer
-and the GPU, then the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those
-swaps ran on the core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took
-over 1 and 10 ms, then the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the
-last one, rounded, and for each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose
-submits could not be read, which go to the next one, and the touch reports sent. The `top` line names the 8 processes
-still running at the mark's end that used the most CPU time from a second before the mark, or from its start when
-another mark ends there, and the `crowd` line those that ran on a preferred core each time a foreground thread went to a
-core to avoid because no preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the
-cores only woken, and `rest` for all others. The `maps` line gives the mappings the copier began to keep, used again and
-dropped during the mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed
-times of the whole copies, of their flush, hashes, conversion and second hashes, and of the mapping. The `copies begun`
-line gives the copies, those that began 17, 18 and 25 ms or more after the last one, up to 200 ms, then how often the
-copier slept until its next place and how late it woke, in the mean and at worst. The time is that at which the copier
-takes a frame, before it waits for the GPU. A late wake alone leaves less than 18 ms between two copies. The `hottest`
-line gives the hottest of the 24 sensors at the mark's start and at its end, each as group, TSENS block, sensor and
-tenths of a degree, then the hottest CPU and GPU reading of the mark, the reads and those at 90 degrees or more. The two
-`waits` lines take all sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms after the last one
-and those 25 to 100 ms after it: the frames, the time the thread did not run, the time it slept, and the six threads
-that ended most of it, each as name, process, thread and kind of wait, then the number and the time of the sleeps in ms.
-Process -1 stands for an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait were seen between
-two frames, or 23 in the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock.
-The `late frames` lines give the first 32 of those later frames, 12 a line, each as `at+gap/slept/waker/work/core`: the
-ms from the start of the mark, the ms since the last frame, the ms of sleep that one thread ended in one kind of wait,
-and that thread, for the pair that ended the most, then the swap thread's CPU time in ms since the last frame and the
-core it ran on when the frame was accepted. With `tb321fu-take=1` a `cores asked` line gives the same four counts for
-the mark and the swaps accepted on cores 0 and 1. Thread 0 stands for an interrupt or the rest. The log's slots repeat
-the `maps`, `copies`, `copies begun`, `hottest`, `waits`, `late frames` and `cores asked` lines and the row on touch
-reports (below) in turn as `[mark]` rows until the end, since the message buffer loses them within half a minute of a
-busy system. During a mark the kernel reads the temperatures and the clocks once a second: the fourth line also gives
-the hottest CPU and GPU reading and its sensor, how many reads were at 90 degrees or more, and the lowest clock of each
-domain in the seconds it was at least 90 percent busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line
-names the mark, the scripted finger is lifted and the mark ends early, so its lines cover a shorter time. Until
-`kern.tb321fu_tour_size` is 1, scripts 2 to 6 skip each touch and print `tb321fu tour: skipped` with `display size not
-set`, but for the last tap of the script that is at most 100 by 60 pixels from the top left corner. The Apple menu is
-there at any size that fills the panel, so a start in which the test script's job hangs still gets one touch. A touch
-whose place counts from a window prints `not in the window` until `kern.tb321fu_tour_window` holds that window's left,
-top, width and height in points, when it starts outside the window, or when it leaves the display.
-`patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may write while such a script runs
-and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel reads the temperature, and at
-90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints `tb321fu tour: skipped`. A touch
-that starts later than half its length is skipped the same way.
+of the kept store's job (USB console) from 560 s on for 10 s, and taps Restart. `safari.txt` needs `fb-turn` too: it
+takes pictures 12 and 28 s after the kept store's job (USB console) opened a page of its own in Safari at 410 s, and
+taps Restart in the Apple menu from 545 s on, after that job's notes. It types nothing. `load.txt` takes a picture
+before the load of stage 7y-load, in its second and its third part and after it, and taps Restart in the Apple menu at
+1460 s. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark
+or less than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the
+controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the last report,
+so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at its end, fourteen with
+`tb321fu-take=1`: its measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the
+gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core
+the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then
+the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and
+for each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose submits could not be read,
+which go to the next one, and the touch reports sent. The `top` line names the 8 processes still running at the mark's
+end that used the most CPU time from a second before the mark, or from its start when another mark ends there, and the
+`crowd` line those that ran on a preferred core each time a foreground thread went to a core to avoid because no
+preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only woken, and
+`rest` for all others. The `maps` line gives the mappings the copier began to keep, used again and dropped during the
+mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed times of the whole
+copies, of their flush, hashes, conversion and second hashes, and of the mapping. The `copies begun` line gives the
+copies, those that began 17, 18 and 25 ms or more after the last one, up to 200 ms, then how often the copier slept
+until its next place and how late it woke, in the mean and at worst. The time is that at which the copier takes a frame,
+before it waits for the GPU. A late wake alone leaves less than 18 ms between two copies. The `hottest` line gives the
+hottest of the 24 sensors at the mark's start and at its end, each as group, TSENS block, sensor and tenths of a degree,
+then the hottest CPU and GPU reading of the mark, the reads and those at 90 degrees or more. The two `waits` lines take
+all sleeps of WindowServer's swap thread in the mark, for the frames up to 25 ms after the last one and those 25 to 100
+ms after it: the frames, the time the thread did not run, the time it slept, and the six threads that ended most of it,
+each as name, process, thread and kind of wait, then the number and the time of the sleeps in ms. Process -1 stands for
+an interrupt, and -2 for the rest once 11 pairs of a thread and a kind of wait were seen between two frames, or 23 in
+the mark. The kind is XNU's `block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The `late frames`
+lines give the first 32 of those later frames, 12 a line, each as `at+gap/slept/waker/work/core`: the ms from the start
+of the mark, the ms since the last frame, the ms of sleep that one thread ended in one kind of wait, and that thread,
+for the pair that ended the most, then the swap thread's CPU time in ms since the last frame and the core it ran on when
+the frame was accepted. With `tb321fu-take=1` a `cores asked` line gives the same four counts for the mark and the swaps
+accepted on cores 0 and 1. Thread 0 stands for an interrupt or the rest. The log's slots repeat the `maps`, `copies`,
+`copies begun`, `hottest`, `waits`, `late frames` and `cores asked` lines and the row on touch reports (below) in turn
+as `[mark]` rows until the end, since the message buffer loses them within half a minute of a busy system. With
+`tb321fu-scroll-reads=1` each mark adds two lines more: `clocks running` with the running clocks of the four CPU clock
+domains and of the L3 cache and the row of the L3's table that is asked for, and `frames kept` with the pages of each
+frame the copier keeps mapped: their number, the runs of neighbours in memory, the pages in whole 16 KiB and 64 KiB
+pieces of such a run that begin at the same place in both, the pages not found, and the GiB of memory they lie in as a
+mask. After a mark with 4.5 s or more to the next step the copier's thread also goes to each of cores 7 to 2 for a
+moment and times the flush and the read of 16 MiB of a buffer in one run, of a plain buffer and of its newest frame,
+with the hash of the copy, the better of two rounds, measures the core's clock, and comes back to core 7. A value that
+was not read is -1. No frame is copied in that time. The line before gives the pages of these three in the same way. The
+two buffers take 32 MiB from the start on. In the first 3 s of the mark `scroll-a` a thread looks every 3 ms whether
+WindowServer's swap thread is still on a core 22 ms after its last frame, and takes up to three stackshots of
+WindowServer for one frame and six in all. The `slow` lines give that thread's stack: a place in the shared cache
+without its slide, one in another program file as the first four bytes of its UUID and the distance from its begin, and
+those in the kernel as they are. These looks cost time, so `scroll-a` is not to be compared with one of a start without
+them. With 2 the `memory clock` line gives the clock of the memory too, from the period in picoseconds at 0x240ba050,
+which Linux's `debugcc-pineapple.c` and `clk-debug.c` read as well. During a mark the kernel reads the temperatures and
+the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its sensor, how many reads were
+at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90 percent busy, 0 when there
+was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark ends
+early, so its lines cover a shorter time. Until `kern.tb321fu_tour_size` is 1, scripts 2 to 6 skip each touch and print
+`tb321fu tour: skipped` with `display size not set`, but for the last tap of the script that is at most 100 by 60 pixels
+from the top left corner. The Apple menu is there at any size that fills the panel, so a start in which the test
+script's job hangs still gets one touch. A touch whose place counts from a window prints `not in the window` until
+`kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts outside the window,
+or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may
+write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel
+reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints
+`tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1742,8 +1757,10 @@ Stages 7y-first to 7y-load and `routine` are for a system that stays on the tabl
 stage of a rule, the rule holds for them too, 7y-load without `exec-log=1` and `initproc-trace=1`, which would fill the
 log with its thousands of processes, and `routine` without the console, the log stream, the trace arguments and
 `fb-half-checks`. 7y-restart and `routine` may carry `fb-turn=1` or `fb-turn=3` (Kernel), and no other stage takes it.
-With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart may carry `tb321fu-measure=2`, with
-which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
+With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart alone may carry
+`tb321fu-scroll-reads=1` or `2` (Kernel), only with
+`tb321fu-tour=3` and beside neither `tb321fu-remote` nor `fb-half-keep=0`. 7y-restart may carry `tb321fu-measure=2`,
+with which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`

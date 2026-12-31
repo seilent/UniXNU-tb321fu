@@ -50,6 +50,7 @@
 #define TASKS_GRID_NS (NSEC_PER_SEC / 60)
 #define TASKS_REST_NS (100ULL * NSEC_PER_MSEC)
 #define TASKS_LATE_NS (25ULL * NSEC_PER_MSEC)
+#define TASKS_SLOW_NS (22ULL * NSEC_PER_MSEC)
 #define TASKS_LEAD_NS (5ULL * NSEC_PER_MSEC)
 #define TASKS_HELD_BYTES (512U * 1024U)
 #define TASKS_HELD_TRIES 40
@@ -620,6 +621,12 @@ native_legacy_map_cached(uint64_t at, uint64_t length)
 	return true;
 }
 
+uint32_t
+native_tb321fu_tasks_page(uint64_t at)
+{
+	return pmap_find_phys(kernel_pmap, at);
+}
+
 bool
 native_legacy_memory_short(void)
 {
@@ -1154,7 +1161,7 @@ tasks_owner_pid(uint64_t tid)
 
 enum {
 	TASKS_HELD_PIDS = 20, TASKS_HELD_THREADS = 160, TASKS_HELD_LABELS = 96, TASKS_HELD_KERNEL = 6,
-	TASKS_HELD_USER = 14, TASKS_HELD_LABEL = 64, TASKS_HELD_ROW = 460, TASKS_HELD_MORE = 48
+	TASKS_HELD_USER = 24, TASKS_HELD_LABEL = 64, TASKS_HELD_ROW = 460, TASKS_HELD_MORE = 48
 };
 
 struct tasks_held_thread {
@@ -1604,6 +1611,179 @@ native_tb321fu_tasks_taken(uint64_t taken[4])
 	return tb321fu_take_age != 0;
 }
 
+enum { TASKS_SLOWS = 6, TASKS_SLOWS_FRAME = 3, TASKS_SLOW_IMAGES = 512, TASKS_SLOW_PAUSE_MS = 3 };
+#define TASKS_SLOW_REACH (256ULL * 1024 * 1024)
+
+static struct tasks_slow {
+	uint32_t at, since;
+	uint64_t slide;
+	struct tasks_held_thread thread;
+} tasks_slows[TASKS_SLOWS];
+static struct tasks_slow_image {
+	uint64_t base;
+	uint8_t uuid[4];
+} tasks_slow_images[TASKS_SLOW_IMAGES];
+static uint32_t tasks_slow_count, tasks_slow_asked, tasks_slow_image_count;
+static uint64_t tasks_slow_end;
+static int tasks_slow_busy;
+
+static int
+tasks_on_core(thread_t thread)
+{
+	for (int cpu = 0; cpu <= ml_get_max_cpu_number(); cpu++) {
+		const processor_t processor = cpu_to_processor(cpu);
+		if (processor && processor->active_thread == thread) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static void
+tasks_slow_images_read(kcdata_iter_t iter)
+{
+	const uint32_t size = kcdata_iter_array_elem_size(iter), count = kcdata_iter_array_elem_count(iter);
+	tasks_slow_image_count = 0;
+	for (uint32_t i = 0; size >= sizeof(struct user64_dyld_uuid_info) && i < count && i < TASKS_SLOW_IMAGES; i++) {
+		struct user64_dyld_uuid_info info;
+		memcpy(&info, (const char *)kcdata_iter_payload(iter) + (size_t)i * size, sizeof(info));
+		struct tasks_slow_image *const image = &tasks_slow_images[tasks_slow_image_count++];
+		image->base = info.imageLoadAddress;
+		memcpy(image->uuid, info.imageUUID, sizeof(image->uuid));
+	}
+}
+
+static int
+tasks_slow_read(void *buffer, unsigned bytes, struct tasks_slow *slow)
+{
+	int within = 0;
+	kcdata_iter_t iter = kcdata_iter(buffer, bytes);
+	KCDATA_ITER_FOREACH(iter) {
+		const uint32_t type = kcdata_iter_type(iter), size = kcdata_iter_size(iter);
+		if (type == KCDATA_TYPE_CONTAINER_BEGIN && kcdata_iter_container_valid(iter)) {
+			within = kcdata_iter_container_type(iter) == STACKSHOT_KCCONTAINER_THREAD &&
+			    kcdata_iter_container_id(iter) == tasks_swap_tid;
+		} else if (type == KCDATA_TYPE_CONTAINER_END) {
+			within = 0;
+		} else if (type == STACKSHOT_KCTYPE_SHAREDCACHE_LOADINFO && size >= sizeof(slow->slide)) {
+			memcpy(&slow->slide, kcdata_iter_payload(iter), sizeof(slow->slide));
+		} else if (type == KCDATA_TYPE_ARRAY && kcdata_iter_array_valid(iter)) {
+			if (kcdata_iter_array_elem_type(iter) == KCDATA_TYPE_LIBRARY_LOADINFO64) {
+				tasks_slow_images_read(iter);
+			} else if (within) {
+				tasks_held_frames(iter, &slow->thread);
+			}
+		}
+	}
+	return slow->thread.user[0] || slow->thread.kernel[0];
+}
+
+static void
+tasks_slow_main(__unused void *arg, __unused wait_result_t result)
+{
+	static int pause;
+	const thread_t kept = tasks_swap_thread;
+	void *const buffer = kalloc_data(TASKS_HELD_BYTES, Z_WAITOK);
+	uint64_t slow = 0, late = 0, last = 0;
+	uint32_t kept_of_last = 0;
+	nanoseconds_to_absolutetime(TASKS_SLOW_NS, &slow);
+	nanoseconds_to_absolutetime(TASKS_REST_NS, &late);
+	while (buffer && tasks_slow_count < TASKS_SLOWS && mach_absolute_time() < tasks_slow_end) {
+		uint32_t running, disabled;
+		unsigned bytes = 0;
+		assert_wait_timeout((event_t)&pause, THREAD_UNINT, TASKS_SLOW_PAUSE_MS, NSEC_PER_MSEC);
+		thread_block(THREAD_CONTINUE_NULL);
+		const uint64_t now = mach_absolute_time(), accepted = __atomic_load_n(&tasks_accept_at, __ATOMIC_RELAXED);
+		if (now < accepted + slow || now > accepted + late || !tasks_on_core(kept)) {
+			continue;
+		}
+		kept_of_last = accepted == last ? kept_of_last : 0;
+		last = accepted;
+		if (kept_of_last == TASKS_SLOWS_FRAME) {
+			continue;
+		}
+		tasks_gate(&running, &disabled);
+		tasks_slow_asked++;
+		if (running > 1 && disabled) {
+			continue;
+		}
+		const uint64_t begun = __atomic_load_n(&tasks_mark_at, __ATOMIC_ACQUIRE);
+		struct tasks_slow one = {.at = tasks_ms(now > begun ? now - begun : 0), .since = tasks_ms(now - accepted)};
+		if (stack_snapshot_from_kernel(tasks_swap_pid, buffer, TASKS_HELD_BYTES,
+		    TASKS_SHOT_FLAGS | STACKSHOT_SAVE_LOADINFO, 0, 0, &bytes) == KERN_SUCCESS &&
+		    tasks_slow_read(buffer, bytes, &one)) {
+			kept_of_last++;
+			tasks_slows[tasks_slow_count] = one;
+			__atomic_store_n(&tasks_slow_count, tasks_slow_count + 1, __ATOMIC_RELEASE);
+		}
+	}
+	if (buffer) {
+		kfree_data(buffer, TASKS_HELD_BYTES);
+	}
+	__atomic_store_n(&tasks_slow_busy, 0, __ATOMIC_RELEASE);
+	thread_terminate(current_thread());
+}
+
+void
+native_tb321fu_tasks_slow_watch(uint32_t ms)
+{
+	if (tasks_slow_end || !__atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	uint64_t length = 0;
+	nanoseconds_to_absolutetime(ms * (uint64_t)NSEC_PER_MSEC, &length);
+	tasks_slow_end = mach_absolute_time() + length;
+	__atomic_store_n(&tasks_slow_busy, 1, __ATOMIC_RELEASE);
+	thread_t thread = THREAD_NULL;
+	const kern_return_t status = kernel_thread_start(tasks_slow_main, NULL, &thread);
+	if (status == KERN_SUCCESS) {
+		thread_deallocate(thread);
+	} else {
+		__atomic_store_n(&tasks_slow_busy, 0, __ATOMIC_RELEASE);
+		printf("tb321fu reads: no thread for the slow frames, %d\n", status);
+	}
+}
+
+void
+native_tb321fu_tasks_slow_rows(const char *name)
+{
+	const int busy = __atomic_load_n(&tasks_slow_busy, __ATOMIC_ACQUIRE);
+	const uint32_t count = busy ? 0 : tasks_slow_count;
+	char row[TASKS_ROW];
+	snprintf(row, sizeof(row), "%.24s, swap thread at work over 22 ms, looked %u times, %u stacks, %u images%s", name,
+	    tasks_slow_asked, count, tasks_slow_image_count, busy ? ", still looking" : "");
+	native_tb321fu_mark_row(row);
+	for (uint32_t i = 0; i < count; i++) {
+		const struct tasks_slow *const slow = &tasks_slows[i];
+		size_t at = scnprintf(row, sizeof(row), "%.24s, slow %u, at %u ms, %u after a frame:", name, i, slow->at,
+		    slow->since);
+		for (unsigned k = 0; k < TASKS_HELD_USER && slow->thread.user[k]; k++) {
+			const uint64_t place = slow->thread.user[k], from = place - slow->slide;
+			const struct tasks_slow_image *best = NULL;
+			for (uint32_t n = 0; n < tasks_slow_image_count; n++) {
+				const struct tasks_slow_image *const image = &tasks_slow_images[n];
+				best = image->base <= place && (!best || image->base > best->base) ? image : best;
+			}
+			if (from >= TASKS_CACHE_BASE && from < TASKS_CACHE_BASE + TASKS_CACHE_SIZE) {
+				at += scnprintf(row + at, sizeof(row) - at, " %llx", from);
+			} else if (best && place - best->base < TASKS_SLOW_REACH) {
+				at += scnprintf(row + at, sizeof(row) - at, " %02x%02x%02x%02x+%llx", best->uuid[0], best->uuid[1],
+				    best->uuid[2], best->uuid[3], place - best->base);
+			} else {
+				at += scnprintf(row + at, sizeof(row) - at, " ?");
+			}
+		}
+		native_tb321fu_mark_row(row);
+		at = scnprintf(row, sizeof(row), "%.24s, slow %u, kernel:", name, i);
+		for (unsigned k = 0; k < TASKS_HELD_KERNEL && slow->thread.kernel[k]; k++) {
+			at += scnprintf(row + at, sizeof(row) - at, " %llx", slow->thread.kernel[k]);
+		}
+		if (slow->thread.kernel[0]) {
+			native_tb321fu_mark_row(row);
+		}
+	}
+}
+
 static void
 tasks_signals(void)
 {
@@ -1636,6 +1816,12 @@ tasks_clock(void)
 	uint64_t ns = 0;
 	absolutetime_to_nanoseconds(best, &ns);
 	return ns ? (uint32_t)(TASKS_CLOCK_ADDS * 1000ULL / ns) : 0;
+}
+
+uint32_t
+native_tb321fu_tasks_mhz(void)
+{
+	return tasks_clock();
 }
 
 static void

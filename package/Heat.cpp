@@ -3,6 +3,7 @@
 #include <kern/clock.h>
 #include <pexpert/pexpert.h>
 #include "Heat.h"
+#include "Rows.h"
 #include "gpu/Gpu.h"
 
 using namespace tb321fu;
@@ -14,6 +15,9 @@ extern "C" int native_tb321fu_heat(void);
 extern "C" int native_tb321fu_note(const char *text);
 extern "C" int native_tb321fu_heat_row(char *row, size_t bytes);
 extern "C" int native_tb321fu_clock_row(char *row, size_t bytes);
+extern "C" void native_tb321fu_clocks_mark(const char *name);
+extern "C" void native_tb321fu_mark_row(const char *row);
+extern "C" unsigned native_tb321fu_scroll_reads(void);
 extern "C" void native_tb321fu_tasks_cpu(int cpu, uint32_t ticks[3], uint32_t *idle_ms, uint64_t *visits);
 extern "C" volatile uint32_t tb321fu_wdt_longest;
 extern "C" uint32_t tb321fu_kernel_bypass, tb321fu_kernel_bypass_cores;
@@ -27,6 +31,8 @@ static const uint32_t kClockBytes = 0x1000, kEnable = 0x0, kRunning = 0x20, kCon
                       kVolts = 0x200, kVoted = 0x320, kRows = 40, kRowsLine = 8, kXoKhz = 19200, kFixedKhz = 300000;
 static const uint64_t kL3 = 0x17d90000;
 static const uint32_t kL3Vote = 0x90, kL3MostKhz = 2035200;
+static const uint64_t kMemoryClock = 0x240ba000;
+static const uint32_t kMemoryClockBytes = 0x1000, kMemoryPeriod = 0x50;
 
 struct Span {
     uint8_t group, block, first, last;
@@ -373,6 +379,39 @@ int native_tb321fu_clock_row(char *row, size_t bytes)
     snprintf(row, bytes, "[clock] running=%u %u %u %u asked=%u %u %u %u l3=%u", running[0], running[1], running[2],
              running[3], asked[0], asked[1], asked[2], asked[3], l3Mhz());
     return 1;
+}
+
+void native_tb321fu_clocks_mark(const char *name)
+{
+    static Window memory;
+    static bool tried;
+    char row[RowBytes];
+    if (!__atomic_load_n(&clocked, __ATOMIC_ACQUIRE)) {
+        snprintf(row, sizeof(row), "%.24s, clocks not read", name);
+        native_tb321fu_mark_row(row);
+        return;
+    }
+    const uint32_t running[kClockDomains] = {runningMhz(0), runningMhz(1), runningMhz(2), runningMhz(3)};
+    const uint32_t cache = l3Mhz();
+    const uint32_t vote = __atomic_load_n(&l3Mapped, __ATOMIC_ACQUIRE) ? mmioRead(l3, kL3Vote) : 0;
+    snprintf(row, sizeof(row), "%.24s, clocks running %u %u %u %u MHz, l3 %u MHz row %u", name, running[0], running[1],
+             running[2], running[3], cache, vote);
+    native_tb321fu_mark_row(row);
+    if (native_tb321fu_scroll_reads() != 2) {
+        return;
+    }
+    if (!tried) {
+        tried = true;
+        printf("tb321fu clocks: the memory clock's period is read at %llx\n",
+               static_cast<unsigned long long>(kMemoryClock + kMemoryPeriod));
+        mapWindow(memory, kMemoryClock, kMemoryClockBytes, false);
+    }
+    if (memory.base) {
+        const uint32_t picoseconds = mmioRead(memory, kMemoryPeriod);
+        snprintf(row, sizeof(row), "%.24s, memory clock %u MHz, period %u ps", name,
+                 picoseconds ? 1000000 / picoseconds : 0, picoseconds);
+        native_tb321fu_mark_row(row);
+    }
 }
 
 static void bypassReport(void)

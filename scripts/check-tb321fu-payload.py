@@ -70,6 +70,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'fb-flip-compare': (('64',), KEPT_STAGES[2:3]),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),
+            'tb321fu-scroll-reads': (('1', '2'), ('7y-restart',)),
             'tb321fu-app-protect': (('0',), HOLD_STAGES),
             'memory-outside': (('0',), HOLD_STAGES),
             'materialize-library-apple': (('0',), HOLD_STAGES),
@@ -278,8 +279,10 @@ def argument_failures(arguments, stage):
     failures += [f'{name} without fb-flip=2' for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-compare')
                  if name in values and values.get('fb-flip') != ['2']]
     failures += [f'{name} beside tb321fu-remote, which goes into everyday images'
-                 for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-compare')
+                 for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-compare', 'tb321fu-scroll-reads')
                  if name in values and 'tb321fu-remote' in values]
+    if 'tb321fu-scroll-reads' in values and (values.get('tb321fu-tour') != ['3'] or 'fb-half-keep' in values):
+        failures.append('tb321fu-scroll-reads needs tb321fu-tour=3 and the kept mappings, so no fb-half-keep=0')
     if values.get('fb-flip') == ['2'] and 'vc-text' in values:
         failures.append('fb-flip=2 beside vc-text, whose lines go into the first buffer behind the driver')
     if 'tb321fu-xprotect' in values and values.get('tb321fu-wifi') != ['8']:
