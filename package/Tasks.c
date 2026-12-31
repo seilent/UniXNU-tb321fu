@@ -173,10 +173,10 @@ static struct tasks_waits {
 	uint64_t off;
 	struct tb321fu_waker by[TASKS_WAITS];
 } tasks_waits[2];
-enum { TASKS_LATES = 32, TASKS_LATES_ROW = 16 };
+enum { TASKS_LATES = 32, TASKS_LATES_ROW = 12 };
 static struct tasks_late {
 	uint64_t thread;
-	uint32_t at, gap, slept;
+	uint32_t at, gap, slept, work, core;
 } tasks_lates[TASKS_LATES];
 static uint64_t tasks_mark_at;
 static uint32_t tasks_waits_fresh;
@@ -320,7 +320,8 @@ tasks_reports(uint64_t begin)
 }
 
 static void
-tasks_late_keep(const struct tb321fu_waker wakers[TB321FU_WAKERS], uint32_t frame, uint64_t accepted, uint64_t gap)
+tasks_late_keep(const struct tb321fu_waker wakers[TB321FU_WAKERS], uint32_t frame, uint64_t accepted, uint64_t gap,
+    uint64_t work)
 {
 	const uint64_t begun = __atomic_load_n(&tasks_mark_at, __ATOMIC_ACQUIRE);
 	const struct tb321fu_waker *most = &wakers[0];
@@ -335,6 +336,8 @@ tasks_late_keep(const struct tb321fu_waker wakers[TB321FU_WAKERS], uint32_t fram
 		.at = tasks_ms(accepted > begun ? accepted - begun : 0),
 		.gap = tasks_ms(gap),
 		.slept = tasks_ms(most->slept),
+		.work = tasks_ms(work),
+		.core = (uint32_t)cpu_number(),
 	};
 }
 
@@ -350,7 +353,7 @@ tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], uint64_t acce
 	}
 	struct tasks_waits *const waits = &tasks_waits[late];
 	if (late) {
-		tasks_late_keep(wakers, waits->frames, accepted, gap);
+		tasks_late_keep(wakers, waits->frames, accepted, gap, gap - off);
 	}
 	waits->frames++;
 	waits->off += off;
@@ -954,11 +957,11 @@ tasks_lates_rows(const char *name)
 		size_t at = 0;
 		for (uint32_t i = first; i < kept && i < first + TASKS_LATES_ROW; i++) {
 			const struct tasks_late *const one = &tasks_lates[i];
-			at += scnprintf(line + at, sizeof(line) - at, " %u+%u/%u/%llu", one->at, one->gap, one->slept,
-			    one->thread);
+			at += scnprintf(line + at, sizeof(line) - at, " %u+%u/%u/%llu/%u/%u", one->at, one->gap,
+			    one->slept, one->thread, one->work, one->core);
 		}
-		snprintf(row, sizeof(row), "%.24s, late frames from %u of %u, at+gap/slept/waker:%s", name, first + 1, frames,
-		    line);
+		snprintf(row, sizeof(row), "%.24s, late frames from %u of %u, at+gap/slept/waker/work/core:%s", name, first + 1,
+		    frames, line);
 		native_tb321fu_mark_row(row);
 	}
 }

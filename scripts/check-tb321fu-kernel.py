@@ -106,7 +106,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'us, submits %u %u %u %u tenths, unread %u, touch reports %u\n', b'tb321fu mark: %.24s, top%s ms\n',
         b'tb321fu mark: %.24s, crowd%s coming %u rest %u\n',
         b'%.24s, waits late %u frames %u off %u slept %u ms, by%s\0',
-        b'%.24s, late frames from %u of %u, at+gap/slept/waker:%s\0',
+        b'%.24s, late frames from %u of %u, at+gap/slept/waker/work/core:%s\0',
         b'%.24s, maps new %u used %u freed %u other drops %u\0',
         b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
         b'%.24s, copies begun %u, 17 ms or more apart %u 18 %u 25 %u, late wakes %u mean %u worst %u us\0',
