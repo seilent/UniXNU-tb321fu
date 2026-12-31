@@ -437,6 +437,9 @@ jobs:
               wrong.append({**given, 'tb321fu-root-space': '1'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-volume-group': '0'})
               wrong.append({**given, 'tb321fu-volume-group': '1'})
+              for value in ('1', '2'):
+                  (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-scroll-reads': value})
+              wrong += [{**given, 'tb321fu-scroll-reads': '3'}, {**given, 'tb321fu-scroll-reads': '1', 'fb-half-keep': '0'}]
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-grid': '0'})
               wrong.append({**given, 'fb-half-grid': '1'})
               for name in ('tb321fu-l3', 'tb321fu-small-cores'):
@@ -1376,7 +1379,7 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums \
+            size_note full_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums \
             traffic_read traffic_notes owner_note fetch_note last_fetches own_fetches port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note grow_note net_note \
             vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
