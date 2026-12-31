@@ -1007,23 +1007,27 @@ networks.
 `Start.c` gives the driver each network as a WPA2 network with CCMP before the interface goes up. The driver scans and
 joins one of them, 5 GHz and the newer kinds of Wi-Fi before the stronger signal, and does it again after a loss. When
 the keys are set, `Join.c` prints and notes `wifi joined, keys set, <band>, <n> dBm`, then `wifi traffic, <n> s, frames
-in <n> out <n> dropped <n>, <n> of them with the link down` after 10, 60 and 600 s, each with the line of the
-interrupts, the fault words and the window, and `wifi left, ...` with the same counts at a loss. After three failed
-tries, one try without an end in 15 s, or three passes with no known network, the station goes down for 60 s and then
-looks again: `wifi not joined, <reason>, <n> times, next look in 60 s`. The reason is `wrong key`,
-`no answer or refused` or `no known network heard`, and a note comes only when it is another one than before. The driver
-joins no network outside the list, and none that is open, hidden or WPA3 only. A known network with a wrong key that the
-driver prefers keeps another one from being tried. The driver ends with `scan time` when a pass takes longer than 30 s
-and with `station stopped` when its interface is up without running for 30 s. The first start with 8, on 2026-12-31,
-joined a test phone's hotspot on 2.4 GHz at -38 dBm and had its address from DHCP at 56 s of uptime. In the first minute
-98 frames came in, 2781 went out and 7 were dropped, all within the first 10 s.
+in <n> out <n> dropped <n>, <n> of them with the link down` after 10, 60 and 600 s and then every 900 s up to 4200 s,
+each with the line of the interrupts, the fault words and the window, and `wifi left, ...` with the same counts at a
+loss. After three failed tries, one try without an end in 15 s, or three passes with no known network, the station goes
+down for 60 s and then looks again: `wifi not joined, <reason>, <n> times, next look in 60 s`. The reason is
+`wrong key`, `no answer or refused` or `no known network heard`, and a note comes only when it is another one than
+before. The driver joins no network outside the list, and none that is open, hidden or WPA3 only. A known network with a
+wrong key that the driver prefers keeps another one from being tried. The driver ends with `scan time` when a pass takes
+longer than 30 s and with `station stopped` when its interface is up without running for 30 s. The first start with 8,
+on 2026-12-31, joined a test phone's hotspot on 2.4 GHz at -38 dBm and had its address from DHCP at 56 s of uptime. In
+the first minute 98 frames came in, 2781 went out and 7 were dropped, all within the first 10 s.
 
 A frame from macOS goes on a list of up to 256 and from there, on the driver's own thread, into a buffer of the window.
 A received frame is copied into a buffer of macOS and goes on a list of up to 1024, which `en0` gets once the driver's
-lock is free. A frame that finds its list full, or `en0`'s link down, is dropped, and counted, but for macOS's own
-frames while the link is down. `en0`'s link goes up when the driver has joined and the notes about macOS's updates and
-assistants have come (USB console), and down when the driver loses the network or ends. `package/network/FrameList.h`
-and `LinkRule.h` hold these rules, and `scripts/ufs-cases/Frames.cpp` checks them at every build.
+lock is free. `package/network/FrameCount.h` hands the frames over one by one and counts them. macOS shows no frame and
+no byte in for `en0` by itself: XNU leaves that count to its netif nexus, which stays idle for a driver of the older
+output model like this one, so `Ethernet.cpp` adds both to the interface, and each frame taken for sending, while the
+family counts the bytes out. A frame that finds its list full, or `en0`'s link down, is dropped, and counted, but for
+macOS's own frames while the link is down. `en0`'s link goes up when the driver has joined and the notes about macOS's
+updates and assistants have come (USB console), and down when the driver loses the network or ends.
+`package/network/FrameList.h` and `LinkRule.h` hold these rules, and `scripts/ufs-cases/Frames.cpp` checks them at every
+build.
 
 `Host.cpp` reads `firmware/wcn7850_amss.bin`, `wcn7850_m3.bin` and `wcn7850_board-2.bin` from the GPU addon before the
 chip is powered, and refuses the start without one of them or with another sha256. The payload check asks for the three

@@ -13,6 +13,7 @@
 #include <IOKit/network/IONetworkMedium.h>
 #include <IOKit/network/IOOutputQueue.h>
 #include "Address.h"
+#include "FrameCount.h"
 #include "LinkRule.h"
 #pragma clang diagnostic pop
 
@@ -27,6 +28,37 @@ bool native_wifi_output(mbuf_t frame);
 }
 
 static const UInt64 kSpeed = 1000ULL * 1000 * 1000;
+
+struct InputChain {
+    static mbuf_t next(mbuf_t frame)
+    {
+        return mbuf_nextpkt(frame);
+    }
+    static void set(mbuf_t frame, mbuf_t next)
+    {
+        mbuf_setnextpkt(frame, next);
+    }
+    static uint32_t length(mbuf_t frame)
+    {
+        return static_cast<uint32_t>(mbuf_pkthdr_len(frame));
+    }
+};
+
+struct InputQueue {
+    IOEthernetInterface *interface;
+    void queue(mbuf_t frame)
+    {
+        interface->inputPacket(frame, 0, IONetworkInterface::kInputOptionQueuePacket);
+    }
+    void count(uint32_t frames, uint32_t bytes)
+    {
+        (void)ifnet_stat_increment_in(interface->getIfnet(), frames, bytes, 0);
+    }
+    void push()
+    {
+        interface->flushInputQueue();
+    }
+};
 
 class Tb321fuEthernet : public IOEthernetController {
     OSDeclareDefaultStructors(Tb321fuEthernet)
@@ -90,18 +122,15 @@ public:
     {
         if (!native_wifi_output(frame)) {
             freePacket(frame);
+        } else {
+            (void)ifnet_stat_increment_out(interface->getIfnet(), 1, 0, 0);
         }
         return kIOReturnOutputSuccess;
     }
     void receive(mbuf_t chain)
     {
-        while (chain) {
-            mbuf_t next = mbuf_nextpkt(chain);
-            mbuf_setnextpkt(chain, nullptr);
-            interface->inputPacket(chain, 0, IONetworkInterface::kInputOptionQueuePacket);
-            chain = next;
-        }
-        interface->flushInputQueue();
+        InputQueue queue = {interface};
+        network::framesGive<InputChain>(queue, chain);
     }
     IOReturn setPromiscuousMode(bool) override
     {

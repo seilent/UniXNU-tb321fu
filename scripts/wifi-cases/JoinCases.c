@@ -168,17 +168,19 @@ unsigned int runJoinCases(void)
 	CHECK(!seconds(9) && says == 1 && reports == 0);
 	CHECK(!seconds(1) && says == 2 && reports == 1 && said("wifi traffic, 10 s, frames in 500 out 60 dropped 7, "
 	    "5 of them with the link down"));
-	CHECK(!seconds(50) && says == 3 && !seconds(540) && says == 4 && !seconds(5000) && says == 4 && reports == 3);
+	CHECK(!seconds(50) && says == 3 && !seconds(540) && says == 4 && reports == 3);
+	CHECK(!seconds(899) && says == 4 && !seconds(1) && says == 5 && !seconds(2700) && says == 8 && reports == 7);
+	CHECK(!seconds(1400) && says == 8 && reports == 7);
 	link(LINK_STATE_DOWN);
-	CHECK(!seconds(1) && says == 5 && said("wifi left, 5601 s, frames in 500 out 60 dropped 7, "
+	CHECK(!seconds(1) && says == 9 && said("wifi left, 5601 s, frames in 500 out 60 dropped 7, "
 	    "5 of them with the link down"));
 	bss.ni_chan = &low;
 	tries(IEEE80211_S_ASSOC);
 	tries(IEEE80211_S_RUN);
 	link(LINK_STATE_UP);
-	CHECK(!seconds(1) && says == 6 && said("wifi joined, keys set, 2.4 GHz, -48 dBm") && downs == 0);
+	CHECK(!seconds(1) && says == 10 && said("wifi joined, keys set, 2.4 GHz, -48 dBm") && downs == 0);
 	link(LINK_STATE_DOWN);
-	CHECK(!seconds(1) && says == 7 && notes == 7);
+	CHECK(!seconds(1) && says == 11 && notes == 11);
 	says = notes = 0;
 	checked++;
 

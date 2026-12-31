@@ -5,12 +5,52 @@
 #include <deque>
 #include <random>
 #include <vector>
+#include "FrameCount.h"
 #include "FrameList.h"
 #include "LinkRule.h"
 
 struct Frame {
   Frame *next;
   unsigned number;
+};
+
+struct Sized {
+  static Frame *next (Frame *frame)
+  {
+    return frame->next;
+  }
+  static void set (Frame *frame, Frame *next)
+  {
+    frame->next = next;
+  }
+  static uint32_t length (Frame *frame)
+  {
+    return 60 + frame->number;
+  }
+};
+
+struct Interface {
+  uint32_t held, frames, counts, pushes;
+  uint64_t bytes, given;
+  void queue (Frame *frame)
+  {
+    assert (!frame->next && frame->number == held);
+    held++;
+    given += Sized::length (frame);
+    frame->number = 0;
+    frame->next = frame;
+  }
+  void count (uint32_t more, uint32_t length)
+  {
+    frames += more;
+    bytes += length;
+    counts++;
+  }
+  void push ()
+  {
+    pushes++;
+    assert (counts == pushes && frames == held && bytes == given);
+  }
 };
 
 struct Chain {
@@ -131,12 +171,34 @@ static void ends ()
   }
 }
 
+static void counts ()
+{
+  Interface interface = {0, 0, 0, 0, 0, 0};
+  std::vector<Frame> frames (1000);
+  uint64_t bytes = 0;
+  unsigned given = 0, pushes = 0;
+  for (unsigned most : {0u, 1u, 2u, 256u, 741u}) {
+    Frame *chain = nullptr;
+    for (unsigned at = most; at-- > 0;) {
+      frames[given + at] = {chain, given + at};
+      chain = &frames[given + at];
+      bytes += 60 + given + at;
+    }
+    given += most;
+    network::framesGive<Sized> (interface, chain);
+    assert (interface.frames == given && interface.bytes == bytes && interface.pushes == ++pushes);
+  }
+  assert (given == 1000 && interface.held == 1000);
+}
+
 int main ()
 {
   lists ();
+  counts ();
   links ();
   ends ();
-  puts ("PASS: frames: 200000 steps on a frame list against a plain queue, none lost without a count; a join "
+  puts ("PASS: frames: 200000 steps on a frame list against a plain queue, none lost without a count; 1000 frames "
+        "in chains given to an interface one by one and counted with their bytes before each push; a join "
         "raises en0 only after both settings notes, en0 has no link before it and after a failed start, and the end of "
         "the driver takes it down");
 }

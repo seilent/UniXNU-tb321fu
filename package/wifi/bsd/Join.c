@@ -23,7 +23,7 @@
 
 enum why { NONE, WRONG, REFUSED, UNHEARD };
 
-static const unsigned int tellAt[] = {10, 60, 600};
+static const unsigned int tellAt[] = {10, 60, 600, 1500, 2400, 3300, 4200};
 static uint64_t since, tried, halted, restUntil;
 static unsigned int tries, passes, told;
 static uint8_t seen;

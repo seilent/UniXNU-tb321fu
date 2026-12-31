@@ -1077,7 +1077,7 @@ def main():
                 wifi_script,
                 *sorted(path for path in wifi_bsd.rglob('*') if path.is_file()),
                 *sorted((device / 'patches/qwz').iterdir()), *sorted((device / 'scripts/wifi-cases').iterdir()),
-                *(net_source.with_name(name) for name in ('Address.h', 'FrameList.h', 'LinkRule.h')),
+                *(net_source.with_name(name) for name in ('Address.h', 'FrameCount.h', 'FrameList.h', 'LinkRule.h')),
                 *sorted(path for path in wifi_cache.rglob('*') if path.is_file()), tasks_source,
                 tasks_source.with_name('FrameReports.h'), tasks_source.with_name('Rows.h'), picture_source,
                 picture_source.with_name('PictureRecord.h'), fixture, aes_fixture, net_fixture,
