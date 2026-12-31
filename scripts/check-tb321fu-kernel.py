@@ -187,6 +187,7 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'oldest %llu backing %llu uncached %llu stopped %llu, most %u freed %u MB\n', b'fb-half-keep\0',
            b'fb-half-grid\0', b'fb-turn\0',
            b'tb321fu-app-protect\0', b'tb321fu app cryptex: %s\n\0',
+           b'materialize-library-apple\0', b'materialize-library-apple: err=%d dirs=%u\n\0',
            b'tb321fu display: ipi route %u, words %08x %08x\n',
            b'tb321fu display: copy fences, checked %llu behind %llu unknown %llu, most behind %llu\n',
            b'tb321fu display: copy gpu waits, %llu copies %u ms, longest %u us\n',

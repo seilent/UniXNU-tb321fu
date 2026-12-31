@@ -38,3 +38,4 @@ rootvnode-union-refcount.patch
 tb321fu-no-jetsam.patch
 tb321fu-exit-note.patch
 tb321fu-take-over.patch
+macos-materialize-library-apple.patch

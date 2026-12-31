@@ -599,6 +599,20 @@ count for it. The directory is then one count short while SystemOS covers it, an
 shutdown. This build keeps both volumes mounted at a shutdown (`macos-union-shutdown.patch` of the profile).
 `rootvnode-union-refcount.patch` of UniXNU takes a second count before the mount.
 
+UniXNU's seed script makes `/Library/Apple` on Data a link to the folder of that name in the OS image's template for
+Data, since the seed travels in the payload. Apple's installer writes the receipts of some packages below that folder.
+On 2026-12-31 it put the files of Xcode's `XcodeSystemResources.pkg` in place and then failed at the receipt, since the
+OS image is read only. `macos-materialize-library-apple.patch` of UniXNU makes the link a real folder before launchd
+starts, once for each Data. It has not run on the tablet yet. The kernel copies the template's folder to `Apple.copy`
+beside the link and syncs each file. Files, folders and symbolic links keep owner, mode and the restricted flag, not
+their times, access lists and extended attributes. The folder itself keeps `com.apple.rootless`. Then one rename swaps
+the two names, and the link is removed. A start that ends during the copy leaves the link in place, and the next start
+removes the unfinished copy and begins again. A start that ends right after the swap leaves the link as `Apple.copy`,
+and the next one removes it. An error, such as a full Data, does not stop the start: the link normally stays, and the
+next start tries again. The kernel prints `materialize-library-apple: err=<error> dirs=<folders>` after each try and
+nothing when the folder is real. A newer OS image does not refresh a folder that was copied before. With
+`materialize-library-apple=0` the kernel does not look at it.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1724,18 +1738,18 @@ with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, 
 `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
 which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
 may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
-`tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`,
-`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and
-`tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5
-s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
-`data-reset=1`; the other four test stages start from the Data store it leaves, which takes an image with the same Data
-seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
-which this port could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two
-login jobs, and at 7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`,
-`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load
-also `tour/load.txt` and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives
-UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
-its `arguments`.
+`materialize-library-apple=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also the last two
+with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
+`tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1`
+(Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
+`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
+store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
+`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
+for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
+its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
+in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
+`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -2294,7 +2308,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `pipe2-return-values.patch` (UniXNU/UniXNU@f7ea553b), `shared-region-neighbour-retry.patch` (UniXNU/UniXNU@4b71847b,
   pull request 448), `macos-gpu-bundles-sandbox-map.patch` (UniXNU/UniXNU@f7ea553b, after patches of
   Droid-VM/UniXNU-droidvm@80b62946, whose `LICENSE` is BSD-2-Clause-Patent, and Droid-VM/macOS-DroidVM@c56d69fc,
-  Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT) and `rootvnode-union-refcount.patch`
+  Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT), `macos-materialize-library-apple.patch`
+  (UniXNU/UniXNU@6ee8c562 with the repair of @55331475) and `rootvnode-union-refcount.patch`
   (UniXNU/UniXNU@4a9aab78), each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`,
   `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
   `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
