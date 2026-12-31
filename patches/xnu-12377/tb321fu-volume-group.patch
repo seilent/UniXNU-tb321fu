@@ -1,0 +1,139 @@
+Copyright (c) 2026, UniXNU contributors. All rights reserved.
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+The part of macos-owner-volume-group.patch of UniXNU/UniXNU (f7ea553), written by rpone, that shows the volumes of / and of
+Data as one volume group. The volume under the union at / is left out, the log line tells whether both volumes were found
+and linked, and tb321fu-volume-group=0 turns the part off.
+
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -30,6 +30,7 @@
+ /* Changed by UniXNU-tb321fu on 2026-12-30: marks the App cryptex for its mount, unless tb321fu-app-protect is 0. */
+ /* Changed by UniXNU on 2026-12-25 (4a9aab7), carried by UniXNU-tb321fu on 2026-12-30: the first root vnode gets a second usecount before SystemOS is mounted over it. */
+ /* Changed by UniXNU on 2026-12-16 and 2026-12-20 (6ee8c56, 5533147), carried by UniXNU-tb321fu on 2026-12-31: /Library/Apple of the Data template is copied to Data before launchd starts. */
++/* Changed by UniXNU on 2026-12-17 (f7ea553), carried and changed by UniXNU-tb321fu on 2027-01-01: the volumes at / and Data become a volume group, unless tb321fu-volume-group is 0. */
+ /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
+ /*
+  * Mach Operating System
+@@ -10338,6 +10339,14 @@ native_owner_macos_data_prepare(proc_t p, user_addr_t scratch)
+ 		/* The root is the read-only system volume and its Data volume is mounted (kern_newsysctl.c). */
+ 		extern volatile int native_owner_rosv_state;
+ 		native_owner_rosv_state = 2;
++		extern void native_owner_macos_volume_group(const char *sys_mntfrom, const char *data_mntfrom);
++		uint32_t group = 1;
++		(void)PE_parse_boot_argn("tb321fu-volume-group", &group, sizeof(group));
++		mount_t sys_mount = rootvnode != NULLVP ? vnode_mount(rootvnode) : NULL;
++		if (group != 0 && sys_mount != NULL) {
++			native_owner_macos_volume_group(vfs_statfs(sys_mount)->f_mntfromname,
++			    vfs_statfs(data_mount)->f_mntfromname);
++		}
+ 	}
+ 	if (!error) native_owner_macos_hardware_volume(p, scratch);
+ 	if (!error) native_owner_macos_vm_volume(p, scratch);
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU on 2026-12-17 (f7ea553), carried and cut by UniXNU-tb321fu on 2027-01-01: the volumes at / and at /System/Volumes/Data show as one APFS volume group. */
+ #include <IOKit/IOBSD.h>
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOService.h>
+@@ -1943,3 +1944,94 @@ IOVnodeGetEntitlement(vnode_t vnode, int64_t off, const char *entitlement)
+ 	}
+ 	return value;
+ }
++
++#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
++static IOService *
++native_copy_apfs_volume(const char *mntfrom)
++{
++	if (mntfrom == NULL || mntfrom[0] == '\0') {
++		return NULL;
++	}
++	const char *bsd = strncmp(mntfrom, "/dev/", 5) == 0 ? mntfrom + 5 : mntfrom;
++	if (bsd[0] == '\0') {
++		return NULL;
++	}
++	OSDictionary *matching = IOBSDNameMatching(bsd);
++	if (matching == NULL) {
++		return NULL;
++	}
++	IOService *found = NULL;
++	OSIterator *iter = IOService::getMatchingServices(matching);
++	matching->release();
++	if (iter != NULL) {
++		while (OSObject *obj = iter->getNextObject()) {
++			IOService *svc = OSDynamicCast(IOService, obj);
++			if (svc != NULL && svc->metaCast("AppleAPFSVolume") != NULL) {
++				svc->retain();
++				found = svc;
++				break;
++			}
++		}
++		iter->release();
++	}
++	return found;
++}
++
++static void
++native_set_apfs_volume_group_props(IOService *vol, OSString *group_uuid,
++    uint16_t role_value, const char *role_name, const char *mntfrom)
++{
++	if (vol == NULL || group_uuid == NULL) {
++		return;
++	}
++	vol->setProperty("VolGroupUUID", group_uuid);
++	vol->setProperty("RoleValue", (unsigned long long)role_value, 16);
++	OSString *role_str = OSString::withCString(role_name);
++	OSArray *role_arr = OSArray::withCapacity(1);
++	if (role_str != NULL && role_arr != NULL && role_arr->setObject(role_str)) {
++		vol->setProperty("Role", role_arr);
++	}
++	OSSafeReleaseNULL(role_arr);
++	OSSafeReleaseNULL(role_str);
++	if (mntfrom != NULL && mntfrom[0] != '\0') {
++		vol->setProperty("VolGroupMntFromName", mntfrom);
++	}
++}
++
++extern "C" void native_owner_macos_volume_group(const char *sys_mntfrom, const char *data_mntfrom);
++
++extern "C" void
++native_owner_macos_volume_group(const char *sys_mntfrom, const char *data_mntfrom)
++{
++	IOService *sys_vol = native_copy_apfs_volume(sys_mntfrom);
++	IOService *data_vol = native_copy_apfs_volume(data_mntfrom);
++	bool linked = false;
++
++	if (sys_vol != NULL && data_vol != NULL) {
++		OSObject *uuid_obj = data_vol->copyProperty("UUID");
++		OSString *group_uuid = OSDynamicCast(OSString, uuid_obj);
++		if (group_uuid != NULL) {
++			native_set_apfs_volume_group_props(sys_vol, group_uuid, 1, "System", sys_mntfrom);
++			native_set_apfs_volume_group_props(data_vol, group_uuid, 64, "Data", data_mntfrom);
++			IORegistryEntry *sys_container = sys_vol->copyParentEntry(gIOServicePlane);
++			IORegistryEntry *data_container = data_vol->copyParentEntry(gIOServicePlane);
++			if (sys_container != NULL && data_container != NULL && sys_container != data_container &&
++			    sys_container->metaCast("AppleAPFSContainer") != NULL &&
++			    data_container->metaCast("AppleAPFSContainer") != NULL) {
++				linked = data_vol->attachToParent(sys_container, gIOServicePlane) &&
++				    sys_vol->attachToParent(data_container, gIOServicePlane);
++			}
++			OSSafeReleaseNULL(data_container);
++			OSSafeReleaseNULL(sys_container);
++		}
++		OSSafeReleaseNULL(uuid_obj);
++	}
++
++	IOLog("owner Data: APFS volume group, %s System %s, %s Data %s, linked %d\n",
++	    sys_mntfrom != NULL ? sys_mntfrom : "?", sys_vol != NULL ? "found" : "missing",
++	    data_mntfrom != NULL ? data_mntfrom : "?", data_vol != NULL ? "found" : "missing", linked);
++
++	OSSafeReleaseNULL(data_vol);
++	OSSafeReleaseNULL(sys_vol);
++}
++#endif /* defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX */

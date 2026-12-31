@@ -624,6 +624,23 @@ the numbers out, the call for `/` fails, and `getfsstat` leaves `/` out. A check
 space on `/` with the change, so the five update settings have to stay off (USB console). With `tb321fu-root-space=0`
 `/` reports its own numbers. Not run on the tablet yet.
 
+Some of Apple's packages name `/Library/Apple/` as their place on a system whose `/` and Data are one APFS volume group,
+and are put below `/` otherwise. PackageKit asks IASUtilitiesCore, which wants three things of the volume of the target
+in the IORegistry: a `RoleValue`, a `VolGroupUUID`, and below the same `AppleAPFSContainer` a second volume with the
+same `VolGroupUUID` and the other role, `System` or `Data` (code of 26C5035r). Here both volumes have containers of
+their own and no role, so on 2027-01-01 the installer tried to write `/usr/bin/rvictl` of `MobileDeviceDevelopment.pkg`
+and failed, since `/` is read only. `tb321fu-volume-group.patch`, from UniXNU, writes the three after the Data mount:
+the role 1 and `System` for the volume of `/`, 64 and `Data` for Data, the UUID of Data as that of the group, and each
+volume as a further child of the other one's container. It also writes `VolGroupMntFromName`, as APFS does for a group.
+Nothing on a disk changes, so the next start without the patch has none of it. APFS writes its own values again when it
+publishes a volume anew, for example when the volume is mounted, unmounted or renamed, or when a program asks whether it
+is locked. The links stay then, but the two volumes are no group until the next start. The kernel prints `owner Data:
+APFS volume group, <volume> System found, <volume> Data found, linked 1`. Every program sees the properties and the
+links. A later version of UniXNU's patch hides them from `diskutil`, `storagekitd`, `diskarbitrationd`, `apfsd`,
+`APFSUserAgent` and Disk Utility. The code of `softwareupdated` names `RoleValue` and `VolGroupUUID`, so the five update
+settings have to stay off (USB console). With `tb321fu-volume-group=0` the kernel writes nothing. Not run on the tablet
+yet.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1774,18 +1791,18 @@ with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, 
 `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
 which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
 may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
-`materialize-library-apple=0`, `tb321fu-root-space=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first
-five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and
-`tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry
-`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
-is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
-from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
-stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
-check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
-kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
-`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
-(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
-`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`materialize-library-apple=0`, `tb321fu-root-space=0`, `tb321fu-volume-group=0`, `tb321fu-small-cores=0` and
+`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
+`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
+(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
+`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
+other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
+tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
+could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
+7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
+`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
+and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
+builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -2349,7 +2366,8 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   pull request 448), `macos-gpu-bundles-sandbox-map.patch` (UniXNU/UniXNU@f7ea553b, after patches of
   Droid-VM/UniXNU-droidvm@80b62946, whose `LICENSE` is BSD-2-Clause-Patent, and Droid-VM/macOS-DroidVM@c56d69fc,
   Copyright (c) 2026 Droid-VM contributors, whose `LICENSE` is MIT), `macos-materialize-library-apple.patch`
-  (UniXNU/UniXNU@6ee8c562 with the repair of @55331475) and `rootvnode-union-refcount.patch`
+  (UniXNU/UniXNU@6ee8c562 with the repair of @55331475), `tb321fu-volume-group.patch`
+  (UniXNU/UniXNU@f7ea553b, a part) and `rootvnode-union-refcount.patch`
   (UniXNU/UniXNU@4a9aab78), each with its BSD-2-Clause-Patent notice, `tb321fu-discover-owner.patch`,
   `tb321fu-prelink-text-hint.patch`, `tb321fu-cpu-start-ttep.patch`, `tb321fu-owner-root-open-gate.patch` and
   `tb321fu-exit-trace-gate.patch`, the `osfmk/conf/files.arm64` part of `tb321fu-uefi-watchdog.patch`, and the
