@@ -126,9 +126,98 @@ assistants_off() {
     note="$note; en0 expensive $costly, connections logged $traced"
     /usr/sbin/sysctl kern.tb321fu_note="$note" &gt;/dev/null
 }
+remote=/private/var/db/tb321fu-remote given=/private/var/ngpu/remote/keys
+remote_note() {
+    /usr/sbin/sysctl kern.tb321fu_note="once, remote: $*" &gt;/dev/null
+}
+remote_config() {
+    root=no who='the account'
+    [ "$1" != 2 ] || root=prohibit-password who='the account and root'
+    from=$(/usr/bin/sed -n -E 's/^from="([0-9]{1,3}(\.[0-9]{1,3}){3})",restrict,pty ssh-ed25519 [A-Za-z0-9+\/]{68}$/\1/p' \
+        "$given" 2&gt;/dev/null)
+    if [ -z "$from" ] || [ "$(/usr/bin/grep -c '' "$given")" != 1 ]; then
+        why='no key of the known form in the image'
+        return 1
+    fi
+    users=0 user=
+    for home in /Users/*; do
+        uid=$(/usr/bin/stat -f %u "$home")
+        [ "$uid" -gt 500 ] &amp;&amp; [ -d "$home/Library/Preferences" ] || continue
+        name=$(/usr/bin/id -un "$uid" 2&gt;/dev/null) &amp;&amp; users=$((users + 1)) user=$name
+    done
+    case $users,$user in
+    1,[a-z_]*) ;;
+    *) user= ;;
+    esac
+    case $user in
+    '' | *[!a-z0-9_-]*)
+        why="$users accounts, or a name with other letters"
+        return 1
+        ;;
+    esac
+    /bin/mkdir -p "$remote" &amp;&amp; /usr/sbin/chown root:wheel "$remote" &amp;&amp; /bin/chmod 755 "$remote" || return 1
+    if [ ! -s "$remote/host" ] || [ ! -s "$remote/host.pub" ]; then
+        /bin/rm -f "$remote/host" "$remote/host.pub"
+        /usr/bin/ssh-keygen -q -t ed25519 -N '' -C '' -f "$remote/host" &lt;/dev/null || return 1
+        /bin/sync
+    fi
+    /usr/bin/install -o root -g wheel -m 644 "$given" "$remote/keys" || return 1
+    /bin/rm -f "$remote/config" || return 1
+    allowed=$user@$from
+    [ "$root" = no ] || allowed="$allowed root@$from"
+    printf '%s\n' 'Port 22' 'AddressFamily inet' "HostKey $remote/host" "AuthorizedKeysFile $remote/keys" \
+        "AllowUsers $allowed" "PermitRootLogin $root" 'AuthenticationMethods publickey' 'PasswordAuthentication no' \
+        'KbdInteractiveAuthentication no' 'HostbasedAuthentication no' 'PermitEmptyPasswords no' 'UsePAM yes' \
+        'DisableForwarding yes' 'PermitTunnel no' 'PermitUserEnvironment no' 'PermitUserRC no' 'StrictModes yes' \
+        'UseDNS no' 'LoginGraceTime 20' 'MaxAuthTries 2' 'MaxStartups 4' 'PerSourcePenalties no' 'ClientAliveInterval 30' \
+        'LogLevel INFO' 'PidFile none' 'Subsystem sftp internal-sftp' &gt;"$remote/config" || return 1
+    [ "$(/usr/bin/tail -n 1 "$remote/config")" = 'Subsystem sftp internal-sftp' ] || return 1
+    why="the server refuses its settings, rc $(/usr/sbin/sshd -t -f "$remote/config" &gt;/dev/null 2&gt;&amp;1; echo $?)"
+    [ "$why" = 'the server refuses its settings, rc 0' ]
+}
+remote_filter() {
+    why='no anchor of macOS in the packet filter'
+    for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 last; do
+        ! /sbin/pfctl -s rules 2&gt;/dev/null | /usr/bin/grep -q '^anchor "com.apple/\*"' || break
+        [ "$try" != last ] || return 1
+        /bin/sleep 3
+    done
+    why='the packet filter does not take the rules'
+    printf '%s\n' 'block drop in quick proto tcp from any to any fragment' \
+        "pass in quick inet proto tcp from $from to any port 22 flags S/SA keep state" \
+        'block drop in quick proto tcp from any to any port 22' |
+        /sbin/pfctl -q -a com.apple/tb321fu -f - 2&gt;/dev/null || return 1
+    /sbin/pfctl -q -E &gt;/dev/null 2&gt;&amp;1
+    [ "$(/sbin/pfctl -a com.apple/tb321fu -s rules 2&gt;/dev/null | /usr/bin/grep -c -E 'port = |fragment')" = 3 ] &amp;&amp;
+        /sbin/pfctl -s info 2&gt;/dev/null | /usr/bin/grep -q '^Status: Enabled'
+}
+remote_on() {
+    why='its folder, host key or settings were not written'
+    if ! remote_config "$1" || ! remote_filter; then
+        remote_note "off, $why"
+        return
+    fi
+    /usr/sbin/sshd -D -f "$remote/config" &gt;/dev/null 2&gt;&amp;1 &lt;/dev/null &amp;
+    server=$!
+    /bin/sleep 2
+    if kill -0 "$server" 2&gt;/dev/null; then
+        remote_note "on for $who, one key from one address, host key $(/usr/bin/ssh-keygen -l -E sha256 -f "$remote/host.pub" |
+            /usr/bin/cut -d ' ' -f 2)"
+    fi
+    wait "$server"
+    remote_note "ended, rc $?"
+}
 [ -s "$mark" ] || icons_once &amp;
 updates_off &amp;
 assistants_off &amp;
+arguments=" $(/usr/sbin/sysctl -n kern.bootargs) " level=
+case $arguments in *' tb321fu-remote=1 '*) level=1 ;; *' tb321fu-remote=2 '*) level=2 ;; esac
+case $arguments in *' tb321fu-wifi=8 '*) ;; *) level= ;; esac
+if [ -n "$level" ]; then
+    remote_on "$level" &amp;
+else
+    /bin/rm -f "$given" "$remote/keys" "$remote/config"
+fi
 exec /usr/bin/caffeinate -d -i</string>
 	</array>
 	<key>RunAtLoad</key>

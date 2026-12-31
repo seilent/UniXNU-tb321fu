@@ -1522,10 +1522,11 @@ require both, any of those with that file and `firmware/gen70900_sqe.fw`, also m
 at stages 7k-first to 7p, which require all three, any of those with both files and `firmware/gen70900_zap.mbn`, also
 mode 644 at its pinned size and sha256; and at stages 7q-first to 7x, which require all four, any of those with the
 three files and `firmware/novatek_ts_boe_fw.bin`, the touch controller's firmware, also mode 644 at its pinned size and
-sha256. With `tb321fu-wifi=4` to 8 it also requires the three files of the Wi-Fi chip (Kernel). Stages 7u-first to 7x
-also require `tour/tour.txt`, the test script, with mode 644 and the bytes of `package/tour/tour.txt`, and every other
-stage refuses it. At those stages the check also compares the script's `full` and `small` marks with the times in
-`package/LaunchAgents/org.unixnu.tb321fu.tour.js`. Stages 7l-first to 7x also require
+sha256. With `tb321fu-wifi=4` to 8 it also requires the three files of the Wi-Fi chip (Kernel), and with
+`tb321fu-remote=` the file `remote/keys` with mode 644 (USB console), which every other payload is refused with. Stages
+7u-first to 7x also require `tour/tour.txt`, the test script, with mode 644 and the bytes of `package/tour/tour.txt`,
+and every other stage refuses it. At those stages the check also compares the script's `full` and `small` marks with the
+times in `package/LaunchAgents/org.unixnu.tb321fu.tour.js`. Stages 7l-first to 7x also require
 `GPUBundles/NativeAdrenoMetal.bundle/`, with a `Contents/Info.plist` that names `NativeAdrenoMetalDevice` and a
 `Contents/MacOS/NativeAdrenoMetal` whose one SHA-256 CodeDirectory the trust cache holds, and
 `GPUBundles/NativeAdrenoMetal.publish`, empty, with mode 644. A stage refuses a pinned file it does not take, every
@@ -1668,25 +1669,25 @@ which the Metal device logs its slow command buffers (CI) and the log stream job
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
-(Kernel). 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and 7y-restart
-with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console).
-7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with
-`autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`,
-`tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
-which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
-may carry `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
-`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
-`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1`, `tb321fu-kernel-bypass=1` and
-`tb321fu-take=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and
-names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
-`data-reset=1`; the other four test stages start from the Data store it leaves, which takes an image with the same Data
-seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
-which this port could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two
-login jobs, and at 7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`,
-`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load
-also `tour/load.txt` and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives
-UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
-its `arguments`.
+(Kernel). 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and beside it
+`tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also `tb321fu-xprotect=1`
+and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart may carry `tb321fu-long=3600`
+or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none
+of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and
+`tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs the load program (USB
+console), and `autoreset=2400`, and it runs no log stream. All six may carry `fb-half-keep=0`, `fb-half-grid=0`,
+`tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also
+the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and
+`tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1`, `tb321fu-kernel-bypass=1` and `tb321fu-take=1` (Kernel), and all six
+carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their
+firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages
+start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at
+every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the
+payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the
+job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt`
+and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
+(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1810,15 +1811,16 @@ thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2
 from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
-bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job, up to 40 of the
-waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 in a boot that ends at 780 s and fewer
-with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
-with `tb321fu-dock=1`, up to 13 more with `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with
-`tb321fu-tools=1`, up to 8 more with 2, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and
-with `tb321fu-long=` 24 of the job in place of the 86, or up to 121 with `tb321fu-wifi=8`, which the log window's slots
-repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the
-mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501
-that starts with this boot's session id. The report prints printable ASCII only.
+bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job and up to two more
+with `tb321fu-remote=`, up to 40 of the waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
+in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more
+with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 13 more with `tb321fu-wifi=8`, 5 more with
+`tb321fu-xprotect=1`, 5 more with `tb321fu-tools=1`, up to 8 more with 2, up to 29 more with `tb321fu-tour=5` and up to
+68 more with `tb321fu-load=1`, and with `tb321fu-long=` 24 of the job in place of the 86, or up to 121 with
+`tb321fu-wifi=8`, which the log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads
+four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and
+1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints printable
+ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -2182,6 +2184,27 @@ that someone picks waits is not known. `sudo ifconfig en0 -expensive` takes the 
 link does not wait for it. The job turns off the kernel's own lines about TCP and UDP connections with
 `net.inet.tcp.log.enable` and `net.inet.udp.log.enable`, since they hold addresses and filled the log in the first start
 with a network, and the note gives both values as read back.
+
+With `tb321fu-remote=1` beside `tb321fu-wifi=8` the job starts macOS's own SSH server for one other computer in the same
+network, so that builds can be started from there. Without the argument nothing of it runs and nothing is left turned
+on, and macOS's own Remote Login stays as it is in System Settings. When that one is on, it holds the port, this server
+ends at once, and the filter below lets the same one computer alone reach it. The image carries the public half of one
+key and the address of that computer as `remote/keys` in the GPU addon, one line of an `authorized_keys` file:
+`from="<address>",restrict,pty ssh-ed25519 <key>`. Neither is in this repository, and the payload check asks for the
+file with this argument, refuses it without, and takes only an ed25519 key for one private IPv4 address. The job reads
+that line, takes the one account of this Mac and writes the server's settings anew at each start to
+`/private/var/db/tb321fu-remote`: the key alone lets in, no password, no other account and no root, no forwarding of
+ports, agents or displays, no tunnel. The server's own penalties for failed logins are off: only that one computer
+reaches it, so they could only lock that one out. An account name with other letters than `a` to `z`, digits, `_` and
+`-`, or a second account, leaves the server off. `tb321fu-remote=2`, for 7y-restart alone, lets root in by the same key,
+for an install that needs it. The packet filter takes TCP port 22 from that address and drops it from every other one,
+over IPv6 too, before the server sees a byte. TCP packets in fragments are dropped from everyone, since a filter by port
+does not see them. The rules lie in the anchor `com.apple/tb321fu`, which macOS's own `/etc/pf.conf` reads. When they
+are not in place the server does not start. The host key is made on the tablet at the first such start and stays in the
+same folder, for root alone. The note `once, remote:` says who may log in and gives the fingerprint of the host key, or
+why the server is off, with no address and no name. A second note follows when the server ends, and the job does not
+start it again. The package run starts the server on the runner's Mac with these settings: the key gets in, a password,
+another key, root, another account, a forwarded port and another address do not.
 
 ## Boot image
 

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later AND BSD-2-Clause-Patent
 import argparse
 import hashlib
+import ipaddress
 import json
 import plistlib
 import re
@@ -81,13 +82,15 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'tb321fu-kernel-bypass': (('1',), KEPT_STAGES),
             'tb321fu-take': (('1',), KEPT_STAGES),
+            'tb321fu-remote': (('1', '2'), KEPT_STAGES[2:3]),
             'tb321fu-l3': (('0', '1'), HOLD_STAGES),
             'tb321fu-small-cores': (('0', '1'), HOLD_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
 LOG_AT = r'20[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9]'
 LONG_WITHOUT = ('tb321fu-desk-end', 'tb321fu-kick', 'tb321fu-dock', 'tb321fu-stress', 'tb321fu-tools', 'tb321fu-xprotect',
                 'tb321fu-log-at')
-ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',)}
+ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',),
+           'tb321fu-remote': ('1',)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
@@ -173,6 +176,9 @@ LOGS, LOGS_MODE = {'Library/LaunchDaemons/org.unixnu.tb321fu.logstream.plist':
                    'package/LaunchDaemons/org.unixnu.tb321fu.logstream.plist',
                    'logstream/logstream.sh': 'package/logstream/logstream.sh'}, 0o644
 AWAKE = {'Library/LaunchDaemons/org.unixnu.tb321fu.awake.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.awake.plist'}
+REMOTE = 'remote/keys'
+REMOTE_LINE = r'from="([0-9.]{7,15})",restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}\n'
+PRIVATE = [ipaddress.IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')]
 TOUR = {'tour/tour.txt': 'package/tour/tour.txt'}
 TOURS = {f'tour/{name}.txt': f'package/tour/{name}.txt' for name in ('kept', 'restart', 'shutdown', 'wide', 'safari')}
 KEPT = {'Library/LaunchDaemons/org.unixnu.tb321fu.kept.plist': 'package/LaunchDaemons/org.unixnu.tb321fu.kept.plist',
@@ -261,6 +267,8 @@ def argument_failures(arguments, stage):
         failures.append('-noprogress takes no value and stands in place of -v')
     if 'tb321fu-wifi-hang' in values and values.get('tb321fu-wifi') != ['1']:
         failures.append('tb321fu-wifi-hang without tb321fu-wifi=1')
+    if 'tb321fu-remote' in values and values.get('tb321fu-wifi') != ['8']:
+        failures.append('tb321fu-remote without tb321fu-wifi=8')
     if 'tb321fu-xprotect' in values and values.get('tb321fu-wifi') != ['8']:
         failures.append('tb321fu-xprotect without tb321fu-wifi=8')
     failures += [f'{name} beside tb321fu-long, whose start leaves it out' for name in LONG_WITHOUT
@@ -528,11 +536,31 @@ def firmware_wanted(stage, lines):
     return (*FIRMWARE_STAGES.get(stage, ()), *(WIFI_FIRMWARE if driven else ()), *(TOOLS if asked else ()))
 
 
-def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False, tour=False, hold=None):
+def remote_wanted(lines):
+    return any({'tb321fu-remote=1', 'tb321fu-remote=2'} & set(line.split()) for line in lines)
+
+
+def remote_failures(files):
+    mode, held = files[REMOTE]
+    failures = [] if mode == LOGS_MODE else [f'{REMOTE} has mode {mode:o}, not {LOGS_MODE:o}']
+    line = re.fullmatch(REMOTE_LINE, held.decode('latin-1'))
+    try:
+        near = bool(line) and any(ipaddress.IPv4Address(line[1]) in net for net in PRIVATE)
+    except ValueError:
+        near = False
+    if not near:
+        failures.append(f'{REMOTE} is not one ed25519 key for one private address with restrict and pty alone')
+    return failures
+
+
+def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False, tour=False, hold=None,
+                  remote=False):
     files = addon_files(addon)
     if files is None:
         return ['the GPU addon is no NGPUADD2 file whose header, entries and size agree'], None
-    pinned = [pin[0] for pin in firmware]
+    pinned = [*(pin[0] for pin in firmware), *([REMOTE] if remote else [])]
+    if REMOTE in files and not remote:
+        return [f'the GPU addon holds {REMOTE}, which only tb321fu-remote takes'], None
     if files.keys() & {pin[0] for pin in WIFI_FIRMWARE} - set(pinned):
         return [f'the GPU addon holds the Wi-Fi firmware, which only levels {", ".join(DRIVER_LEVELS)} of tb321fu-wifi '
                 'take'], None
@@ -574,6 +602,7 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
     for name in (*programs, *built):
         mode = files[name][0]
         failures += [] if mode == SHIM_MODE else [f'{name} has mode {mode:o}, not {SHIM_MODE:o}']
+    failures += remote_failures(files) if remote else []
     for name, want_mode, size, digest in firmware:
         mode, blob = files[name]
         if mode != want_mode:
@@ -750,7 +779,8 @@ def main():
                 found, shim = shim_failures(addon.read_bytes(), trust.read_bytes(), args.stage in LOG_STAGES,
                                             firmware=firmware_wanted(args.stage, [entry['args'] for entry in entries]),
                                             metal=args.stage in METAL_STAGES, awake=args.stage in AWAKE_STAGES,
-                                            tour=args.stage in TOUR_STAGES, hold=HOLD_FILES.get(args.stage))
+                                            tour=args.stage in TOUR_STAGES, hold=HOLD_FILES.get(args.stage),
+                                            remote=remote_wanted([entry['args'] for entry in entries]))
                 policies += found + (tour_failures() if args.stage in TOUR_STAGES else [])
         inputs = {}
         for key, name in INPUTS.items():

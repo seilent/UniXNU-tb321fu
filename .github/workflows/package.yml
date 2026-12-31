@@ -459,6 +459,10 @@ jobs:
               listed = {**up[-1], 'tb321fu-xprotect': '1'}
               (right if stage == '7y-restart' else wrong).append(listed)
               wrong += [{**listed, 'tb321fu-xprotect': '0'}, {**listed, 'tb321fu-wifi': '7'}, {**given, 'tb321fu-xprotect': '1'}]
+              login = {**up[-1], 'tb321fu-remote': '1'}
+              (right if stage in ('7y-restart', 'routine') else wrong).append(login)
+              (right if stage == '7y-restart' else wrong).append({**login, 'tb321fu-remote': '2'})
+              wrong += [{**login, 'tb321fu-remote': '0'}, {**login, 'tb321fu-wifi': '7'}, {**given, 'tb321fu-remote': '1'}]
               bare = {key: given[key] for key in given if key != 'tb321fu-tour'}
               rest = {**bare, 'autoreset': '0', 'tb321fu-long': '3600'}
               (right if stage == '7y-restart' else wrong).extend(
@@ -832,6 +836,21 @@ jobs:
           blobs['kept with Wi-Fi firmware'] = (*stays, 'firmware', wireless)
           blobs['routine with Wi-Fi firmware'] = (*plain, 'firmware', wireless)
           blobs['routine with Wi-Fi firmware and no awake job'] = (*agents, 'firmware', wireless)
+          line = 'from="192.168.7.7",restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI' + 'k' * 43 + '\n'
+          logins = {'a login key': (line, 0o644), 'a login key at mode 600': (line, 0o600),
+                    'a login key for any address': (line.split(',', 1)[1], 0o644),
+                    'a login key for a public address': (line.replace('192.168.7.7', '8.8.8.8'), 0o644),
+                    'a login key for a test network': (line.replace('192.168.7.7', '192.0.2.7'), 0o644),
+                    'a login key for a pattern': (line.replace('192.168.7.7', '192.168.7.*'), 0o644),
+                    'a login key that may forward': (line.replace('restrict,pty', 'pty'), 0o644),
+                    'two login keys': (line * 2, 0o644), 'a login key without its end': (line[:-1], 0o644)}
+          for name, (body, mode) in logins.items():
+              folder = work / name.replace(' ', '-')
+              folder.mkdir()
+              (folder / 'keys').write_text(body)
+              (folder / 'keys').chmod(mode)
+              blobs[f'kept with {name}'] = (*stays, 'remote', folder)
+          blobs['routine with a login key'] = (*plain, 'remote', work / 'a-login-key')
           for name, pairs in blobs.items():
               runtime.script('addon-add-dir.py', shims, work / 'hold.bin', *pairs)
               blobs[name] = (work / 'hold.bin').read_bytes()
@@ -842,6 +861,13 @@ jobs:
                                                 hold=check.HOLD_FILES[stage])[0]
                   if (not refused) != (name == own):
                       raise SystemExit(f'stage {stage} with the addon "{name}": {refused}')
+          for stage, name, takes in (('7y-restart', 'kept', False), ('routine', 'routine', False),
+                                     ('routine', 'routine with a login key', True),
+                                     *(('7y-restart', f'kept with {name}', name == 'a login key') for name in logins)):
+              refused = check.shim_failures(blobs[name], trust, stage in check.LOG_STAGES, awake=True,
+                                            hold=check.HOLD_FILES[stage], remote=True)[0]
+              if (not refused) != takes or any('192.168' in reason or 'AAAAC3' in reason for reason in refused):
+                  raise SystemExit(f'stage {stage} with a login argument and the addon "{name}": {refused}')
           others = tuple((*pin[:2], 5, hashlib.sha256(b'other').hexdigest()) for pin in check.WIFI_FIRMWARE)
           for stage, name, pins, takes in (
                   ('7y-restart', 'kept with Wi-Fi firmware', others, True),
@@ -1221,6 +1247,80 @@ jobs:
           mkdir "$once/tb321fu-assistants"
           same "$told 1, switches 5, on 0, turned off 2$traced" "$(switches switches)"
           rm "${own%/*}/MobileMeAccounts.plist"
+          far=/private/var/db/tb321fu-ci told='kern.tb321fu_note=once, remote:' me=$(id -un)
+          sudo rm -rf "$far"
+          sudo mkdir -m 755 "$far"
+          for name in key other; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$once/$name"; done
+          plutil -extract ProgramArguments.2 raw -o - "$awake" >"$once/far.sh"
+          [ "$(grep -c '^    remote_on "$level" &$' "$once/far.sh")" = 1 ]
+          { sed -n '/^remote=/p; /^remote_[a-z]*() {$/,/^}$/p' "$once/far.sh"; echo 'remote_on "$1"'; } |
+            sed "s#/private/var/db/tb321fu-remote#$far/remote#; s#/private/var/ngpu/remote/keys#$far/keys#; s#/Users/\*#$HOME#
+                 s#/usr/sbin/sysctl#sh $work/note#; s#'Port 22'#'Port 2222'#; s#to any port 22#&22#" \
+            >"$prefs/remote.sh"
+          [ "$(grep -c 2222 "$prefs/remote.sh")" = 3 ]
+          serve() {
+            : >"$prefs/notes"
+            printf '%s' "$2" | sudo tee "$far/keys" >/dev/null
+            sudo env NOTES="$prefs/notes" sh "$prefs/remote.sh" "$1" </dev/null >/dev/null 2>&1 &
+            for try in $(seq 90); do [ ! -s "$prefs/notes" ] || break; sleep 1; done
+            cat "$prefs/notes"
+          }
+          ended() {
+            sudo pkill -f "$far/remote/config"
+            for try in $(seq 30); do ! grep -q ' ended, rc ' "$prefs/notes" || break; sleep 1; done
+            grep -q ' ended, rc ' "$prefs/notes"
+            sudo pfctl -q -a com.apple/tb321fu -F rules 2>/dev/null
+          }
+          into() {
+            ssh -p 2222 -i "$once/${with:-key}" -o IdentitiesOnly=yes -o UserKnownHostsFile="$once/known" -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=5 -o BatchMode=yes "$@" 2>&1
+          }
+          line="from=\"127.0.0.1\",restrict,pty $(cut -d ' ' -f 1,2 "$once/key.pub")"
+          twice=$line$'\n'$line$'\n' open=${line#*,}$'\n' ours=$line$'\n' away=${line/127.0.0.1/10.9.9.9}$'\n'
+          same "$told off, no key of the known form in the image" "$(serve 1 "$twice")"
+          same "$told off, no key of the known form in the image" "$(serve 1 "$open")"
+          said=$(serve 1 "$ours")
+          print="$(sudo ssh-keygen -l -E sha256 -f "$far/remote/host.pub" | cut -d ' ' -f 2)"
+          same "$told on for the account, one key from one address, host key $print" "$said"
+          same '600 root' "$(sudo stat -f '%Lp %Su' "$far/remote/host")"
+          echo "[127.0.0.1]:2222 $(sudo cat "$far/remote/host.pub")" >"$once/known"
+          same "$me" "$(into "$me@127.0.0.1" id -un)"
+          same 'no agent' "$(eval "$(ssh-agent)" >/dev/null; into -A "$me@127.0.0.1" 'echo ${SSH_AUTH_SOCK:-no agent}'; ssh-agent -k >/dev/null)"
+          same "$me" "$(into -tt -o LogLevel=ERROR "$me@127.0.0.1" id -un | tr -d '\r')"
+          echo carried >"$once/carried"
+          scp -q -P 2222 -i "$once/key" -o UserKnownHostsFile="$once/known" -o StrictHostKeyChecking=yes "$once/carried" "$me@127.0.0.1:$once/arrived"
+          cmp "$once/carried" "$once/arrived"
+          into -o ExitOnForwardFailure=yes -R 2233:127.0.0.1:22 "$me@127.0.0.1" true >"$once/refused" && exit 1
+          grep -q 'remote port forwarding failed' "$once/refused"
+          for who in "$me -o PubkeyAuthentication=no" "root" "nobody"; do
+            into ${who#"${who%% *}"} "${who%% *}@127.0.0.1" true >"$once/refused" && exit 1
+            grep -q 'Permission denied (publickey)' "$once/refused"
+          done
+          with=other into "$me@127.0.0.1" true >"$once/refused" && exit 1
+          grep -q 'Permission denied (publickey)' "$once/refused"
+          ended
+          before=$print
+          said=$(serve 2 "$ours")
+          same "$told on for the account and root, one key from one address, host key $before" "$said"
+          same "$me root" "$(into "$me@127.0.0.1" id -un) $(into root@127.0.0.1 id -un)"
+          ended
+          said=$(serve 1 "$away")
+          same "$told on for the account, one key from one address, host key $before" "$said"
+          nc -z -G 3 127.0.0.1 2222 && exit 1
+          sudo pfctl -q -a com.apple/tb321fu -F rules 2>/dev/null
+          into "$me@127.0.0.1" true >"$once/refused" && exit 1
+          grep -q 'Permission denied (publickey)' "$once/refused"
+          ended
+          sudo rm -rf "$far"
+          printf '%s\n' 'block drop in quick proto tcp from any to any fragment' \
+            'pass in quick inet proto tcp from 10.9.9.9 to any port 22 flags S/SA keep state' \
+            'block drop in quick proto tcp from any to any port 22' >"$once/rules"
+          grep -Fq "'$(sed -n 1p "$once/rules")'" "$once/far.sh"
+          grep -Fq "'$(sed -n 3p "$once/rules")'" "$once/far.sh"
+          sudo pfctl -q -a com.apple/tb321fu-print -f "$once/rules" 2>/dev/null
+          sudo pfctl -a com.apple/tb321fu-print -s rules 2>/dev/null | tee "$once/printed"
+          sudo pfctl -q -a com.apple/tb321fu-print -F rules 2>/dev/null
+          [ "$(grep -c -E 'port = |fragment' "$once/printed")" = 3 ]
           told='kern.tb321fu_note=once, dock icons:'
           login() {
             : >"$once/notes"
