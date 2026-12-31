@@ -854,21 +854,24 @@ swap thread in the mark, for the frames up to 25 ms after the last one and those
 time the thread did not run, the time it slept, and the six threads that ended most of it, each as name, process, thread
 and kind of wait, then the number and the time of the sleeps in ms. Process -1 stands for an interrupt, and -2 for the
 rest once 11 pairs of a thread and a kind of wait were seen between two frames, or 23 in the mark. The kind is XNU's
-`block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The log's slots repeat the `maps`, `copies`,
-`copies begun`, `hottest` and `waits` lines and the row on touch reports (below) in turn as `[mark]` rows until the end,
-since the message buffer loses them within half a minute of a busy system. During a mark the kernel reads the
-temperatures and the clocks once a second: the fourth line also gives the hottest CPU and GPU reading and its sensor,
-how many reads were at 90 degrees or more, and the lowest clock of each domain in the seconds it was at least 90 percent
-busy, 0 when there was none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and
-the mark ends early, so its lines cover a shorter time. Until `kern.tb321fu_tour_size` is 1, scripts 2 to 6 skip each
-touch and print `tb321fu tour: skipped` with `display size not set`, but for the last tap of the script that is at most
-100 by 60 pixels from the top left corner. The Apple menu is there at any size that fills the panel, so a start in which
-the test script's job hangs still gets one touch. A touch whose place counts from a window prints `not in the window`
-until `kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts outside the
-window, or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any
-user may write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch
-the kernel reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and
-prints `tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+`block_hint`: 2 a port or a port set, 6 a semaphore, 8 a kernel lock. The `late frames` lines give the first 32 of those
+later frames, 16 a line, each as `at+gap/slept/waker`: the ms from the start of the mark, the ms since the last frame,
+the ms of sleep that one thread ended in one kind of wait, and that thread, for the pair that ended the most. Thread 0
+stands for an interrupt or the rest. The log's slots repeat the `maps`, `copies`, `copies begun`, `hottest`, `waits` and
+`late frames` lines and the row on touch reports (below) in turn as `[mark]` rows until the end, since the message
+buffer loses them within half a minute of a busy system. During a mark the kernel reads the temperatures and the clocks
+once a second: the fourth line also gives the hottest CPU and GPU reading and its sensor, how many reads were at 90
+degrees or more, and the lowest clock of each domain in the seconds it was at least 90 percent busy, 0 when there was
+none. At 100 degrees a `tb321fu tour: cut` line names the mark, the scripted finger is lifted and the mark ends early,
+so its lines cover a shorter time. Until `kern.tb321fu_tour_size` is 1, scripts 2 to 6 skip each touch and print
+`tb321fu tour: skipped` with `display size not set`, but for the last tap of the script that is at most 100 by 60 pixels
+from the top left corner. The Apple menu is there at any size that fills the panel, so a start in which the test
+script's job hangs still gets one touch. A touch whose place counts from a window prints `not in the window` until
+`kern.tb321fu_tour_window` holds that window's left, top, width and height in points, when it starts outside the window,
+or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may
+write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel
+reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints
+`tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`

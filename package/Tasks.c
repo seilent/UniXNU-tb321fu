@@ -173,6 +173,12 @@ static struct tasks_waits {
 	uint64_t off;
 	struct tb321fu_waker by[TASKS_WAITS];
 } tasks_waits[2];
+enum { TASKS_LATES = 32, TASKS_LATES_ROW = 16 };
+static struct tasks_late {
+	uint64_t thread;
+	uint32_t at, gap, slept;
+} tasks_lates[TASKS_LATES];
+static uint64_t tasks_mark_at;
 static uint32_t tasks_waits_fresh;
 static uint64_t tasks_report_first, tasks_report_newest;
 extern unsigned int vm_page_free_count, vm_page_free_target;
@@ -314,8 +320,27 @@ tasks_reports(uint64_t begin)
 }
 
 static void
-tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], unsigned late, uint64_t off,
-    enum frame_reports reports)
+tasks_late_keep(const struct tb321fu_waker wakers[TB321FU_WAKERS], uint32_t frame, uint64_t accepted, uint64_t gap)
+{
+	const uint64_t begun = __atomic_load_n(&tasks_mark_at, __ATOMIC_ACQUIRE);
+	const struct tb321fu_waker *most = &wakers[0];
+	if (frame >= TASKS_LATES) {
+		return;
+	}
+	for (unsigned i = 1; i < TB321FU_WAKERS && wakers[i].count; i++) {
+		most = wakers[i].slept > most->slept ? &wakers[i] : most;
+	}
+	tasks_lates[frame] = (struct tasks_late){
+		.thread = most->thread == TB321FU_WAKERS_REST ? 0 : most->thread,
+		.at = tasks_ms(accepted > begun ? accepted - begun : 0),
+		.gap = tasks_ms(gap),
+		.slept = tasks_ms(most->slept),
+	};
+}
+
+static void
+tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], uint64_t accepted, uint64_t gap, unsigned late,
+    uint64_t off, enum frame_reports reports)
 {
 	if (!__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
 		return;
@@ -324,6 +349,9 @@ tasks_waits_add(const struct tb321fu_waker wakers[TB321FU_WAKERS], unsigned late
 		memset(tasks_waits, 0, sizeof(tasks_waits));
 	}
 	struct tasks_waits *const waits = &tasks_waits[late];
+	if (late) {
+		tasks_late_keep(wakers, waits->frames, accepted, gap);
+	}
 	waits->frames++;
 	waits->off += off;
 	waits->reports[reports]++;
@@ -362,7 +390,7 @@ tasks_start(uint64_t accepted, uint64_t gap, uint64_t ran, uint32_t waiting, enu
 	start->wakes[by]++;
 	start->slept[by] += wake.slept;
 	start->off += gap > ran ? gap - ran : 0;
-	tasks_waits_add(wakers, gap > late, gap > ran ? gap - ran : 0, reports);
+	tasks_waits_add(wakers, accepted, gap, gap > late, gap > ran ? gap - ran : 0, reports);
 	start->after += accepted > wake.at ? accepted - wake.at : 0;
 	start->tick += tasks_near(tasks_ticks, wake.at, near);
 	start->shown += tasks_near(tasks_shown, wake.at, near);
@@ -856,6 +884,7 @@ native_tb321fu_tasks_crowd(int open)
 	}
 	__atomic_store_n(&tb321fu_crowd_open, (uint32_t)open, __ATOMIC_RELEASE);
 	if (open) {
+		__atomic_store_n(&tasks_mark_at, mach_absolute_time(), __ATOMIC_RELEASE);
 		__atomic_store_n(&tasks_waits_fresh, 1, __ATOMIC_RELEASE);
 	}
 }
@@ -914,6 +943,27 @@ tasks_waits_row(const char *name, unsigned late)
 }
 
 static void
+tasks_lates_rows(const char *name)
+{
+	const uint32_t frames = tasks_waits[1].frames, kept = frames < TASKS_LATES ? frames : TASKS_LATES;
+	if (__atomic_load_n(&tasks_waits_fresh, __ATOMIC_ACQUIRE)) {
+		return;
+	}
+	for (uint32_t first = 0; first < kept; first += TASKS_LATES_ROW) {
+		char line[TASKS_ROW - 80] = "", row[TASKS_ROW];
+		size_t at = 0;
+		for (uint32_t i = first; i < kept && i < first + TASKS_LATES_ROW; i++) {
+			const struct tasks_late *const one = &tasks_lates[i];
+			at += scnprintf(line + at, sizeof(line) - at, " %u+%u/%u/%llu", one->at, one->gap, one->slept,
+			    one->thread);
+		}
+		snprintf(row, sizeof(row), "%.24s, late frames from %u of %u, at+gap/slept/waker:%s", name, first + 1, frames,
+		    line);
+		native_tb321fu_mark_row(row);
+	}
+}
+
+static void
 tasks_reports_row(const char *name)
 {
 	const struct tasks_waits *const near = &tasks_waits[0], *const late = &tasks_waits[1];
@@ -968,6 +1018,7 @@ native_tb321fu_tasks_mark_lines(const char *name)
 	printf("tb321fu mark: %.24s, crowd%s coming %u rest %u\n", name, crowd, coming, rest);
 	tasks_waits_row(name, 0);
 	tasks_waits_row(name, 1);
+	tasks_lates_rows(name);
 	tasks_reports_row(name);
 }
 
