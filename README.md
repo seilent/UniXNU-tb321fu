@@ -794,22 +794,24 @@ sensor that reads not valid is read twice more and then left out, and a group wi
 sensors at each call and gives the hotter of CPU and GPU, or -9999 when either has no valid sensor. Apart from the test
 script below and the limits of `tb321fu-hold=1`, nothing in the port slows down or stops at a temperature.
 
-The same file reads the CPU clocks. It sets the one of cores 0 and 1 and leaves the others where the firmware set them.
-The four clock domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give
-each domain's table of clocks once, and a `tb321fu note:` line the voltage of each row in mV, the table that Linux's
+The same file reads the CPU clocks and leaves them where the firmware set them. Two boot arguments raise a clock. The
+four clock domains are cores 0 and 1, 5 and 6, 7, and 2 to 4, in that order. `tb321fu clocks: domain` lines give each
+domain's table of clocks once, and a `tb321fu note:` line the voltage of each row in mV, the table that Linux's
 `qcom-cpufreq-hw.c` reads at 0x200. After each `tb321fu heat:` line a `tb321fu clocks: running` line gives, for the four
 domains, the clock the hardware runs, the clock asked for, the percent of time the busiest core was busy since the last
 report, and the ceiling: the clock asked for, or the highest one of the table for more than one core where the asked one
 is above it. The clock of a domain whose cores are all idle reads low. A busy domain under its ceiling is held down by
 the hardware: in three boots that began at about 92 degrees, was there in 32 of 34 reports at 94 or more, and kept the
-hottest sensor under 98 (2026-12-28). With the first report the kernel asks once for the highest clock of cores 0 and 1
-their table has for both of them, 2265 MHz, by the write of Linux's `qcom-cpufreq-hw.c`. The firmware asks for 1689 MHz
-there and for the highest clocks of the other cores. A `tb321fu clocks: cores 0 and 1` line gives the clock asked for
-before and after, and with `tb321fu-small-cores=0` nothing is written. In the same way the kernel sets the clock of the
-L3 cache that all cores share: to the highest row of its table up to 2035 MHz, which Linux asks for beside the highest
-CPU clocks. The firmware leaves it at 1555 MHz. The block is `epss_l3` of Linux's `sm8650.dtsi`, and the write the one
-of its `osm-l3.c`. A `tb321fu clocks: l3` line gives the row asked for before and after, the clock before and after and
-the range of the table. `tb321fu-l3=0` leaves the clock as the firmware set it and only reads it.
+hottest sensor under 98 (2026-12-28). With `tb321fu-small-cores=1` the kernel asks once, with the first report, for the
+highest clock of cores 0 and 1 their table has for both of them, 2265 MHz, by the write of Linux's `qcom-cpufreq-hw.c`.
+The firmware asks for 1689 MHz there and for the highest clocks of the other cores. A `tb321fu clocks: cores 0 and 1`
+line gives the clock asked for before and after. In the same way `tb321fu-l3=1` sets the clock of the L3 cache that all
+cores share: to the highest row of its table up to 2035 MHz, which Linux asks for beside the highest CPU clocks. The
+firmware leaves it at 1555 MHz. The block is `epss_l3` of Linux's `sm8650.dtsi`, and the write the one of its
+`osm-l3.c`. A `tb321fu clocks: l3` line gives the row asked for before and after, the clock before and after and the
+range of the table. Without the argument, or with 0, nothing is written and the clock is only read. With L3 raised, and
+with both raised, the hottest reading of four scrolls was 97.8 degrees in place of 96.6, and the scrolls were no
+smoother (2026-12-31).
 
 With `tb321fu-tour=1` the kernel runs a test script without a person at the tablet. `package/Tour.cpp` reads
 `tour/tour.txt` from the payload's GPU addon, or with 2 to 6 `kept.txt`, `restart.txt`, `shutdown.txt`, `safari.txt` and
@@ -1643,16 +1645,16 @@ the log stream job off, and no other stage takes that value. It alone may carry 
 `tb321fu-xprotect=1` (USB console). 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs the
 load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry `fb-half-keep=0`,
 `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the
-first five also `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
-`tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1`
-(Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
-`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
-store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
-`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
-for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
-its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
-in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
-`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and
+`tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry
+`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
+is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
+from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
+stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
+check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
+kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
+`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
+(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
 `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |

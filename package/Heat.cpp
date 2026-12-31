@@ -223,9 +223,8 @@ static void tableRead(uint32_t domain)
 
 static bool raised(const char *argument)
 {
-    uint32_t wanted = 1;
-    PE_parse_boot_argn(argument, &wanted, sizeof(wanted));
-    return wanted;
+    uint32_t wanted = 0;
+    return PE_parse_boot_argn(argument, &wanted, sizeof(wanted)) && wanted == 1;
 }
 
 static uint32_t l3Mhz(void)

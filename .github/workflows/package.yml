@@ -431,9 +431,12 @@ jobs:
               wrong.append({**given, 'tb321fu-app-protect': '1'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'memory-outside': '0'})
               wrong.append({**given, 'memory-outside': '1'})
-              for name in ('tb321fu-l3', 'tb321fu-small-cores', 'fb-half-grid'):
+              (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-grid': '0'})
+              wrong.append({**given, 'fb-half-grid': '1'})
+              for name in ('tb321fu-l3', 'tb321fu-small-cores'):
                   (right if stage in check.HOLD_STAGES else wrong).append({**given, name: '0'})
-                  wrong.append({**given, name: '1'})
+                  (right if stage in check.KEPT_STAGES else wrong).append({**given, name: '1'})
+                  wrong.append({**given, name: '2'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-kick': '1'})
               wrong.append({**given, 'tb321fu-kick': '0'})
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-dock': '1'})

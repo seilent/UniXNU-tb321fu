@@ -78,10 +78,10 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-xprotect': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'tb321fu-kernel-bypass': (('1',), KEPT_STAGES),
-            'tb321fu-l3': (('0',), HOLD_STAGES),
-            'tb321fu-small-cores': (('0',), HOLD_STAGES),
+            'tb321fu-l3': (('0', '1'), HOLD_STAGES),
+            'tb321fu-small-cores': (('0', '1'), HOLD_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
-ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:]}
+ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
 REQUIRED = {'tb321fu-gpu': ((('4', '5', '6'), ('7i-first', '7i')), (('7', '8'), ('7j-first', '7j')),
