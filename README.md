@@ -1514,12 +1514,17 @@ other stage from 6a refuses an addon with a `firmware/` entry, and every stage b
 `GPUBundles/` entry. Stages 7y-first to 7y-load require `stress/stress` with mode 755 and a CDHash the trust cache
 holds, and every other stage refuses it. Stage 7y-load alone takes the files of `load/` and `tour/load.txt`, and
 requires them: `load/load` with a CDHash the trust cache holds, `load/built` and `load/built-arm64e` with CDHashes it
-does not hold, all three with mode 755. The check also refuses a device tree without the `GpuAddon` record, and a trust
-cache with no SHA-256 entry for the tool's CDHash. The check computes the CDHash from the tool's CodeDirectory: the
-first 20 bytes of the SHA-256 of the one SHA-256 CodeDirectory blob, and refuses a tool with a SHA-384 CodeDirectory
-beside it. The check reads the trust cache as DarwinBoot's `ValidTrustCaches` does: version 2 modules that start past
-the offset table on 4 byte bounds, hash types 1 to 4 and ascending hashes in each module. From stage 6a it needs
-`--gpu-addon` and `--trust-cache`, and compares the carried files with them.
+does not hold, all three with mode 755. With `tb321fu-tools=1` alone 7y-restart takes, and then requires, two programs
+of Apple's Command Line Tools for Xcode 27.3 below `tools/`, `gnumake` and `llvm-cxxfilt`, by mode, size and SHA-256,
+with CDHashes the trust cache does not hold. They are neither in this repository nor in an artifact: whoever builds the
+boot image takes them from `CLTools_Executables.pkg` of Apple's software update catalog, product 142-28105, 355046523
+bytes, SHA-256 `79e98a9a124171de68b51f0bad7ae9fef2dd285a556d9ca54a6177db7bb9608e`. The check also refuses a device tree
+without the `GpuAddon` record, and a trust cache with no SHA-256 entry for the tool's CDHash. The check computes the
+CDHash from the tool's CodeDirectory: the first 20 bytes of the SHA-256 of the one SHA-256 CodeDirectory blob, and
+refuses a tool with a SHA-384 CodeDirectory beside it. The check reads the trust cache as DarwinBoot's
+`ValidTrustCaches` does: version 2 modules that start past the offset table on 4 byte bounds, hash types 1 to 4 and
+ascending hashes in each module. From stage 6a it needs `--gpu-addon` and `--trust-cache`, and compares the carried
+files with them.
 
 The payload FAT is 56 MiB (`size_mib` in `board.toml`) and holds the 23 MiB `kernel.lzma`, the Data seed of about 20
 MiB, the trust cache and, from stage 6a, the addon. The 136 MiB plain kernel does not fit the ABL budget.
@@ -1643,24 +1648,25 @@ With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
-`tb321fu-desk-end=1` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-restart and
-`routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and 7y-restart with 8 also
-`tb321fu-xprotect=1` (USB console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds
-(USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`,
-`tb321fu-dock`, `tb321fu-stress` and `tb321fu-xprotect`. 7y-load alone carries `tb321fu-load=1`, with which the kept
-store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry
-`fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
-`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
-`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
-(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
-`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
-other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
-tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
-could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
-7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
-`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
-and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
-builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`tb321fu-desk-end=1` and `tb321fu-tools=1` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
+(Kernel). 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and 7y-restart
+with 8 also `tb321fu-xprotect=1` (USB console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that
+many seconds (USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`,
+`tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools` and `tb321fu-xprotect`. 7y-load alone carries
+`tb321fu-load=1`, with which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs
+no log stream. All six may carry `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
+`tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`,
+`tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and
+`tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5
+s and names its reset `MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries
+`data-reset=1`; the other four test stages start from the Data store it leaves, which takes an image with the same Data
+seed. The device tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep,
+which this port could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two
+login jobs, and at 7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`,
+`tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load
+also `tour/load.txt` and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives
+UniXNU's payload builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of
+its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
@@ -1787,11 +1793,12 @@ them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the C
 bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job, up to 40 of the
 waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 in a boot that ends at 780 s and fewer
 with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
-with `tb321fu-dock=1`, 5 more with `tb321fu-xprotect=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with
-`tb321fu-load=1`, and with `tb321fu-long=` 18 of the job in place of the 86, or up to 85 with `tb321fu-wifi=8`, which
-the log window's slots repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's,
-the scale result, the mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a
-plain file of uid 501 that starts with this boot's session id. The report prints printable ASCII only.
+with `tb321fu-dock=1`, 5 more with `tb321fu-xprotect=1`, 5 more with `tb321fu-tools=1`, up to 29 more with
+`tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and with `tb321fu-long=` 18 of the job in place of the 86, or
+up to 85 with `tb321fu-wifi=8`, which the log window's slots repeat as `[note]` rows. Past 180 the last ones are lost.
+The job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512, 8192,
+65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report prints
+printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -2008,10 +2015,20 @@ the last kill it asks launchd for `NATIVE_METAL_DISABLE_UBWC=1` in the environme
 bundle leaves its textures uncompressed, and a note tells whether launchd and the new process name it, and whether macOS
 shows the other variables of that process at all. An image for this argument needs `fb-turn` and `tb321fu-tour=3` and
 takes `tour/ends.txt` as its `wide.txt`, which only takes a picture before and after each step. The job restarts at 570
-s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from
-2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780
-s, with 6 it restarts at 1570 s, when the menu of the test script did not. With `tb321fu-long=` it restarts at that
-time. The package run checks that the job does nothing without one of those arguments.
+s. With `tb321fu-tools=1` the job shows whether a program that only Apple's signature vouches for starts here. From 180
+s of uptime on it runs `gnumake --version` as Apple signed it, then three copies of it: an unchanged one, one with a
+changed letter in the text it prints and one with a changed byte in its signature, then `llvm-cxxfilt --version`, which
+needs almost the same libraries as `clang`. Each gets one note: the bytes changed, the return code, 124 when it was
+stopped after 20 s, the first line of its output, the reason in a crash report, who refused it, the bad blocks
+`cs-lazy=1` found meanwhile, how many lines the kernel's page check, AMFI, `amfid`, `syspolicyd` and the launch
+constraints wrote, and the line that names the refusal, or the first one. A program that starts at the same moment can
+write such a line too, so a refusal whose line does not name the program says that. An image for this argument needs
+`fb-turn` and `tb321fu-tour=3` and takes `tour/tools.txt` as its `wide.txt`, which takes two pictures and touches
+nothing. The job restarts at 460 s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of
+uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or
+5 it restarts or shuts down at 780 s, with 6 it restarts at 1570 s, when the menu of the test script did not. With
+`tb321fu-long=` it restarts at that time. The package run checks that the job does nothing without one of those
+arguments.
 
 With `tb321fu-long=3600` or `4500` the job only watches the desktop and does nothing on the screen, and none of the
 notes above are written unless named here. Every 300 s and once more 180 s before the end it notes the free memory, the

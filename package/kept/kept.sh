@@ -11,6 +11,7 @@ case $arguments in
 *) exit 0 ;;
 esac
 case $arguments in *" tb321fu-desk-end=1 "*) last=570 ;; esac
+case $arguments in *" tb321fu-tools=1 "*) last=460 ;; esac
 file=/Users/Shared/tb321fu-kept load=/Users/Shared/tb321fu-load
 
 say() {
@@ -659,6 +660,110 @@ stress_notes() {
     wait_until 240
     { /private/var/ngpu/stress/stress 60 2>&1 || echo "rc $?"; } |
         while IFS= read -r line; do note "stress: $line"; done
+}
+
+bad_blocks() {
+    /usr/sbin/sysctl -n vm.cs_native4k_stats 2>/dev/null | /usr/bin/awk '
+        { for (field = 1; field < NF; field++) if ($field == "bad") found = $(field + 1) }
+        END { print found + 0 }'
+}
+
+tool_says() {
+    LC_ALL=C /usr/bin/awk -v rc="$1" -v name="$2" -v blocks="$3" '
+        function told(kind) { return kind " " count[kind] + 0 }
+        /^Filtering the log data|^Timestamp |tb321fu note: kept/ { next }
+        { line = $0; kind = "" }
+        /cs_invalid_page|invalid initial page/ { kind = "pages" }
+        kind == "" && /[Ll]aunch refused|[Cc]onstraint/ { kind = "constraints" }
+        kind == "" && / amfid\[/ { kind = "amfid" }
+        kind == "" && / syspolicyd\[/ { kind = "syspolicyd" }
+        kind == "" && /AMFI|MobileFileIntegrity|code signature/ { kind = "AMFI" }
+        kind == "" { next }
+        {
+            sub(/^\[ *[0-9.]+\]: /, "", line)
+            sub(/^[0-9-]+ [0-9:.]+ +[A-Za-z]+ +/, "", line)
+            sub(/^kernel\[[^]]*\] +(\([^)]*\) +)?/, "", line)
+            gsub(/\/Users\/[^\/]*/, "~", line)
+            if (seen[line]++) next
+            count[kind]++
+            if (first == "") first = line
+            if (line !~ /[Ii]nvalid|[Rr]efus|[Rr]eject|[Ff]ail|[Dd]en(y|ied)|[Uu]ntrusted|[Ee]rror|[Uu]nrecoverable/ &&
+                line !~ /[Kk]illing|bailing|not (valid|permitted|allowed|in trust)/) next
+            named = index(line, name) > 0
+            if (who == "" || (named && !sure)) { who = kind; first = line; sure = named }
+        }
+        END {
+            by["pages"] = "the page check of the kernel"; by["constraints"] = "the launch constraints"
+            by["AMFI"] = "AMFI in the kernel"; by["amfid"] = "amfid"; by["syspolicyd"] = "syspolicyd"
+            if (rc == 0) verdict = "not refused"
+            else if (rc == 124) verdict = "stopped after 20 s"
+            else if (rc != 126 && rc != 137 && !(rc > 128 && (sure || blocks > 0))) verdict = "ended by itself"
+            else if (sure) verdict = "refused by " by[who]
+            else if (blocks > 0) verdict = "refused, the page check found a bad block"
+            else if (who != "") verdict = "refused, no line names it, the nearest is of " by[who]
+            else verdict = "refused, no line says by whom"
+            printf "%s; bad blocks %d; lines: %s, %s, %s, %s, %s; %.110s\n", verdict, blocks, told("pages"),
+                told("AMFI"), told("amfid"), told("syspolicyd"), told("constraints"), (first == "" ? "none" : first)
+        }'
+}
+
+tool_report() {
+    for wait in 1 2 3; do
+        /bin/sleep 3
+        report=$(/usr/bin/find /Library/Logs/DiagnosticReports /Users/*/Library/Logs/DiagnosticReports \
+            -name "$1-*.ips" -newer "$said" 2>/dev/null | /usr/bin/sed -n 1p)
+        [ -z "$report" ] || break
+    done
+    [ -n "$report" ] || { echo none; return; }
+    /usr/bin/sed -n 's/.*"termination" *: *{\(.*\)/\1/p' "$report" | /usr/bin/sed -n 1p | /usr/bin/awk '{
+        for (part = split("namespace indicator", names, " "); part > 0; part--)
+            if (match($0, "\"" names[part] "\" *: *\"[^\"]*\"")) {
+                text = substr($0, RSTART, RLENGTH); sub(/^"[a-z]*" *: */, "", text); gsub(/"/, "", text)
+                said = text (said == "" ? "" : ", " said) } }
+        END { print (said == "" ? "with no reason" : said) }'
+}
+
+tool_note() {
+    changed=$(/usr/bin/cmp -l "$3" "$2" 2>/dev/null) || [ $? = 1 ] || changed='not read'
+    case $changed in 'not read') ;; *) changed=$(printf '%s' "$changed" | /usr/bin/grep -c .) ;; esac
+    (umask 077 && : >"$said" && : >"$said.out" && : >"$said.log")
+    /bin/sleep 2
+    begun=$(/bin/date '+%Y-%m-%d %H:%M:%S') newest=$(/sbin/dmesg | /usr/bin/tail -n 1) blocks=$(bad_blocks)
+    (exec "$2" --version >"$said.out" 2>&1 </dev/null) &
+    bounded "$!" 20
+    rc=$? report=
+    [ "$ran" -lt 20 ] || rc=124
+    blocks=$(($(bad_blocks) - blocks))
+    [ "$rc" = 0 ] || report=", crash report $(tool_report "$1")"
+    /bin/sleep 3
+    /usr/bin/log show --info --debug --start "$begun" --style compact --predicate "process == 'amfid' OR $(
+        )(process == 'syspolicyd' AND eventMessage CONTAINS '$1') OR (process == 'kernel' AND $(
+        )(senderImagePath CONTAINS 'MobileFileIntegrity' OR eventMessage CONTAINS 'AMFI' OR $(
+        )eventMessage CONTAINS 'CODE SIGNING' OR eventMessage CONTAINS 'code signature'))" >"$said.log" 2>/dev/null &
+    bounded "$!" 15
+    shown=$?
+    /sbin/dmesg | seen=$newest LC_ALL=C /usr/bin/awk '
+        { lines[++count] = $0 }
+        ENVIRON["seen"] != "" && $0 == ENVIRON["seen"] { count = 0 }
+        END { for (line = 1; line <= count; line++) print lines[line] }' | /bin/cat - "$said.log" >"$said"
+    note "tools: $1, bytes changed $changed, rc $rc, log show rc $shown, $(
+        /usr/bin/sed -n -e '1s/^.*: line [0-9]*: .*: //' -e 1p "$said.out" | /usr/bin/cut -c 1-40)$report; $(
+        tool_says "$rc" "$1" "$blocks" <"$said")"
+}
+
+tools_notes() {
+    own=/private/var/ngpu/tools copies=/private/var/db/tb321fu-tools said=/private/var/db/tb321fu-tools-said
+    /bin/rm -rf /private/var/db/tb321fu-tools
+    /bin/mkdir -m 755 "$copies"
+    for copy in same page sign; do /bin/cp "$own/gnumake" "$copies/gnumake-$copy"; done
+    printf N | /bin/dd of="$copies/gnumake-page" bs=1 seek=128426 conv=notrunc 2>/dev/null
+    printf n | /bin/dd of="$copies/gnumake-sign" bs=1 seek=186985 conv=notrunc 2>/dev/null
+    wait_until 180
+    tool_note gnumake "$own/gnumake" "$own/gnumake"
+    for copy in same page sign; do tool_note "gnumake-$copy" "$copies/gnumake-$copy" "$own/gnumake"; done
+    tool_note llvm-cxxfilt "$own/llvm-cxxfilt" "$own/llvm-cxxfilt"
+    /bin/rm -rf /private/var/db/tb321fu-tools
+    /bin/rm -f "$said" "$said.out" "$said.log"
 }
 
 load_notes() {
@@ -1624,6 +1729,7 @@ elif [ -z "$noted" ]; then
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-desk-end=1 "*) desk_end & ;; esac
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
+    case $arguments in *" tb321fu-tools=1 "*) tools_notes & ;; esac
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &

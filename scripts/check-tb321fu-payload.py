@@ -77,12 +77,13 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-xprotect': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-long': (('3600', '4500'), KEPT_STAGES[2:3]),
+            'tb321fu-tools': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'tb321fu-kernel-bypass': (('1',), KEPT_STAGES),
             'tb321fu-l3': (('0', '1'), HOLD_STAGES),
             'tb321fu-small-cores': (('0', '1'), HOLD_STAGES),
             'vsync-fixed': (('1',), HOLD_STAGES)}
-LONG_WITHOUT = ('tb321fu-desk-end', 'tb321fu-kick', 'tb321fu-dock', 'tb321fu-stress', 'tb321fu-xprotect')
+LONG_WITHOUT = ('tb321fu-desk-end', 'tb321fu-kick', 'tb321fu-dock', 'tb321fu-stress', 'tb321fu-tools', 'tb321fu-xprotect')
 ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
@@ -126,6 +127,9 @@ M3_FIRMWARE = ('firmware/wcn7850_m3.bin', 0o644, 299660,
 BOARD_FIRMWARE = ('firmware/wcn7850_board-2.bin', 0o644, 2431968,
                   '6a98237c743d864773a547e81e23f0c6dc721dcd7331926bee7381e2152e00fd')
 WIFI_FIRMWARE = (AMSS_FIRMWARE, M3_FIRMWARE, BOARD_FIRMWARE)
+GNUMAKE_TOOL = ('tools/gnumake', 0o755, 206624, 'e2c38c72e550e06812ea510bbcdeb696546f256fe9616dff23439bbd911f3c65')
+CXXFILT_TOOL = ('tools/llvm-cxxfilt', 0o755, 444608, 'b94f5091994ffdbd2df9056848649058abf65399e783e81f7b963e9b063e4c9a')
+TOOLS = (GNUMAKE_TOOL, CXXFILT_TOOL)
 FIRMWARE_STAGES = {'7i-first': (GMU_FIRMWARE,), '7i': (GMU_FIRMWARE,), '7j-first': (GMU_FIRMWARE, SQE_FIRMWARE),
                    '7j': (GMU_FIRMWARE, SQE_FIRMWARE), '7k-first': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
                    '7k': (GMU_FIRMWARE, SQE_FIRMWARE, ZAP_FIRMWARE),
@@ -514,7 +518,8 @@ def bundle_failures(files, entries):
 def firmware_wanted(stage, lines):
     levels = {f'tb321fu-wifi={level}' for level in DRIVER_LEVELS}
     driven = any(levels & set(line.split()) for line in lines)
-    return (*FIRMWARE_STAGES.get(stage, ()), *(WIFI_FIRMWARE if driven else ()))
+    asked = any('tb321fu-tools=1' in line.split() for line in lines)
+    return (*FIRMWARE_STAGES.get(stage, ()), *(WIFI_FIRMWARE if driven else ()), *(TOOLS if asked else ()))
 
 
 def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=False, tour=False, hold=None):
@@ -525,6 +530,8 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
     if files.keys() & {pin[0] for pin in WIFI_FIRMWARE} - set(pinned):
         return [f'the GPU addon holds the Wi-Fi firmware, which only levels {", ".join(DRIVER_LEVELS)} of tb321fu-wifi '
                 'take'], None
+    if files.keys() & {pin[0] for pin in TOOLS} - set(pinned):
+        return ['the GPU addon holds programs of Apple\'s Command Line Tools, which only tb321fu-tools=1 takes'], None
     foreign = sorted(name for name in files if name in PIN_STAGES and name not in pinned)
     if foreign:
         stages = sorted({stage for name in foreign for stage in PIN_STAGES[name]}, key=STAGES.index)
@@ -590,6 +597,13 @@ def shim_failures(addon, trust, logs=False, firmware=(), metal=False, awake=Fals
         elif entries is not None and digest in entries:
             failures.append(f'the trust cache holds CDHash {digest.hex()} of {name}, which stands for a program '
                             'built on the tablet')
+    for name in sorted({pin[0] for pin in TOOLS} & set(pinned)):
+        digest = cdhash(files[name][1])
+        if digest is None:
+            failures.append(f'{name} has no one SHA-256 CodeDirectory')
+        elif entries is not None and digest in entries:
+            failures.append(f'the trust cache holds CDHash {digest.hex()} of {name}, which has to start by its '
+                            'signature alone')
     return failures, digests[SHIM].hex() if digests[SHIM] else None
 
 
