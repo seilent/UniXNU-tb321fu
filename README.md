@@ -673,13 +673,15 @@ its two probes, which `package/Display.cpp` holds. The driver's GPU fence calls 
 Adreno740 driver in the same archive (level 10 below). Until the Metal device is published the fence calls answer that
 nothing is known, and the display holds each swap and asks again every 200 us, so no swap shows before then. A half
 float frame is converted to the framebuffer one row at a time, and a row whose 64-bit hash equals the one of the row
-already there is skipped. Every 60th frame, the first frame of a new size, place or stride and the first after another
-write to the framebuffer convert every row. `fb-half-rows=0` converts every row of every frame. A thread of the driver's
-own copies each half float frame, at most 4 frames a second, and the swap retires after its copy. WindowServer's swap
-returns before the copy while the frame waits for its turn. A frame that comes a quarter second or more after the last
-copy is copied at once, and its swap returns after the copy. `fb-half-rate=<n>` sets the rate from 1 to 60 frames a
-second, and a higher value is taken as 60. Only the eight core stages carry a rate: on one core the copies would run
-back to back from about 13 a second and take the core, and with `smp=1` the copier runs on core 7.
+already there is skipped. The first frame of a new size, place or stride and the first after another write to the
+framebuffer convert every row. Each other frame also converts one of 60 shares of the rows, so 60 copies into a buffer
+write all of it again, and the report's converted rows include the share. `fb-half-rows=0` converts every row of every
+frame. A thread of the driver's own copies each half float frame, at most 4 frames a second, and the swap retires after
+its copy. WindowServer's swap returns before the copy while the frame waits for its turn. A frame that comes a quarter
+second or more after the last copy is copied at once, and its swap returns after the copy. `fb-half-rate=<n>` sets the
+rate from 1 to 60 frames a second, and a higher value is taken as 60. Only the eight core stages carry a rate: on one
+core the copies would run back to back from about 13 a second and take the core, and with `smp=1` the copier runs on
+core 7.
 `tb321fu-cores=<mask>` tells the scheduler which cores to fill first: once all eight cores run, `Tasks.c` stores the
 mask as the processor set's preferred cores and the other cores as those to avoid, so a thread whose last core is one of
 the others goes to an idle preferred core. With every preferred core busy the others are still used, and bound and
@@ -759,7 +761,10 @@ begins a new row of places. `fb-half-grid=0` counts from the wake as before. `00
 the driver's own fence test, `Test/check-fence-wait.py`, up to the held copies: it compiles the driver's real methods
 and checks that a cancelled swap drops a copy that has not begun and leaves a running one to the copier.
 `0019-two-buffers-of-the-panel.patch` keeps the row hashes of two panel buffers and asks `package/Panel.cpp` for the
-buffer to write (below). The package run applies all nineteen, in order, to UniXNU's checkout before the kernel build.
+buffer to write (below). `0020-share-of-the-rows.patch` replaces the full conversion in every 60th copy into a buffer
+with a share of the rows in each copy. Before the patch, in a start with two buffers, 82 of 4806 copies were full and 87
+frames stayed for three refreshes in place of two (2027-01-01). The package run applies all twenty, in order, to
+UniXNU's checkout before the kernel build.
 `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
 With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
 registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts

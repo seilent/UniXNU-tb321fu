@@ -1,0 +1,145 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 02d0bf0..1192b7e 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -777,7 +777,7 @@ public:
+         uint64_t counts[4]={height,0,0,(uint64_t(1)<<32)|height};
+         const uint64_t transfers=&native_gop_transfers?native_gop_transfers:0;
+         const native_legacy_half_key key={place,pixel,sourceStride,rowBytes,uint64_t(reinterpret_cast<uintptr_t>(bootMapping)),transfers};
+-        const unsigned reasons=native_legacy_half_reasons(&halfKey,&key,halfValid,halfSince);
++        const unsigned reasons=native_legacy_half_reasons(&halfKey,&key,halfValid);
+         const bool full=rowsOff || !halfRows || (reasons&1);
+         if((reasons&2) && !paintBorder(panel,bootMapping->getLength(),rowBytes,shown))return false;
+         const auto turned=[&](uint64_t *hashes,uint8_t *changed,bool valid)->bool {
+@@ -793,6 +793,7 @@ public:
+             native_legacy_half_rows[9]=native_legacy_half_rows[9]+(halfClock()-rowsStart);
+         } else {
+             halfValid=false;
++            if(!full)native_legacy_half_share(halfHashes,tiles,height,halfSince);
+             const uint64_t passStart=halfClock();
+             const bool done=turn?turned(halfHashes,halfChanged,!full):native_legacy_rows_pass(target.out,target.length,rowBytes,src,source->getLength(),sourceStride,width,height,pixel,
+                 pixel==8?halfTable():nullptr,
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index abe7755..35194ff 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -314,11 +314,11 @@ struct native_legacy_half_set {
+ };
+ 
+ static inline unsigned native_legacy_half_reasons(const struct native_legacy_half_key *last,
+-    const struct native_legacy_half_key *next, int valid, uint32_t since) {
++    const struct native_legacy_half_key *next, int valid) {
+     const int moved = !valid || last->place.x != next->place.x || last->place.y != next->place.y ||
+         last->place.width != next->place.width || last->place.height != next->place.height ||
+         last->rowBytes != next->rowBytes || last->mapping != next->mapping || last->transfers != next->transfers;
+-    const int full = moved || last->pixel != next->pixel || last->sourceStride != next->sourceStride || since + 1 >= 60;
++    const int full = moved || last->pixel != next->pixel || last->sourceStride != next->sourceStride;
+     return (full ? 1U : 0U) | (moved ? 2U : 0U);
+ }
+ 
+@@ -411,12 +411,20 @@ static inline uint64_t native_legacy_row_hash(const uint64_t *row, uint32_t widt
+ }
+ 
+ enum { NATIVE_LEGACY_TURN_ROWS = 16, NATIVE_LEGACY_TURN_BAND = 64, NATIVE_LEGACY_TURN_COLUMNS = 8,
+-    NATIVE_LEGACY_TURN_TILE = 256, NATIVE_LEGACY_TURN_TILES = 32 };
++    NATIVE_LEGACY_TURN_TILE = 256, NATIVE_LEGACY_TURN_TILES = 32, NATIVE_LEGACY_HALF_SHARES = 60 };
+ 
+ static inline uint32_t native_legacy_row_tiles(uint32_t width, unsigned turn) {
+     return turn ? (width + NATIVE_LEGACY_TURN_TILE - 1) / NATIVE_LEGACY_TURN_TILE : 1;
+ }
+ 
++static inline void native_legacy_half_share(uint64_t *hashes, uint32_t tiles, uint32_t height, uint32_t since) {
++    const uint64_t groups = ((uint64_t)height + NATIVE_LEGACY_TURN_ROWS - 1) / NATIVE_LEGACY_TURN_ROWS,
++        share = since % NATIVE_LEGACY_HALF_SHARES;
++    const uint64_t from = groups * share / NATIVE_LEGACY_HALF_SHARES * NATIVE_LEGACY_TURN_ROWS,
++        end = groups * (share + 1) / NATIVE_LEGACY_HALF_SHARES * NATIVE_LEGACY_TURN_ROWS, to = end < height ? end : height;
++    for (uint64_t i = from * tiles; i < to * tiles; ++i) hashes[i] = ~hashes[i];
++}
++
+ static inline uint32_t native_legacy_row_differs(const uint8_t *row, uint32_t width, uint32_t pixel, uint32_t tiles,
+     const uint64_t *known, uint64_t *next) {
+     uint32_t differs = 0;
+diff --git a/Test/request-state.c b/Test/request-state.c
+index e8cd637..7b604a9 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -391,17 +391,16 @@ int main(void) {
+ 
+         struct native_legacy_half_key key={places[1],8,12800,ROW,0x1000,3};
+         const struct native_legacy_half_key first=key;
+-        assert(native_legacy_half_reasons(&first,&key,1,0)==0&&native_legacy_half_reasons(&first,&key,1,58)==0);
+-        assert(native_legacy_half_reasons(&first,&key,1,59)==1&&native_legacy_half_reasons(&first,&key,0,0)==3);
+-        key.place.x=2;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+-        key.place.y=0;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+-        key.place.width=1600;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+-        key.place.height=1200;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+-        key.pixel=4;assert(native_legacy_half_reasons(&first,&key,1,0)==1);key=first;
+-        key.sourceStride=6400;assert(native_legacy_half_reasons(&first,&key,1,0)==1);key=first;
+-        key.rowBytes=6464;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+-        key.mapping=0x2000;assert(native_legacy_half_reasons(&first,&key,1,0)==3);key=first;
+-        key.transfers=4;assert(native_legacy_half_reasons(&first,&key,1,0)==3);
++        assert(native_legacy_half_reasons(&first,&key,1)==0&&native_legacy_half_reasons(&first,&key,0)==3);
++        key.place.x=2;assert(native_legacy_half_reasons(&first,&key,1)==3);key=first;
++        key.place.y=0;assert(native_legacy_half_reasons(&first,&key,1)==3);key=first;
++        key.place.width=1600;assert(native_legacy_half_reasons(&first,&key,1)==3);key=first;
++        key.place.height=1200;assert(native_legacy_half_reasons(&first,&key,1)==3);key=first;
++        key.pixel=4;assert(native_legacy_half_reasons(&first,&key,1)==1);key=first;
++        key.sourceStride=6400;assert(native_legacy_half_reasons(&first,&key,1)==1);key=first;
++        key.rowBytes=6464;assert(native_legacy_half_reasons(&first,&key,1)==3);key=first;
++        key.mapping=0x2000;assert(native_legacy_half_reasons(&first,&key,1)==3);key=first;
++        key.transfers=4;assert(native_legacy_half_reasons(&first,&key,1)==3);
+     }
+     {
+         struct native_legacy_map_slot slots[NATIVE_LEGACY_KEPT_MAPS]={{{0,0,0},0,0}};
+@@ -549,7 +548,8 @@ int main(void) {
+                 const struct native_legacy_half_key key={place,8,FW*8,FH*4,1,0};
+                 uint64_t counts[4];
+                 frame[FW*(step*3%32)+step*47%512]^=0x100;
+-                const unsigned reasons=native_legacy_half_reasons(&set->key,&key,set->valid,set->since);
++                const unsigned reasons=native_legacy_half_reasons(&set->key,&key,set->valid);
++                if(!(reasons&1))native_legacy_half_share(set->hashes,native_legacy_row_tiles(place.width,3),place.height,set->since);
+                 for(unsigned pass=0;pass<2;++pass) {
+                     volatile uint32_t *const out=pass?wanted:panel;
+                     struct native_legacy_place border[4];
+@@ -568,6 +568,39 @@ int main(void) {
+             assert(sets==2?!stale:stale>2);
+         }
+     }
++    {
++        enum { FW=300, FH=1597, WRONG=0x5a5a5a5a };
++        static uint64_t frame[FW*FH] __attribute__((aligned(64))),hashes[FH*2];
++        static uint32_t panel[FW*FH] __attribute__((aligned(64)));
++        static uint8_t changed[(FH+7)/8],table[32768];
++        const uint32_t heights[3]={40,960,FH};
++        for(unsigned i=0;i<32768;++i)table[i]=(uint8_t)(i>>7);
++        for(unsigned i=0;i<FW*FH;++i)frame[i]=0x3c003c003c003c00ULL;
++        for(unsigned round=0;round<6;++round) {
++            const uint32_t height=heights[round/2],tiles=native_legacy_row_tiles(FW,round&1?3:0);
++            const struct native_legacy_place all={0,0,FW,height},turned=native_legacy_place_turn(&all,3,FW,height);
++            uint64_t counts[4],written=0,most=0,left=0;
++            #define PASS(valid) assert(round&1? \
++                native_legacy_turn_pass(panel,sizeof(panel),height*4,&turned,3,frame,sizeof(frame),FW*8,FW,height,8,table,hashes,changed,valid,0,0,counts): \
++                native_legacy_rows_pass(panel,sizeof(panel),FW*4,frame,sizeof(frame),FW*8,FW,height,8,table,hashes,changed,valid,0,0,counts))
++            PASS(0);assert(counts[0]==height);
++            PASS(1);assert(counts[0]==0);
++            for(unsigned i=0;i<FW*height;++i)panel[i]=WRONG;
++            for(uint32_t since=0;since<NATIVE_LEGACY_HALF_SHARES;++since) {
++                left=0;for(unsigned i=0;i<FW*height;++i)left+=panel[i]==WRONG;
++                native_legacy_half_share(hashes,tiles,height,since);
++                PASS(1);
++                written+=counts[0];if(counts[0]>most)most=counts[0];
++            }
++            assert(left&&written==height&&most<=2*NATIVE_LEGACY_TURN_ROWS);
++            left=0;for(unsigned i=0;i<FW*height;++i)left+=panel[i]==WRONG;
++            assert(!left);
++            PASS(1);assert(counts[0]==0);
++            native_legacy_half_share(hashes,tiles,height,3*NATIVE_LEGACY_HALF_SHARES-1);
++            PASS(1);assert(counts[0]&&counts[0]<=2*NATIVE_LEGACY_TURN_ROWS&&(uint32_t)counts[3]==height);
++            #undef PASS
++        }
++    }
+     {
+         struct native_legacy_gpu_fence wait={7,1};
+         assert(!native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,6)&&native_legacy_gpu_done(&wait,NATIVE_LEGACY_GPU_READ,9,7));
