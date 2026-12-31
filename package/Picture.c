@@ -119,6 +119,11 @@ native_tb321fu_picture(const char *name)
 		started = native_tb321fu_copies_started;
 		record.copies_before = native_legacy_copy_count;
 		base = native_tb321fu_panel[0];
+		if (!base) {
+			printf("tb321fu picture: %u %.31s not taken, the display stopped\n", record.number, record.name);
+			kfree_data(raw, bytes);
+			return;
+		}
 		picture_read(base, width, height, stride, turn, (uint16_t *)(void *)raw);
 		record.copies_after = native_legacy_copy_count;
 		record.torn = record.copies_after != record.copies_before || native_tb321fu_copies_started != started;

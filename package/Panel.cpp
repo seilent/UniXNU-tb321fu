@@ -393,14 +393,15 @@ static bool signsWait(uint32_t &frame, uint32_t (&sign)[panel::kLinks])
 
 static void signsWatch(void *, wait_result_t)
 {
-    for (;;) {
-        IOSleep(kSignMs);
+    while (!__atomic_load_n(&stopped, __ATOMIC_ACQUIRE)) {
         uint32_t frame = 0, sign[panel::kLinks] = {};
         if (signsRead(frame, sign)) {
             panel::signStep(signs, frame, sign, __atomic_load_n(&grants, __ATOMIC_RELAXED),
                             __atomic_load_n(&single, __ATOMIC_RELAXED) != 0);
         }
+        IOSleep(kSignMs);
     }
+    thread_terminate(current_thread());
 }
 
 static bool switched(uint32_t buffer)
@@ -709,7 +710,7 @@ void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t h
 void native_tb321fu_panel_stop(void)
 {
     if (two && !stopped) {
-        stopped = true;
+        __atomic_store_n(&stopped, true, __ATOMIC_RELEASE);
         for (uint32_t i = 0; i < kLateMs && pending && !panelFree(); i++) {
             IOSleep(1);
         }
@@ -726,7 +727,7 @@ void native_tb321fu_panel_report(void)
         printf("tb321fu panel: free half at %llu ms %016llx, unchanged %u\n", (unsigned long long)uptimeMs(),
                (unsigned long long)hash, hash == reads.half[0]);
     }
-    if (!two) {
+    if (!two || __atomic_load_n(&stopped, __ATOMIC_ACQUIRE)) {
         return;
     }
     printf("tb321fu panel: switches %u, refreshes a frame 1 %u 2 %u 3 %u 4 %u more %u\n", (uint32_t)switches,
@@ -745,6 +746,9 @@ void native_tb321fu_panel_report(void)
                (unsigned long long)signs.loose[0], (unsigned long long)signs.loose[1]);
     } else {
         printf("tb321fu panel: signature, off\n");
+    }
+    if (__atomic_load_n(&stopped, __ATOMIC_ACQUIRE)) {
+        return;
     }
     const uint32_t events = mmioRead(display, panel::kEvents);
     printf("tb321fu panel: events %08x, ran dry %s, bank faults %08x\n", events,

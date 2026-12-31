@@ -718,6 +718,7 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     native_tb321fu_panel[1] = width;
     native_tb321fu_panel[2] = height;
     native_tb321fu_panel[3] = height ? mapping->getLength() / height : 0;
+    mapping->retain();
     __atomic_store_n(&native_tb321fu_panel[0], mapping->getVirtualAddress(), __ATOMIC_RELEASE);
     native_tb321fu_panel_start(mapping, width, height);
     unsigned enabled = 0;
