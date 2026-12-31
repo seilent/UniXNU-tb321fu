@@ -16,6 +16,7 @@
 #include <kern/startup.h>
 #include <kern/task.h>
 #include <kern/tb321fu_leave.h>
+#include <kern/tb321fu_take.h>
 #include <kern/tb321fu_wake.h>
 #include <kern/thread.h>
 #include <kern/waitq.h>
@@ -187,6 +188,8 @@ static uint64_t tasks_ticks[TASKS_EVENTS], tasks_shown[TASKS_EVENTS];
 static struct tasks_total tasks_totals[TASKS_ENTRIES];
 static uint32_t tasks_total_count;
 extern volatile uint32_t tb321fu_sched_rule;
+extern volatile uint64_t tb321fu_take_age, tb321fu_take_counts[TB321FU_TAKE_COUNTS];
+enum { TASKS_TAKE_AGE_NS = 250000 };
 extern volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
 extern volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD + 1];
 extern volatile uint64_t tb321fu_crowd_tasks[TB321FU_CROWD];
@@ -1563,12 +1566,18 @@ tasks_prefer(void)
 		printf("tb321fu display: cores refused, mask %x rule %x, one set %llx of %llx\n", wanted, rule, together, all);
 		return;
 	}
+	unsigned take = 0;
+	uint64_t age = 0;
+	if (rule == 1 && PE_parse_boot_argn("tb321fu-take", &take, sizeof(take)) && take == 1) {
+		nanoseconds_to_absolutetime(TASKS_TAKE_AGE_NS, &age);
+	}
 	spl_t s = splsched();
 	pset_lock(pset);
 	if (!written) {
 		pset->perfcontrol_cpu_preferred_bitmask = wanted;
 		pset->perfcontrol_cpu_migration_bitmask = all & ~(uint64_t)wanted;
 		tb321fu_sched_rule = rule;
+		tb321fu_take_age = age;
 	}
 	const uint64_t preferred = pset->perfcontrol_cpu_preferred_bitmask;
 	const uint64_t avoided = pset->perfcontrol_cpu_migration_bitmask;
@@ -1579,6 +1588,20 @@ tasks_prefer(void)
 	printf("tb321fu display: cores preferred %llx avoided %llx, last %d, rule %u, declined %llu sent %llu took %llu "
 	    "pressed %llu\n", preferred, avoided, last, tb321fu_sched_rule, tb321fu_sched_counts[TASKS_DECLINED],
 	    tb321fu_sched_counts[TASKS_SENT], tb321fu_sched_counts[TASKS_TOOK], tb321fu_sched_counts[TASKS_PRESSED]);
+	if (tb321fu_take_age) {
+		printf("tb321fu display: cores asked %llu came %llu elsewhere %llu slice %llu\n",
+		    tb321fu_take_counts[TB321FU_ASKED], tb321fu_take_counts[TB321FU_CAME],
+		    tb321fu_take_counts[TB321FU_ELSEWHERE], tb321fu_take_counts[TB321FU_SLICE]);
+	}
+}
+
+int
+native_tb321fu_tasks_taken(uint64_t taken[4])
+{
+	for (unsigned i = 0; i < TB321FU_TAKE_COUNTS; i++) {
+		taken[i] = tb321fu_take_counts[i];
+	}
+	return tb321fu_take_age != 0;
 }
 
 static void

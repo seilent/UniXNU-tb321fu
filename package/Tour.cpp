@@ -18,6 +18,7 @@ extern "C" volatile uint32_t native_legacy_swap_rejected_count;
 extern "C" void native_tb321fu_copy_time(uint64_t *ticks, uint64_t *peak, int restart);
 extern "C" void native_tb321fu_tasks_swap_times(uint64_t *thread, uint64_t *server, uint32_t cores[8], int *priority);
 extern "C" void native_tb321fu_tasks_placed(uint64_t placed[6], int restart);
+extern "C" int native_tb321fu_tasks_taken(uint64_t taken[4]);
 extern "C" void native_tb321fu_tasks_bins(uint64_t bins[13]);
 extern "C" void native_tb321fu_tasks_mark_ahead(void);
 extern "C" void native_tb321fu_tasks_crowd(int open);
@@ -53,9 +54,9 @@ static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
-        bins[13], maps[12], sums[9], begins[7];
+        taken[4], bins[13], maps[12], sums[9], begins[7];
     uint32_t rejected, reports, cores[8];
-    int priority;
+    int priority, takes;
 };
 
 static uint32_t markRowCount, noteCount;
@@ -116,6 +117,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     }
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
     native_tb321fu_tasks_placed(counts.placed, restart);
+    counts.takes = native_tb321fu_tasks_taken(counts.taken);
     native_tb321fu_tasks_bins(counts.bins);
 }
 
@@ -190,6 +192,22 @@ static void mapRows(const char *name, const Counts &from, const Counts &to)
     snprintf(row, sizeof(row), "%.24s, copies begun %u, 17 ms or more apart %u 18 %u 25 %u, late wakes %u mean %u "
              "worst %u us", name, begins[0], begins[1], begins[2], begins[3], begins[4],
              begins[4] ? begins[5] / begins[4] : 0, static_cast<uint32_t>(to.begins[6]));
+    native_tb321fu_mark_row(row);
+}
+
+static void takenRow(const char *name, const Counts &from, const Counts &to)
+{
+    if (!to.takes) {
+        return;
+    }
+    char row[RowBytes];
+    uint32_t taken[4];
+    for (unsigned index = 0; index < 4; index++) {
+        taken[index] = static_cast<uint32_t>(to.taken[index] - from.taken[index]);
+    }
+    snprintf(row, sizeof(row), "%.24s, cores asked %u came %u elsewhere %u slice %u, swaps on cores 0 and 1 %u", name,
+             taken[0], taken[1], taken[2], taken[3],
+             to.cores[0] - from.cores[0] + to.cores[1] - from.cores[1]);
     native_tb321fu_mark_row(row);
 }
 
@@ -338,6 +356,7 @@ static void tourMain(void *, wait_result_t)
             __atomic_store_n(&native_tb321fu_mark_open, 0, __ATOMIC_RELEASE);
             markLines(mark->name, from, to, peak, watch);
             mapRows(mark->name, from, to);
+            takenRow(mark->name, from, to);
             heatRow(mark->name, watch);
             native_tb321fu_tasks_mark_lines(mark->name);
             mark = nullptr;

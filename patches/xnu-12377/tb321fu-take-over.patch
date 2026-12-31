@@ -1,0 +1,316 @@
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index 8639016..de89475 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -27,6 +27,7 @@
+  */
+ /* Changed by UniXNU-tb321fu on 2026-12-28: a core of the migration mask leaves queued threads to the other cores. */
+ /* Changed by UniXNU-tb321fu on 2026-12-29: the sleeps of one watched thread are kept with the threads that ended them. */
++/* Changed by UniXNU-tb321fu on 2026-12-31: an idle preferred core takes over a foreground thread that runs on a small one. */
+ /*
+  * @OSF_FREE_COPYRIGHT@
+  */
+@@ -115,6 +116,7 @@
+ #include <kern/waitq.h>
+ #include <kern/policy_internal.h>
+ #include <kern/tb321fu_leave.h>
++#include <kern/tb321fu_take.h>
+ #include <kern/tb321fu_wake.h>
+ 
+ #include <vm/pmap.h>
+@@ -148,9 +150,13 @@ extern volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD
+ extern volatile uint64_t tb321fu_crowd_tasks[TB321FU_CROWD];
+ volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD + 1];
+ volatile uint64_t tb321fu_crowd_tasks[TB321FU_CROWD];
++extern volatile uint64_t tb321fu_take_age, tb321fu_take_counts[TB321FU_TAKE_COUNTS];
++volatile uint64_t tb321fu_take_age, tb321fu_take_counts[TB321FU_TAKE_COUNTS];
+ static struct {
+-	_Atomic uint64_t task;
++	_Atomic uint64_t task, since;
+ } __attribute__((aligned(128))) tb321fu_on_core[MAX_CPUS];
++static uint64_t tb321fu_asked_at[MAX_CPUS];
++static uint8_t tb321fu_asked_by[MAX_CPUS], tb321fu_leaves_for[MAX_CPUS], tb321fu_looks[MAX_CPUS];
+ static uint64_t tb321fu_sent_at[MAX_CPUS];
+ volatile uint64_t tb321fu_wake_watched __attribute__((aligned(128)));
+ struct tb321fu_wake tb321fu_wake_longest __attribute__((aligned(128)));
+@@ -276,12 +282,115 @@ tb321fu_leave_queue(processor_set_t pset, processor_t processor, processor_t *ta
+ 	return true;
+ }
+ 
++static bool
++tb321fu_may_move(thread_t thread)
++{
++	return !(thread->state & TH_IDLE) && thread->bound_processor == PROCESSOR_NULL &&
++	       thread->sched_pri < BASEPRI_RTQUEUES && thread->th_sched_bucket <= TH_BUCKET_SHARE_FG;
++}
++
+ static void
+ tb321fu_switched(processor_t processor, thread_t thread)
+ {
+ 	const uint64_t task = (thread->state & TH_IDLE) ? TB321FU_COMING : (uint64_t)(uintptr_t)get_threadtask(thread);
+ 
+ 	os_atomic_store(&tb321fu_on_core[processor->cpu_id].task, task, relaxed);
++	if (tb321fu_take_age != 0) {
++		os_atomic_store(&tb321fu_on_core[processor->cpu_id].since,
++		    tb321fu_may_move(thread) ? mach_absolute_time() : 0, relaxed);
++	}
++}
++
++static struct tb321fu_cores
++tb321fu_cores_now(processor_set_t pset)
++{
++	pset_assert_locked(pset);
++	return (struct tb321fu_cores){
++		.avoided = pset->perfcontrol_cpu_migration_bitmask,
++		.preferred = pset->perfcontrol_cpu_preferred_bitmask,
++		.recommended = pset->recommended_bitmask,
++		.running = pset->cpu_state_map[PROCESSOR_RUNNING],
++		.idle = pset->cpu_state_map[PROCESSOR_IDLE],
++		.pending = pset->pending_AST_URGENT_cpu_mask | pset->pending_deferred_AST_cpu_mask |
++	    os_atomic_load(&pset->pending_AST_PREEMPT_cpu_mask, relaxed),
++	};
++}
++
++static processor_t
++tb321fu_ask(processor_set_t pset, processor_t processor, sched_ipi_type_t *ipi_type, bool *stay_awake)
++{
++	if (tb321fu_take_age == 0 || rt_runq_count(pset) > 0 || !SCHED(processor_queue_empty)(processor)) {
++		return PROCESSOR_NULL;
++	}
++	const struct tb321fu_cores cores = tb321fu_cores_now(pset);
++	const cpumap_t sources = tb321fu_sources(&cores, processor->cpu_id);
++	if (sources == 0) {
++		return PROCESSOR_NULL;
++	}
++	const uint64_t now = mach_absolute_time();
++	processor_t source = PROCESSOR_NULL;
++	bool young = false;
++	for (int cpuid = lsb_first(sources); cpuid >= 0; cpuid = lsb_next(sources, cpuid)) {
++		const uint64_t since = os_atomic_load(&tb321fu_on_core[cpuid].since, relaxed);
++		const int look = tb321fu_look(now, since, tb321fu_asked_at[cpuid], tb321fu_take_age);
++		young = young || look == TB321FU_YOUNG;
++		if (look == TB321FU_RIPE &&
++		    (source == PROCESSOR_NULL || processor_array[cpuid]->current_pri > source->current_pri)) {
++			source = processor_array[cpuid];
++		}
++	}
++	if (source != PROCESSOR_NULL) {
++		*ipi_type = sched_ipi_action(source, THREAD_NULL, SCHED_IPI_EVENT_REBALANCE);
++		tb321fu_asked_at[source->cpu_id] = now;
++		tb321fu_asked_by[source->cpu_id] = (uint8_t)(processor->cpu_id + 1);
++		tb321fu_take_counts[TB321FU_ASKED]++;
++		*stay_awake = true;
++	} else if (young && tb321fu_looks[processor->cpu_id] < TB321FU_LOOKS) {
++		tb321fu_looks[processor->cpu_id]++;
++		*stay_awake = true;
++	}
++	return source;
++}
++
++static bool
++tb321fu_leaves(processor_set_t pset, processor_t processor, thread_t thread, ast_t reason, uint8_t asked_by)
++{
++	if (tb321fu_take_age == 0) {
++		return false;
++	}
++	const struct tb321fu_cores cores = tb321fu_cores_now(pset);
++	if (!bit_test(tb321fu_small(&cores), processor->cpu_id)) {
++		return false;
++	}
++	const bool may_move = tb321fu_may_move(thread);
++	if (may_move != (os_atomic_load(&tb321fu_on_core[processor->cpu_id].since, relaxed) != 0)) {
++		os_atomic_store(&tb321fu_on_core[processor->cpu_id].since, may_move ? mach_absolute_time() : 0, relaxed);
++	}
++	return may_move && (asked_by != 0 || (reason & AST_QUANTUM)) &&
++	       tb321fu_taker(&cores, (int)asked_by - 1) != TB321FU_NOBODY;
++}
++
++static processor_t
++tb321fu_give(processor_set_t pset, thread_t thread, sched_options_t options)
++{
++	if (tb321fu_take_age == 0 || !(options & SCHED_REBALANCE) || !tb321fu_may_move(thread)) {
++		return PROCESSOR_NULL;
++	}
++	uint8_t *const leaves_for = &tb321fu_leaves_for[current_processor()->cpu_id];
++	const uint8_t by = *leaves_for;
++	*leaves_for = 0;
++	if (by == 0) {
++		return PROCESSOR_NULL;
++	}
++	const struct tb321fu_cores cores = tb321fu_cores_now(pset);
++	const int asker = by == TB321FU_SLICE_END ? TB321FU_NOBODY : by - 1;
++	const int taker = tb321fu_taker(&cores, asker);
++	if (taker == TB321FU_NOBODY) {
++		return PROCESSOR_NULL;
++	}
++	tb321fu_take_counts[asker == TB321FU_NOBODY ? TB321FU_SLICE :
++	    taker == asker ? TB321FU_CAME : TB321FU_ELSEWHERE]++;
++	return processor_array[taker];
+ }
+ 
+ static void
+@@ -2520,6 +2629,9 @@ pset_commit_processor_to_new_thread(processor_set_t pset, processor_t processor,
+ {
+ 	pset_assert_locked(pset);
+ 	tb321fu_declined[processor->cpu_id] = false;
++	tb321fu_looks[processor->cpu_id] = 0;
++	os_atomic_store(&tb321fu_on_core[processor->cpu_id].since,
++	    tb321fu_take_age != 0 && tb321fu_may_move(new_thread) ? mach_absolute_time() : 0, relaxed);
+ 
+ 	if (processor->state == PROCESSOR_DISPATCHING || processor->state == PROCESSOR_IDLE) {
+ 		assert(current_thread() == processor->idle_thread);
+@@ -2660,8 +2772,9 @@ thread_select(thread_t          thread,
+ 
+ 	thread_select_outcome_t select_outcome = IDLE_NONE;
+ 	__kdebug_only int loop_count = -1;
+-	processor_t tb321fu_target = PROCESSOR_NULL;
+-	sched_ipi_type_t tb321fu_ipi_type = SCHED_IPI_NONE;
++	processor_t tb321fu_target = PROCESSOR_NULL, tb321fu_source = PROCESSOR_NULL;
++	sched_ipi_type_t tb321fu_ipi_type = SCHED_IPI_NONE, tb321fu_ask_type = SCHED_IPI_NONE;
++	bool tb321fu_stay_awake = false;
+ 
+ 	bool current_thread_can_keep_running = false;
+ 
+@@ -2683,6 +2796,9 @@ thread_select(thread_t          thread,
+ 
+ 	pset_lock(pset);
+ 	tb321fu_signal_seen(processor);
++	const uint8_t tb321fu_by = tb321fu_asked_by[cpu_id];
++	tb321fu_asked_by[cpu_id] = 0;
++	tb321fu_leaves_for[cpu_id] = 0;
+ 
+ 	do {
+ 		loop_count++;
+@@ -2800,6 +2916,13 @@ thread_select(thread_t          thread,
+ 
+ 		bool avoid_processor     = !is_yielding && SCHED(avoid_processor_enabled) && SCHED(thread_avoid_processor)(processor, thread, *reason);
+ 
++		if (still_running && !is_yielding && tb321fu_leaves(pset, processor, thread, *reason, tb321fu_by)) {
++			tb321fu_leaves_for[cpu_id] = tb321fu_by != 0 ? tb321fu_by : TB321FU_SLICE_END;
++			avoid_processor = true;
++		} else {
++			tb321fu_leaves_for[cpu_id] = 0;
++		}
++
+ 		bool ok_to_run_realtime_thread = sched_ok_to_run_realtime_thread(pset, processor, true);
+ 
+ 		current_thread_can_keep_running = (
+@@ -3190,12 +3313,20 @@ send_followup_ipi_before_idle:
+ 
+ 	clear_pending_AST_bits(pset, processor, select_outcome);
+ 
++	tb321fu_source = tb321fu_ask(pset, processor, &tb321fu_ask_type, &tb321fu_stay_awake);
++
+ 	/* Invoked with pset locked, returns with pset unlocked */
+ 	processor->next_idle_short = SCHED(processor_balance)(processor, pset);
+ 	/* pset lock is dropped */
+ 	if (tb321fu_target != PROCESSOR_NULL) {
+ 		sched_ipi_perform(tb321fu_target, tb321fu_ipi_type);
+ 	}
++	if (tb321fu_source != PROCESSOR_NULL) {
++		sched_ipi_perform(tb321fu_source, tb321fu_ask_type);
++	}
++	if (tb321fu_stay_awake) {
++		processor->next_idle_short = true;
++	}
+ 
+ 	KTRC(MACHDBG_CODE(DBG_MACH_SCHED, MACH_SCHED_THREAD_SELECT) | DBG_FUNC_END,
+ 	    (uintptr_t)thread_tid(processor->idle_thread), pset->pending_AST_URGENT_cpu_mask, loop_count, select_outcome);
+@@ -5328,7 +5459,7 @@ choose_processor(
+ 	processor_set_t         starting_pset,
+ 	processor_t             processor,
+ 	thread_t                thread,
+-	__unused sched_options_t *options)
++	sched_options_t         *options)
+ {
+ 	processor_set_t pset = starting_pset;
+ 	processor_set_t nset;
+@@ -5339,6 +5470,10 @@ choose_processor(
+ 	if (background != PROCESSOR_NULL) {
+ 		return background;
+ 	}
++	const processor_t taker = tb321fu_give(pset, thread, *options);
++	if (taker != PROCESSOR_NULL) {
++		return taker;
++	}
+ 
+ 	/*
+ 	 * At this point, we may have a processor hint, and we may have
+@@ -5906,6 +6041,7 @@ csw_check(
+ 
+ 	if ((preempt & AST_PREEMPT) == 0) {
+ 		atomic_bit_clear(&pset->pending_AST_PREEMPT_cpu_mask, processor->cpu_id, memory_order_relaxed);
++		tb321fu_asked_by[processor->cpu_id] = 0;
+ 	}
+ 
+ 	pset_unlock(pset);
+@@ -6035,6 +6171,9 @@ csw_check_locked(
+ 	if (SCHED(avoid_processor_enabled) && SCHED(thread_avoid_processor)(processor, thread, check_reason)) {
+ 		return check_reason | AST_PREEMPT;
+ 	}
++	if (tb321fu_leaves(pset, processor, thread, check_reason, tb321fu_asked_by[processor->cpu_id])) {
++		return check_reason | AST_PREEMPT;
++	}
+ 
+ #if CONFIG_SCHED_SMT
+ 	/*
+diff --git a/osfmk/kern/tb321fu_take.h b/osfmk/kern/tb321fu_take.h
+new file mode 100644
+index 0000000..fa2aae0
+--- /dev/null
++++ b/osfmk/kern/tb321fu_take.h
+@@ -0,0 +1,54 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <stdint.h>
++
++struct tb321fu_cores {
++	uint64_t avoided, preferred, recommended, running, idle, pending;
++};
++
++enum { TB321FU_ASKED, TB321FU_CAME, TB321FU_ELSEWHERE, TB321FU_SLICE, TB321FU_TAKE_COUNTS };
++enum { TB321FU_NOBODY = -1, TB321FU_LOOKS = 5, TB321FU_SLICE_END = 0xff };
++enum { TB321FU_LEFT_ALONE, TB321FU_YOUNG, TB321FU_RIPE };
++
++static inline uint64_t
++tb321fu_small(const struct tb321fu_cores *cores)
++{
++	return cores->preferred ? cores->avoided & ((cores->preferred & -cores->preferred) - 1) : 0;
++}
++
++static inline uint64_t
++tb321fu_ready(const struct tb321fu_cores *cores)
++{
++	return cores->idle & cores->recommended & cores->preferred & ~cores->avoided;
++}
++
++static inline uint64_t
++tb321fu_sources(const struct tb321fu_cores *cores, int cpu_id)
++{
++	if (!(tb321fu_ready(cores) >> cpu_id & 1)) {
++		return 0;
++	}
++	return tb321fu_small(cores) & cores->recommended & cores->running & ~cores->pending;
++}
++
++static inline int
++tb321fu_taker(const struct tb321fu_cores *cores, int asker)
++{
++	const uint64_t ready = tb321fu_ready(cores);
++
++	if (asker >= 0 && (ready >> asker & 1)) {
++		return asker;
++	}
++	return ready ? __builtin_ctzll(ready) : TB321FU_NOBODY;
++}
++
++static inline int
++tb321fu_look(uint64_t now, uint64_t since, uint64_t asked, uint64_t age)
++{
++	const uint64_t from = asked > since ? asked : since;
++
++	if (since == 0) {
++		return TB321FU_LEFT_ALONE;
++	}
++	return now > from && now - from >= age ? TB321FU_RIPE : TB321FU_YOUNG;
++}

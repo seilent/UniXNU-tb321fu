@@ -442,7 +442,8 @@ jobs:
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-dock': '1'})
               wrong.append({**given, 'tb321fu-dock': '0'})
               for name, value, other in (('tb321fu-stress', '1', '0'), ('tb321fu-repeat-tlbi', '0', '1'),
-                                         ('tb321fu-memory-test', '1', '0'), ('tb321fu-kernel-bypass', '1', '0')):
+                                         ('tb321fu-memory-test', '1', '0'), ('tb321fu-kernel-bypass', '1', '0'),
+                                         ('tb321fu-take', '1', '0')):
                   (right if stage in check.KEPT_STAGES else wrong).append({**given, name: value})
                   wrong.append({**given, name: other})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
