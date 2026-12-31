@@ -32,7 +32,7 @@ static IOLock *sleeper;
 static uint64_t buffers[2], grants, shownTime, longestWait, longestLatch, waits, switches, spread[kSpread];
 static uint64_t looks[2], wrong[2];
 static uint32_t flip, span, shown, single, target, shownAt, lines, refreshUs, faultWord, eventsWord;
-static bool two, pending, signing, hashed;
+static bool two, pending, signing, hashed, counts;
 
 static uint32_t linkRead(uint32_t link, uint32_t offset)
 {
@@ -109,6 +109,14 @@ static void controlsRead(void)
         control.fetch = mmioRead(display, base + panel::kFetchOn);
         printf("tb321fu panel: control %u, flush %08x links %08x fetch %08x\n", i, control.flush, control.links,
                control.fetch);
+        for (uint32_t mixer = 0; mixer < panel::kMixers; mixer++) {
+            uint32_t (&stage)[panel::kStages] = control.stage[mixer];
+            for (uint32_t word = 0; word < panel::kStages; word++) {
+                stage[word] = mmioRead(display, base + panel::stageWord(mixer, word));
+            }
+            printf("tb321fu panel: control %u mixer %u, stages %08x %08x %08x %08x %08x\n", i, mixer, stage[0],
+                   stage[1], stage[2], stage[3], stage[4]);
+        }
     }
     for (uint32_t i = 0; i < panel::kLinks; i++) {
         panel::Link &link = reads.link[i];
@@ -123,6 +131,20 @@ static void controlsRead(void)
     }
     eventsWord = mmioRead(display, panel::kEvents);
     printf("tb321fu panel: events %08x\n", eventsWord);
+}
+
+static void countersStart(void)
+{
+    for (uint32_t i = 0; i < panel::kLinks; i++) {
+        const uint32_t before = reads.link[i].counting;
+        if ((before & panel::kCounts) != panel::kCounts) {
+            linkWrite(i, panel::kCounting, panel::kCounts);
+            barrier();
+            IOSleep(kSteadyMs);
+            reads.link[i].counting = linkRead(i, panel::kCounting);
+            printf("tb321fu panel: link %u counters were off, %x, now %x\n", i + 1, before, reads.link[i].counting);
+        }
+    }
 }
 
 static uint32_t bankWord(uint32_t offset)
@@ -155,8 +177,8 @@ static bool bankRead(void)
     }
     faultWord = bank.faults;
     printf("tb321fu panel: stream %x, found %u slot %u, match %08x route %08x, bank attributes %08x control %08x "
-           "faults %08x\n", panel::kStream, bank.found, bank.slot, bank.match, bank.route, bank.attributes,
-           bank.control, bank.faults);
+           "faults %08x, identity %08x %08x\n", panel::kStream, bank.found, bank.slot, bank.match, bank.route,
+           bank.attributes, bank.control, bank.faults, identity, second);
     return true;
 }
 
@@ -209,12 +231,15 @@ static bool readAll(void)
         printf("tb321fu panel: a display clock or its power is off, the display is not read\n");
         return false;
     }
-    if (!bankRead() || !mapWindow(display, kDisplay, kDisplayBytes, flip == 2)) {
+    if (!bankRead() || !mapWindow(display, kDisplay, kDisplayBytes, flip == 2 || counts)) {
         printf("tb321fu panel: display not read\n");
         return false;
     }
     pipesRead();
     controlsRead();
+    if (counts) {
+        countersStart();
+    }
     rateRead();
     return true;
 }
@@ -227,7 +252,16 @@ static bool halfMap(uint64_t physical)
     half.map = half.descriptor ? half.descriptor->map(kIOMapWriteCombineCache | (writable ? 0 : kIOMapReadOnly))
                                : nullptr;
     buffers[1] = half.map ? half.map->getVirtualAddress() : 0;
-    return buffers[1] && half.map->getLength() == wanted.bytes;
+    if (!buffers[1] || (buffers[1] & 7) || half.map->getLength() != wanted.bytes) {
+        return false;
+    }
+    (void)*reinterpret_cast<const volatile uint64_t *>(buffers[1]);
+    uint64_t masks, par;
+    __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3\n\tat s1e1r, %2\n\tisb\n\tmrs %1, par_el1\n\tmsr daif, %0"
+                     : "=&r"(masks), "=&r"(par) : "r"(buffers[1]) : "memory");
+    printf("tb321fu panel: second buffer map, par %llx, attribute %02x\n", (unsigned long long)par,
+           (uint32_t)(par >> 56));
+    return true;
 }
 
 static void sourcesWrite(uint32_t buffer)
@@ -442,6 +476,7 @@ void native_legacy_panel_show(void)
 void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t height)
 {
     flip = argument("fb-flip");
+    counts = argument("fb-flip-count") == 1;
     if (!flip || display.base) {
         return;
     }
@@ -454,6 +489,8 @@ void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t h
         fault = "another boot buffer";
     } else if (argument("fb-map") != 1 || !argument("fb-half-rate")) {
         fault = "fb-map=1 and fb-half-rate are not given";
+    } else if (argument("dpu-scanout")) {
+        fault = "dpu-scanout is given";
     }
     if (!fault) {
         wanted = {(uint32_t)first, (uint32_t)(first + bytes), (uint32_t)bytes, kWidth * kPixelBytes, kWidth, kHeight};

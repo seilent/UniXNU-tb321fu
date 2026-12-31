@@ -67,6 +67,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'fb-flip': (('1', '2'), KEPT_STAGES[2:3]),
             'fb-flip-one': (('10',), KEPT_STAGES[2:3]),
             'fb-flip-sign': (('1',), KEPT_STAGES[2:3]),
+            'fb-flip-count': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),
             'tb321fu-app-protect': (('0',), HOLD_STAGES),
@@ -275,7 +276,12 @@ def argument_failures(arguments, stage):
     failures += [f'{name} without fb-flip=2' for name in ('fb-flip-one', 'fb-flip-sign')
                  if name in values and values.get('fb-flip') != ['2']]
     failures += [f'{name} beside tb321fu-remote, which goes into everyday images'
-                 for name in ('fb-flip-one', 'fb-flip-sign') if name in values and 'tb321fu-remote' in values]
+                 for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-count')
+                 if name in values and 'tb321fu-remote' in values]
+    if 'fb-flip-count' in values and 'fb-flip' not in values:
+        failures.append('fb-flip-count without fb-flip')
+    if values.get('fb-flip') == ['2'] and 'vc-text' in values:
+        failures.append('fb-flip=2 beside vc-text, whose lines go into the first buffer behind the driver')
     if 'tb321fu-xprotect' in values and values.get('tb321fu-wifi') != ['8']:
         failures.append('tb321fu-xprotect without tb321fu-wifi=8')
     failures += [f'{name} beside tb321fu-long, whose start leaves it out' for name in LONG_WITHOUT

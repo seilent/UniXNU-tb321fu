@@ -13,7 +13,7 @@ static panel::Reads lit ()
   panel::Reads reads = {};
   reads.bank = {true, 3, 0x80021c00, 3, 0x10000, 0xe0, 0};
   for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 3, 1};
-  reads.control[0] = {0, 6, 0};
+  reads.control[0].links = 6;
   reads.milliHertz = 120004;
   reads.half[0] = reads.half[1] = 7;
   return reads;
@@ -34,6 +34,7 @@ static panel::Reads whole ()
 {
   panel::Reads reads = lit ();
   reads.pipe[0] = pipe (kWanted.first, 1600, 0);
+  reads.control[0].stage[0][0] = reads.control[0].stage[1][0] = 1u << 24 | 1;
   return reads;
 }
 
@@ -42,6 +43,8 @@ static panel::Reads halves ()
   panel::Reads reads = lit ();
   reads.pipe[4] = pipe (kWanted.first, 800, 0);
   reads.pipe[5] = pipe (kWanted.first, 800, 800);
+  reads.control[0].stage[0][0] = 1u << 18;
+  reads.control[0].stage[1][0] = 1u << 21;
   return reads;
 }
 
@@ -54,6 +57,8 @@ static panel::Reads rects ()
   reads.pipe[1].stride |= 6400u << 16;
   reads.pipe[1].secondFormat = reads.pipe[1].format;
   reads.pipe[1].rects = 3;
+  reads.control[0].stage[0][0] = 1u << 3;
+  reads.control[0].stage[1][3] = 1u << 4;
   return reads;
 }
 
@@ -100,8 +105,16 @@ static void plans ()
   assert (!panel::judge (reads, kWanted, plan));
   reads = whole ();
   reads.pipe[7] = pipe (kWanted.first, 1600, 0);
+  assert (!panel::judge (reads, kWanted, plan) && plan.lit == 1);
+  reads.control[0].stage[2][2] = 2u << 4;
   refused (reads, "a lit pipe has another size or place");
+  reads.control[0].stage[2][2] = 0;
+  reads.control[0].fetch = 1u << 3;
+  refused (reads, "a staged pipe is not fetched");
   reads.control[0].fetch = 1u << 16;
+  assert (!panel::judge (reads, kWanted, plan) && plan.lit == 1);
+  reads.control[0].stage[0][0] = reads.control[0].stage[1][0] = 0;
+  reads.control[0].stage[0][1] = 1;
   assert (!panel::judge (reads, kWanted, plan) && plan.lit == 1);
   reads.control[0].flush = 1u << 25;
   assert (!panel::judge (reads, kWanted, plan));
@@ -133,12 +146,21 @@ static void refusals ()
   broken ("a lit pipe has another stride", [] (Reads &r) { first (r).stride ^= 128; });
   broken ("a lit pipe has another size or place", [] (Reads &r) { first (r).size -= 1u << 16; });
   broken ("a lit pipe has another size or place", [] (Reads &r) { first (r).place = 1u << 16; });
-  broken ("the lit pipes do not cover the panel", [] (Reads &r) { for (panel::Pipe &one : r.pipe) one = {}; });
+  broken ("the lit pipes do not cover the panel", [] (Reads &r) {
+    for (auto &one : r.control[0].stage) for (uint32_t &word : one) word = 0;
+  });
   broken ("a flush is left open", [] (Reads &r) { r.control[0].flush = ~0u; });
   broken ("the free half changes", [] (Reads &r) { r.half[1]++; });
   Reads reads = halves ();
-  reads.pipe[5] = {};
+  reads.control[0].stage[1][0] = 0;
   refused (reads, "the lit pipes do not cover the panel");
+  reads = rects ();
+  reads.control[0].stage[1][3] = 0;
+  refused (reads, "a lit pipe has a rectangle that is not staged");
+  reads.pipe[1].rects = 0;
+  reads.control[0].stage[0][0] = 0;
+  reads.control[0].stage[5][3] = 1u << 4;
+  refused (reads, "a lit pipe has a rectangle that is not staged");
   reads = rects ();
   reads.pipe[1].secondFormat = 2u << 9;
   refused (reads, "a lit pipe reads another format");
@@ -215,6 +237,7 @@ int main ()
   assert (!panel::clocksRun (1, 0, 1, 1) && !panel::clocksRun (1, 1u << 31, 1u << 31, 1));
   assert (!panel::clocksRun (1, 1u << 31, 1, 1u << 31) && panel::clocksRun (1u << 31 | 3, 1u << 31, 1, 1));
   assert (!panel::clocksRun (~0u, 1u << 31, 1, 1));
+  assert (panel::stageWord (5, 0) == 0x24 && panel::stageWord (4, 0) == 0x10 && panel::stageWord (5, 4) == 0xcc);
   assert (!panel::freed (2, 2, 5, 4) && !panel::freed (0, 2, 4, 4) && panel::freed (1, 2, 5, 4));
   assert (panel::freed (0, 2, 0, 0xffffffff));
   assert (!panel::oneBuffer (5, 0) && panel::oneBuffer (9, 10));

@@ -4,11 +4,12 @@
 
 namespace panel {
 
-static const uint32_t kPipes = 10, kControls = 6, kLinks = 2, kRegisters = 2;
+static const uint32_t kPipes = 10, kControls = 6, kLinks = 2, kRegisters = 2, kMixers = 6, kStages = 5;
 static const uint32_t kPipe[kPipes] = {0x4000, 0x6000, 0x8000, 0xa000, 0x24000, 0x26000, 0x28000, 0x2a000, 0x2c000,
                                        0x2e000};
 static const uint8_t kFlushBit[kPipes] = {0, 1, 2, 18, 11, 12, 24, 25, 13, 14};
 static const uint8_t kFetchBit[kPipes] = {16, 17, 18, 19, 0, 1, 2, 3, 4, 5};
+static const uint32_t kStage[kStages] = {0x0, 0x40, 0x70, 0xa0, 0xb8};
 static const uint32_t kControl = 0x15000, kControlStep = 0x1000, kLink = 0x35000, kLinkStep = 0x1000;
 static const uint32_t kSize = 0x0, kPlace = 0x8, kOutSize = 0xc, kOutPlace = 0x10, kSource = 0x14, kSecond = 0x18,
                       kStride = 0x24, kFormat = 0x30, kReading = 0xa4, kSecondReading = 0xa8, kSecondPlace = 0x168,
@@ -17,6 +18,7 @@ static const uint32_t kFlush = 0x18, kLinksOn = 0xf4, kFetchOn = 0xfc;
 static const uint32_t kConfig = 0x4, kAcross = 0x8, kDown = 0xc, kCounting = 0xa8, kFrames = 0xac, kLine = 0xb0,
                       kSignControl = 0x180, kSign = 0x184, kRunning = 0x26c;
 static const uint32_t kEvents = 0x14, kUnderruns = 1u << 26 | 1u << 28;
+static const uint32_t kCounts = 3;
 static const uint32_t kLinkBits = 1u << 1 | 1u << 2, kSecondRect = 1u << 1;
 static const uint32_t kRegion = 0xd5100000, kRegionBytes = 0x2b00000;
 static const uint32_t kClockOff = 1u << 31, kGated = 1u << 0 | 1u << 1, kPowerOn = 1u << 31, kTranslates = 1u << 0;
@@ -30,8 +32,17 @@ struct Pipe {
 };
 
 struct Control {
-    uint32_t flush, links, fetch;
+    uint32_t flush, links, fetch, stage[kMixers][kStages];
 };
+
+struct Place {
+    uint8_t word, shift, mask, more;
+};
+
+static const Place kFirstPlace[kPipes] = {{0, 0, 7, 0}, {0, 3, 7, 2}, {0, 6, 7, 4}, {0, 26, 7, 6}, {0, 18, 7, 16},
+                                          {0, 21, 7, 18}, {2, 0, 15, 0}, {2, 4, 15, 0}, {4, 0, 15, 0}, {4, 4, 15, 0}};
+static const Place kRectPlace[kPipes] = {{3, 0, 15, 0}, {3, 4, 15, 0}, {3, 8, 15, 0}, {3, 12, 15, 0}, {2, 8, 15, 0},
+                                         {2, 12, 15, 0}, {2, 16, 15, 0}, {2, 20, 15, 0}, {4, 8, 15, 0}, {4, 12, 15, 0}};
 
 struct Link {
     uint32_t config, across, down, counting, running;
@@ -80,6 +91,21 @@ static inline bool inside(uint32_t address, uint32_t base, uint32_t bytes)
     return address >= base && address - base < bytes;
 }
 
+static inline uint32_t stageWord(uint32_t mixer, uint32_t word)
+{
+    return !word && mixer == 5 ? 0x24 : kStage[word] + 4 * mixer;
+}
+
+static inline bool staged(const Control &control, const Place &place)
+{
+    for (const uint32_t (&words)[kStages] : control.stage) {
+        if ((words[place.word] >> place.shift & place.mask) || (!place.word && (words[1] >> place.more & 3))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static inline bool plainWords(uint32_t format)
 {
     return (format & (3u << 9)) == 3u << 9 && !(format & (3u << 30 | 1u << 22 | 1u << 15 | 1u << 14));
@@ -108,7 +134,7 @@ static inline const char *linkFault(const Link (&link)[kLinks])
         if (!(one.running & 1)) {
             return "a link does not run";
         }
-        if ((one.counting & 3) != 3) {
+        if ((one.counting & kCounts) != kCounts) {
             return "a link does not count its refreshes";
         }
         if (one.across != link[0].across || one.down != link[0].down) {
@@ -130,13 +156,13 @@ static inline const char *judge(const Reads &reads, const Wanted &wanted, Plan &
     if (fault) {
         return fault;
     }
-    uint32_t owners = 0, fetched = 0, open = 0;
+    const Control *owner = nullptr;
+    uint32_t owners = 0;
     for (uint32_t i = 0; i < kControls; i++) {
         if (reads.control[i].links & kLinkBits) {
             owners++;
             plan.flush = kControl + i * kControlStep + kFlush;
-            fetched = reads.control[i].fetch;
-            open = reads.control[i].flush;
+            owner = &reads.control[i];
             if ((reads.control[i].links & kLinkBits) != kLinkBits) {
                 return "a control drives one link alone";
             }
@@ -155,9 +181,15 @@ static inline const char *judge(const Reads &reads, const Wanted &wanted, Plan &
             (two && inside(pipe.second, wanted.other, wanted.bytes))) {
             return "a pipe points into the free half";
         }
-        const bool here = inside(pipe.source, wanted.first, wanted.bytes);
-        if (fetched ? !(fetched >> kFetchBit[i] & 1) : !here) {
+        const bool one = staged(*owner, kFirstPlace[i]), other = staged(*owner, kRectPlace[i]);
+        if (!one && !other) {
             continue;
+        }
+        if (!one || other != two) {
+            return "a lit pipe has a rectangle that is not staged";
+        }
+        if (owner->fetch && !(owner->fetch >> kFetchBit[i] & 1)) {
+            return "a staged pipe is not fetched";
         }
         const uint32_t sources[2] = {pipe.source, pipe.second}, sizes[2] = {pipe.size, pipe.secondSize};
         const uint32_t places[2] = {pipe.place, pipe.secondPlace}, readings[2] = {pipe.reading, pipe.secondReading};
@@ -192,7 +224,7 @@ static inline const char *judge(const Reads &reads, const Wanted &wanted, Plan &
     if (!plan.count || !starts[0] || across != wanted.width) {
         return "the lit pipes do not cover the panel";
     }
-    if (open & plan.mask) {
+    if (owner->flush & plan.mask) {
         return "a flush is left open";
     }
     if (reads.half[0] != reads.half[1]) {
