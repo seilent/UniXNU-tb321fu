@@ -464,6 +464,7 @@ jobs:
                   [rest, {**rest, 'tb321fu-long': '4500', 'tb321fu-wifi': '8', 'tb321fu-touch-reset': '300'}])
               wrong += [{**rest, 'tb321fu-long': '7200'}, {**rest, 'autoreset': '1200'}, {**rest, 'tb321fu-tour': '3'}]
               wrong += [{**rest, 'tb321fu-wifi': '8', name: '1'} for name in check.LONG_WITHOUT]
+              wrong.append({**rest, 'tb321fu-wifi': '8', 'tb321fu-log-at': '202612311210'})
               dated = {**up[-1], 'tb321fu-log-at': '202612311210'}
               (right if stage == '7y-restart' else wrong).append(dated)
               wrong += [{**dated, 'tb321fu-log-at': at} for at in ('20261231121', '202613011210', '202612312410', 'last')]
@@ -1929,7 +1930,7 @@ jobs:
           LOG
           export ASKED=$work/asked file=$work/boots
           printf '%s\n' 'boot 1 A 2026-12-31 11:12:00' 'boot 2 B 2026-12-31 12:04:50' 'boot 3 C 2026-12-31 12:30:00' \
-            "boot 4 D $(date '+%Y-%m-%d %H:%M:%S')" >"$file"
+            'boot 4 D 2026-12-31 13:40:00' >"$file"
           arguments=' -v tb321fu-log-at=202612311210 tb321fu-hold=1 ' row last_fetches
           tail -n 3 "$work/notes" >"$work/last"
           rows='kern.tb321fu_note=kept,' tail='of the start at 2026-12-31 12:04:50, log show rc 0,' list='number, in, out, largest'
