@@ -1888,11 +1888,15 @@ wait_until() {
 end_guard() {
     set -m
     {
-        until /bin/sleep "$((last + 400))"; do
-            /bin/sleep 1
+        rest=$((last + 400))
+        while [ "$rest" -gt 0 ]; do
+            nap=$((rest < 60 ? rest : 60))
+            if /bin/sleep "$nap"; then rest=$((rest - nap)); else /bin/sleep 1; fi
         done
         say "still up 400 s after $last s, reboot now" &
-        /sbin/reboot -q
+        until /sbin/reboot -q; do
+            /bin/sleep 10
+        done
     } &
     set +m
 }
@@ -1948,11 +1952,17 @@ long_note() {
         /^File-backed/ { files = $2 }
         /^Pages occupied by compressor/ { packed = $2 }
         /^Swapouts/ { out = $2 }
-        END { printf "free %d, of files %d, compressed %d, swapped out %d", free * size, files * size, packed * size,
-                  out * size }'), swap used $(/usr/sbin/sysctl -n vm.swapusage |
+        /^Pages wired down/ { wired = $2 }
+        /^Anonymous pages/ { own = $2 }
+        END { printf "free %d, of files %d, wired %d, of programs %d, compressed %d, swapped out %d", free * size,
+                  files * size, wired * size, own * size, packed * size, out * size }'), zones $(
+        /usr/bin/zprint -L -w 2>/dev/null | /usr/bin/awk '
+        /^TOTAL SIZE/ { total = int($NF / 1048576) }
+        END { print total ? total : "not known" }'), swap used $(/usr/sbin/sysctl -n vm.swapusage |
         /usr/bin/sed -n 's/.*used = \([^ ]*\).*/\1/p'); crash reports $(/usr/bin/find /Library/Logs/DiagnosticReports \
         /Users/*/Library/Logs/DiagnosticReports -name '*.ips' -newermt "$since" 2>/dev/null |
-        /usr/bin/grep -c .); hottest $(/usr/sbin/sysctl -n kern.tb321fu_heat |
+        /usr/bin/awk '{ sub(/.*\//, ""); sub(/-20[0-9][0-9]-.*/, ""); names = names (NR > 1 ? ", " : " ") $0 }
+            END { printf "%d%.50s", NR, names }'); hottest $(/usr/sbin/sysctl -n kern.tb321fu_heat |
         /usr/bin/awk 'NR == 1 { printf "%.1f", $1 / 10 }') C; load $(/usr/sbin/sysctl -n vm.loadavg |
         /usr/bin/awk '{ print $3; exit }'); MiB written $(/usr/sbin/ioreg -rc IOBlockStorageDriver -d 1 -w 0 | /usr/bin/awk '
         match($0, /"Bytes \(Write\)"=[0-9]+/) {
@@ -1961,6 +1971,41 @@ long_note() {
         END { print found ? int(most / 1048576) : "not known" }'), $(/bin/df -m /private/var | /usr/bin/awk '
         NR == 2 { print $3 " used, " $4 " free" }'); WindowServer $(/usr/sbin/sysctl -n kern.tb321fu_beat |
         /usr/bin/sed -n 1p) min"
+}
+
+grow_note() {
+    reading=/private/var/db/tb321fu-memory
+    (umask 077 && exec /usr/bin/top -l 1 -stats pid,mem,command >"$reading.now" 2>/dev/null) &
+    bounded "$!" 5
+    rc=$?
+    /usr/bin/awk -v at="$now" '
+        function kib(text) {
+            return text ~ /G/ ? text * 1048576 : text ~ /M/ ? text * 1024 : text ~ /K/ ? text + 0 : text / 1024 }
+        $1 ~ /^[0-9]+[*]?$/ && $2 ~ /^[0-9.]+[BKMG]/ {
+            name = $0; sub(/^ *[^ ]+ +[^ ]+ +/, "", name); sub(/ +$/, "", name); used[name] += kib($2) }
+        END { print at; for (name in used) printf "%d %s\n", used[name], name }' "$reading.now" >"$reading.sums"
+    base=$reading
+    if [ ! -s "$reading" ]; then
+        if [ "$rc" = 0 ]; then /bin/cp "$reading.sums" "$reading"; else base=$reading.sums; fi
+    fi
+    note "long, $now s: memory by program, top rc $rc, $(/usr/bin/awk '
+        FNR == 1 { file++; if (file == 1) from = $1; next }
+        { size = $1; name = $0; sub(/^[0-9]+ /, "", name) }
+        file == 1 { first[name] = size; next }
+        { all += size; count++; now[name] = size; more[name] = size - first[name] }
+        END {
+            printf "%d MiB in %d; grown since %d s:", all / 1024, count, from
+            for (shown = 0; shown < 6; shown++) {
+                if (shown == 3) printf "; largest:"
+                most = ""
+                if (shown < 3) { for (name in more) if (most == "" || more[name] > more[most]) most = name }
+                else for (name in now) if (most == "" || now[name] > now[most]) most = name
+                if (most == "") break
+                printf "%s %.24s %d", shown % 3 ? "," : "", most, (shown < 3 ? more[most] : now[most]) / 1024
+                if (shown < 3) delete more[most]; else delete now[most]
+            }
+        }' "$base" "$reading.sums")"
+    /bin/rm -f "$reading.now" "$reading.sums"
 }
 
 net_note() {
@@ -2000,6 +2045,7 @@ long_notes() {
     while [ "$at" -lt "$((last - 240))" ]; do
         wait_long "$at"
         long_note
+        [ "$at" -gt 300 ] && [ $((at % 900)) != 0 ] || grow_note
         if [ -n "$net" ]; then
             net_note
             [ $((at % 900)) != 0 ] || net_counts
@@ -2008,6 +2054,7 @@ long_notes() {
     done
     wait_long "$((last - 240))"
     long_note
+    grow_note
     [ -z "$net" ] || net_note
     memory_notes
     [ -z "$net" ] || net_counts
@@ -2048,7 +2095,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     while IFS= read -r line; do say "items $line"; done &
 if [ -n "$long" ]; then
     links=/private/var/db/tb321fu-links traffic=/private/var/db/tb321fu-traffic
-    [ -n "$noted" ] || /bin/rm -f "$links" "$traffic"
+    [ -n "$noted" ] || /bin/rm -f "$links" "$traffic" /private/var/db/tb321fu-memory
     (umask 077 && : >>"$links" && : >>"$traffic")
     long_notes &
     case $arguments in *" tb321fu-wifi=8 "*) link_notes & ;; esac

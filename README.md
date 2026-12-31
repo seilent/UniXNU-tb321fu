@@ -1802,7 +1802,7 @@ waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 
 with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
 with `tb321fu-dock=1`, up to 13 more with `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with
 `tb321fu-tools=1`, up to 8 more with 2, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and
-with `tb321fu-long=` 18 of the job in place of the 86, or up to 115 with `tb321fu-wifi=8`, which the log window's slots
+with `tb321fu-long=` 24 of the job in place of the 86, or up to 121 with `tb321fu-wifi=8`, which the log window's slots
 repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the
 mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501
 that starts with this boot's session id. The report prints printable ASCII only.
@@ -2068,20 +2068,23 @@ about. After the first it notes the files over 8 MiB on Data that were written s
 
 With `tb321fu-long=3600` or `4500` the job only watches the desktop and does nothing on the screen, and none of the
 notes above are written unless named here. Every 300 s and once more 240 s before the end it notes the free memory, the
-memory of files, the compressed memory, what was swapped out, the swap in use, the crash reports of this boot, the
+memory of files, the wired memory, that of programs, the compressed memory, what was swapped out, the size of the
+kernel's zones as `zprint` gives it, the swap in use, the crash reports of this boot with the names of the first, the
 hottest CPU or GPU sensor, the load, the bytes written to the disk, the space on Data, and the minutes WindowServer kept
-its process id. The battery is not in it, since macOS has no driver for it. The last time it also notes the slid pages
-of the shared cache, the pages of the compressor, the files of `/private/var/vm` and the CPU time by program as above.
-With `tb321fu-wifi=8` it reads the link of `en0` every 5 s and notes each of the first 12 changes with its uptime. A
-drop of less than 5 s can be missed here, but the driver notes each join and each loss by itself. A second note every
-300 s has the link, how often it went up and down and when it last did, the lease with its length and the time of day it
-began, the frames, errors and bytes of `en0`, and the number and size of new files in the folders for assets and
-updates. Every 900 s and at the last note it takes one reading of `nettop` and notes the traffic by program, of the
-connections open at each such reading, and the downloads of assets, the fetches and connections of each program and the
-updates since the time before. Two such spans can share up to 150 s. At the end it calls `shutdown -r now`, and 190 s
-later `reboot -q` if macOS is still up. No deadline of the kernel runs beside it. A second process of the job, which
-starts first and reads no clock, calls `reboot -q` 400 s after that many seconds of its own. Its own process group keeps
-this process alive when the job dies, which launchd then starts again.
+its process id. The battery is not in it, since macOS has no driver for it. At 300 s, every 900 s and the last time a
+further note has the memory of all programs as `top` gives it, the three that grew the most since the first such note,
+and the three largest, processes of one name added up. The last time it also notes the slid pages of the shared cache,
+the pages of the compressor, the files of `/private/var/vm` and the CPU time by program as above. With `tb321fu-wifi=8`
+it reads the link of `en0` every 5 s and notes each of the first 12 changes with its uptime. A drop of less than 5 s can
+be missed here, but the driver notes each join and each loss by itself. A second note every 300 s has the link, how
+often it went up and down and when it last did, the lease with its length and the time of day it began, the frames,
+errors and bytes of `en0`, and the number and size of new files in the folders for assets and updates. Every 900 s and
+at the last note it takes one reading of `nettop` and notes the traffic by program, of the connections open at each such
+reading, and the downloads of assets, the fetches and connections of each program and the updates since the time before.
+Two such spans can share up to 150 s. At the end it calls `shutdown -r now`, and 190 s later `reboot -q` if macOS is
+still up. No deadline of the kernel runs beside it. A second process of the job, which starts first and reads no clock,
+calls `reboot -q` 400 s after that many seconds of its own, and again every 10 s if that fails. Its own process group
+keeps this process alive when the job dies, which launchd then starts again.
 
 With `tb321fu-load=1` the kept store's job runs `package/load/load.c` from 300 s of uptime on, which loads the tablet as
 a compiler does. The program first writes 6000 small files, about 210 MiB, to `/private/var/tb321fu-load`. For about 25

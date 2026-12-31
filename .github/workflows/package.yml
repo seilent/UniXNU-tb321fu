@@ -1269,10 +1269,10 @@ jobs:
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
             size_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums \
-            traffic_read traffic_notes owner_note fetch_note last_fetches own_fetches port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note net_note \
+            traffic_read traffic_notes owner_note fetch_note last_fetches own_fetches port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note grow_note net_note \
             vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
-          done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#; s#/private/var/db/tb321fu-fresh#$work/fresh#
+          done | sed "s#/usr/sbin/sysctl#sh $work/note#; s#/private/var/db/tb321fu-desk#$work/desk#; s#/private/var/db/tb321fu-fresh#$work/fresh#; s#/private/var/db/tb321fu-memory#$work/memory#
             s#/Library/Updates#$work/updates#; s#/System/Library/AssetsV2/#$work/assets/#g
             s#/Library/Application Support/com.apple.idleassetsd#$work/idle#
             s#/Users/\*/Library/'Application Support/com.apple.wallpaper'#$work/idle#" >"$work/notes.sh"
@@ -1306,8 +1306,9 @@ jobs:
           now=$(sed -n '1s/.*kept, long, \([0-9]*\) s: .*/\1/p' "$work/notes")
           [ "$now" -ge "$((up + 3))" ]
           [ "$now" -lt "$((up + 60))" ]
-          grep -Eqx "kern\.tb321fu_note=kept, long, $now s: MiB free [0-9]+, of files [1-9][0-9]*, compressed [0-9]+, $(
-            )swapped out [0-9]+, swap used [^;]*; crash reports [0-9]+; hottest 4\.1 C; load [^;]*; $(
+          grep -Eqx "kern\.tb321fu_note=kept, long, $now s: MiB free [0-9]+, of files [1-9][0-9]*, wired [1-9][0-9]*, $(
+            )of programs [1-9][0-9]*, compressed [0-9]+, swapped out [0-9]+, zones ([1-9][0-9]*|not known), swap used [^;]*; $(
+            )crash reports [0-9]+( [^;]*)?; hottest 4\.1 C; load [^;]*; $(
             )MiB written ([1-9][0-9]*|not known), [1-9][0-9]* used, [1-9][0-9]* free; WindowServer 41 min" "$work/notes"
           grep -Eqx "kern\.tb321fu_note=kept, long, $now s: link of en0 (up|down), up 2 times, last at 925 s, $(
             )down 1 times, last at 900 s; lease (no|yes, [0-9]+ s from [0-9:]*); $(
@@ -1325,17 +1326,43 @@ jobs:
           [ "$(cut -d' ' -f1 "$work/links" | paste -s -d , -)" = up,down ]
           [ "$(grep -Ecx 'kern\.tb321fu_note=kept, long, link of en0 (up|down) at [0-9]+ s' "$work/notes")" = 2 ]
           rm "$work/notes"
+          printf '%s\n' 'Processes: 3 total' '' 'PID    MEM    COMMAND' '10     2048K+ one' '11*    3M-    two words   ' '12     1G     large' \
+            '13     512K   one' '14     900B   tiny' >"$work/top"
+          echo "cat $work/top" >"$work/top.sh"
+          sed "s#/usr/bin/top#sh $work/top.sh#" "$work/notes.sh" >"$work/grow.sh"
+          NOTES=$work/notes now=301 sh -c '. "$1"; grow_note' notes "$work/grow.sh"
+          printf '%s\n' 'PID    MEM    COMMAND' '10     12M    one' '20     5M     new' '11     2M     two words' '12     1G     large' >"$work/top"
+          NOTES=$work/notes now=900 sh -c '. "$1"; grow_note' notes "$work/grow.sh"
+          cat "$work/notes"
+          rows='kern.tb321fu_note=kept, long,'
+          [ "$(sed -n 1p "$work/notes")" = "$rows 301 s: memory by program, top rc 0, 1029 MiB in 4; grown since 301 s:$(sed -n '1s/.*since 301 s://p' "$work/notes")" ]
+          sed -n 1p "$work/notes" | grep -Fq '; largest: large 1024, two words 3, one 2'
+          [ "$(sed -n 2p "$work/notes")" = "$rows 900 s: memory by program, top rc 0, 1043 MiB in 4; $(
+            )grown since 301 s: one 9, new 5, large 0; largest: large 1024, one 12, new 5" ]
+          rm "$work/notes" "$work/memory"
+          echo 'exit 1' >"$work/top.sh"
+          NOTES=$work/notes now=301 sh -c '. "$1"; grow_note' notes "$work/grow.sh"
+          grep -Fqx "$rows 301 s: memory by program, top rc 1, 0 MiB in 0; grown since 301 s:" "$work/notes"
+          [ ! -e "$work/memory" ]
+          rm "$work/notes"
+          NOTES=$work/notes now=60 sh -c '. "$1"; grow_note' notes "$work/notes.sh"
+          cat "$work/notes"
+          grep -Eq 'long, 60 s: memory by program, top rc 0, [1-9][0-9]* MiB in [1-9][0-9]*; grown since 60 s: .* largest: [^,]+ [1-9][0-9]*,' "$work/notes"
+          rm "$work/notes" "$work/memory"
           { echo 'say() { :; }'
-            sed -n '/^end_guard() {$/,/^}$/p' device/package/kept/kept.sh | sed "s#/sbin/reboot#echo reboot >>$work/guard#"
+            sed -n '/^end_guard() {$/,/^}$/p' device/package/kept/kept.sh | sed "s#/sbin/reboot#sh $work/reboot#"
             echo 'end_guard; ps -o pgid= -p "$!"; echo "$!"; case $- in *m*) echo left on ;; esac'; } >"$work/guard.sh"
           rm -f "$work/guard"
+          sed -i '' 's/< 60 ? rest : 60/< 2 ? rest : 2/; s#/bin/sleep 10#/bin/sleep 1#' "$work/guard.sh"
+          printf '%s\n' 'echo "reboot $1" >>"$GUARD"' '[ "$(grep -c . "$GUARD")" -gt 1 ]' >"$work/reboot"
+          export GUARD=$work/guard
           last=-395 sh "$work/guard.sh" </dev/null >"$work/groups"
           cat "$work/groups"
           [ "$(sed -n 1p "$work/groups" | tr -d ' ')" = "$(sed -n 2p "$work/groups")" ]
           [ "$(grep -c . "$work/groups")" = 2 ]
           [ ! -e "$work/guard" ]
           sleep 8
-          [ "$(cat "$work/guard")" = 'reboot -q' ]
+          [ "$(paste -s -d , - <"$work/guard")" = 'reboot -q,reboot -q' ]
           NOTES=$work/notes boot=$(date -v-10M +%s) sh -c '. "$1"; name_note; lease_note 1' notes "$work/notes.sh"
           cat "$work/notes"
           [ "$(grep -c . "$work/notes")" = 2 ]
