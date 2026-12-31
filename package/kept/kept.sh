@@ -11,7 +11,7 @@ case $arguments in
 *) exit 0 ;;
 esac
 case $arguments in *" tb321fu-desk-end=1 "*) last=570 ;; esac
-case $arguments in *" tb321fu-tools=1 "*) last=460 ;; esac
+case $arguments in *" tb321fu-tools=1 "*) last=460 ;; *" tb321fu-tools=2 "*) last=1080 ;; esac
 file=/Users/Shared/tb321fu-kept load=/Users/Shared/tb321fu-load
 
 say() {
@@ -696,7 +696,7 @@ tool_says() {
             by["pages"] = "the page check of the kernel"; by["constraints"] = "the launch constraints"
             by["AMFI"] = "AMFI in the kernel"; by["amfid"] = "amfid"; by["syspolicyd"] = "syspolicyd"
             if (rc == 0) verdict = "not refused"
-            else if (rc == 124) verdict = "stopped after 20 s"
+            else if (rc == 124) verdict = "stopped at its limit"
             else if (rc != 126 && rc != 137 && !(rc > 128 && (sure || blocks > 0))) verdict = "ended by itself"
             else if (sure) verdict = "refused by " by[who]
             else if (blocks > 0) verdict = "refused, the page check found a bad block"
@@ -723,18 +723,12 @@ tool_report() {
         END { print (said == "" ? "with no reason" : said) }'
 }
 
-tool_note() {
-    changed=$(/usr/bin/cmp -l "$3" "$2" 2>/dev/null) || [ $? = 1 ] || changed='not read'
-    case $changed in 'not read') ;; *) changed=$(printf '%s' "$changed" | /usr/bin/grep -c .) ;; esac
+tool_mark() {
     (umask 077 && : >"$said" && : >"$said.out" && : >"$said.log")
-    /bin/sleep 2
     begun=$(/bin/date '+%Y-%m-%d %H:%M:%S') newest=$(/sbin/dmesg | /usr/bin/tail -n 1) blocks=$(bad_blocks)
-    (exec "$2" --version >"$said.out" 2>&1 </dev/null) &
-    bounded "$!" 20
-    rc=$? report=
-    [ "$ran" -lt 20 ] || rc=124
-    blocks=$(($(bad_blocks) - blocks))
-    [ "$rc" = 0 ] || report=", crash report $(tool_report "$1")"
+}
+
+tool_logs() {
     /bin/sleep 3
     /usr/bin/log show --info --debug --start "$begun" --style compact --predicate "process == 'amfid' OR $(
         )(process == 'syspolicyd' AND eventMessage CONTAINS '$1') OR (process == 'kernel' AND $(
@@ -746,6 +740,20 @@ tool_note() {
         { lines[++count] = $0 }
         ENVIRON["seen"] != "" && $0 == ENVIRON["seen"] { count = 0 }
         END { for (line = 1; line <= count; line++) print lines[line] }' | /bin/cat - "$said.log" >"$said"
+}
+
+tool_note() {
+    changed=$(/usr/bin/cmp -l "$3" "$2" 2>/dev/null) || [ $? = 1 ] || changed='not read'
+    case $changed in 'not read') ;; *) changed=$(printf '%s' "$changed" | /usr/bin/grep -c .) ;; esac
+    /bin/sleep 2
+    tool_mark
+    (exec "$2" --version >"$said.out" 2>&1 </dev/null) &
+    bounded "$!" 20
+    rc=$? report=
+    [ "$ran" -lt 20 ] || rc=124
+    blocks=$(($(bad_blocks) - blocks))
+    [ "$rc" = 0 ] || report=", crash report $(tool_report "$1")"
+    tool_logs "$1"
     note "tools: $1, bytes changed $changed, rc $rc, log show rc $shown, $(
         /usr/bin/sed -n -e '1s/^.*: line [0-9]*: .*: //' -e 1p "$said.out" | /usr/bin/cut -c 1-40)$report; $(
         tool_says "$rc" "$1" "$blocks" <"$said")"
@@ -764,6 +772,191 @@ tools_notes() {
     tool_note llvm-cxxfilt "$own/llvm-cxxfilt" "$own/llvm-cxxfilt"
     /bin/rm -rf /private/var/db/tb321fu-tools
     /bin/rm -f "$said" "$said.out" "$said.log"
+}
+
+clt_sum() {
+    [ ! -s "$1" ] || /usr/bin/openssl dgst -sha256 -r "$1" 2>/dev/null | /usr/bin/cut -c 1-64
+}
+
+clt_line() {
+    /usr/bin/sed -n 1p "$1" | /usr/bin/sed 's#/Users/[^/ ]*#~#g' | /usr/bin/cut -c "1-$2"
+}
+
+clt_fetch() {
+    told='was there'
+    if [ "$(clt_sum "$held/$1")" != "$3" ]; then
+        (umask 077 && exec /usr/bin/curl -sS -f --proto =https --connect-timeout 20 --max-time 420 -C - -o "$held/$1" \
+            -w '%{http_code} %{size_download} %{speed_download} %{time_total}\n' "$source/$1" \
+            >"$said" 2>&1 </dev/null) &
+        bounded "$!" 430
+        rc=$?
+        if [ "$rc" != 0 ]; then
+            note "clt: $1 not fetched, curl rc $rc, $(clt_line "$said" 120)"
+            [ "$rc" != 33 ] || /bin/rm -f "$held/$1"
+            return 1
+        fi
+        told=$(/usr/bin/awk 'NF == 4 { printf "%d B in %d s, %.1f MB/s", $2, $4, $3 / 1000000 }' "$said")
+    fi
+    sum=$(clt_sum "$held/$1")
+    if [ "$sum" != "$3" ]; then
+        note "clt: $1 is another file, $(/usr/bin/stat -f %z "$held/$1") of $2 B, sha256 $(
+            echo "$sum" | /usr/bin/cut -c 1-16)"
+        /bin/rm -f "$held/$1"
+        return 1
+    fi
+    /usr/sbin/pkgutil --check-signature "$held/$1" >"$said" 2>&1 </dev/null &
+    bounded "$!" 60
+    rc=$? status=$(/usr/bin/sed -n 's/^ *Status: *//p' "$said" | /usr/bin/cut -c 1-80)
+    note "clt: $1, $told, sha256 right, signature rc $rc, ${status:-no status}"
+    [ "$rc" = 0 ]
+}
+
+clt_unpack() {
+    /bin/rm -rf "/private/var/db/tb321fu-clt/${1%.pkg}"
+    /usr/sbin/pkgutil --expand-full "$held/$1" "$held/${1%.pkg}" >"$said" 2>&1 </dev/null &
+    bounded "$!" 300
+    rc=$?
+    [ "$rc" != 0 ] || [ ! -d "$held/${1%.pkg}/Payload/Library/Developer/CommandLineTools" ] || return 0
+    note "clt: $1 not unpacked, rc $rc, $(clt_line "$said" 120)"
+    return 1
+}
+
+clt_install() {
+    /bin/rm -rf /Library/Developer/CommandLineTools.tb321fu /private/var/db/tb321fu-clt/CLTools_Executables \
+        /private/var/db/tb321fu-clt/CLTools_macOSNMOS_SDK
+    room=$(/bin/df -m /private/var | /usr/bin/awk 'NR == 2 { print $4 }')
+    if [ "${room:-0}" -lt 8192 ]; then
+        note "clt: ${room:-no} MiB free, 8192 wanted"
+        return 1
+    fi
+    /bin/mkdir -p -m 700 "$held"
+    until [ -n "$(/usr/sbin/ipconfig getoption en0 lease_time 2>/dev/null)" ]; do
+        if [ "$(($(/bin/date +%s) - boot))" -ge 300 ]; then
+            note 'clt: no lease at 300 s'
+            return 1
+        fi
+        /bin/sleep 2
+    done
+    clt_fetch "$tools" 355046523 79e98a9a124171de68b51f0bad7ae9fef2dd285a556d9ca54a6177db7bb9608e || return 1
+    clt_fetch "$macos" 72008211 c83c0a30f02c70b1b36bc0b82aa8216ae8e0fb51fd768ce09072d7a1d4b356ec || return 1
+    since=$(/bin/date +%s)
+    clt_unpack "$tools" && clt_unpack "$macos" || return 1
+    /bin/mkdir -p /Library/Developer &&
+        /bin/mv "$held/${tools%.pkg}/Payload/Library/Developer/CommandLineTools" "$fresh" &&
+        /bin/mv "$held/${macos%.pkg}/Payload/Library/Developer/CommandLineTools/SDKs" "$fresh/SDKs" &&
+        /bin/ln -s MacOSX27.3.sdk "$fresh/SDKs/MacOSX.sdk" &&
+        echo '27.3 142-28105' >"$fresh/.tb321fu" && /bin/sync
+    rc=$?
+    if [ -e "$clt" ]; then
+        note 'clt: other tools came meanwhile, left as they are'
+        return 1
+    fi
+    [ "$rc" != 0 ] || /bin/mv "$fresh" "$clt" || rc=1
+    note "clt: unpacked, rc $rc, $(/usr/bin/find "$clt" 2>/dev/null | /usr/bin/grep -c .) files, $(
+        /usr/bin/du -sm "$clt" 2>/dev/null | /usr/bin/cut -f 1) MiB, $(($(/bin/date +%s) - since)) s; $(
+        /bin/df -m /private/var | /usr/bin/awk 'NR == 2 { print $4 }') MiB free"
+    [ "$rc" = 0 ] || return 1
+    /bin/rm -rf /private/var/db/tb321fu-clt
+}
+
+clt_run() {
+    label=$1 limit=$2
+    shift 2
+    tool_mark
+    (cd "$work" && exec /bin/launchctl asuser "$user" /usr/bin/sudo -n -H -u "#$user" /usr/bin/time -l "$@" \
+        >"$said.out" 2>&1 </dev/null) &
+    bounded "$!" "$limit"
+    rc=$?
+    if [ "$ran" -ge "$limit" ]; then
+        rc=124
+        /usr/bin/pkill -9 -u "$user" -f "$clt/usr/bin/|$work/"
+    fi
+    blocks=$(($(bad_blocks) - blocks))
+    line=$(clt_line "$said.out" 70)
+    cost=$(/usr/bin/awk -v real="$ran" '$2 == "real" { real = $1 } /maximum resident set size/ { most = $1 }
+        END { printf "%.1f s, %d MiB", real, most / 1048576 }' "$said.out")
+    [ "$rc" != 0 ] || return 0
+    tool_logs "$label"
+    note "clt: $label rc $rc, $cost, $line; $(tool_says "$rc" "$label" "$blocks" <"$said")"
+    return 1
+}
+
+clt_sources() {
+    /bin/rm -rf /Users/Shared/tb321fu-clt
+    /bin/mkdir -m 755 "$work" || return 1
+    printf '%s\n' '#include <stdio.h>' 'int main(void) { printf("clt c %d\n", 6 * 7); return 0; }' >"$work/clt.c"
+    printf '%s\n' 'import Foundation' 'print("clt swift \(6 * 7), \(ProcessInfo.processInfo.processorCount) cores")' \
+        >"$work/clt.swift"
+    printf '%s\n' 'int clt_ios(int value) { return value * 7; }' >"$work/ios.c"
+    /usr/sbin/chown "$user" "$work"
+}
+
+clt_steps() {
+    /usr/bin/xcode-select -p >"$said" 2>&1
+    if [ "$(/bin/cat "$said")" != "$clt" ]; then
+        note "clt: xcode-select says $(clt_line "$said" 120)"
+        return 1
+    fi
+    clt_run clang 60 "$clt/usr/bin/clang" --version || return 1
+    clang=$line
+    clt_run swift-frontend 90 "$clt/usr/bin/swiftc" --version || return 1
+    note "clt: path right, $clang, $line"
+    clt_run clang 60 "$clt/usr/bin/clang" -isysroot "$sdk" -O2 -o clt-c clt.c || return 1
+    built=$cost
+    clt_run clt-c 20 "$work/clt-c" || return 1
+    note "clt: c built in $built, says $line"
+    [ "$line" = 'clt c 42' ] || return 1
+    clt_run swift-frontend 240 "$clt/usr/bin/swiftc" -sdk "$sdk" -O -module-cache-path "$work/cache" -o clt-swift \
+        clt.swift || return 1
+    built=$cost
+    clt_run clt-swift 30 "$work/clt-swift" || return 1
+    note "clt: swift built in $built, says $line"
+    case $line in 'clt swift 42, '*) ;; *) return 1 ;; esac
+    clt_run clang 60 "$clt/usr/bin/clang" -target arm64-apple-ios15.0 -ffreestanding -O2 -c -o ios.o ios.c || return 1
+    clt_run vtool 20 "$clt/usr/bin/vtool" -show-build ios.o || return 1
+    platform=$(/usr/bin/sed -n 's/^ *platform //p' "$said.out" | /usr/bin/sed -n 1p)
+    note "clt: object for ios, platform ${platform:-not read}"
+    [ "$platform" = IOS ]
+}
+
+clt_notes() {
+    clt=/Library/Developer/CommandLineTools fresh=/Library/Developer/CommandLineTools.tb321fu
+    held=/private/var/db/tb321fu-clt said=/private/var/db/tb321fu-clt-said work=/Users/Shared/tb321fu-clt
+    tools=CLTools_Executables.pkg macos=CLTools_macOSNMOS_SDK.pkg sdk=$clt/SDKs/MacOSX27.3.sdk
+    source=https://swcdn.apple.com/content/downloads/08/36/142-28105-A_F0FG4R1Z8A/izhlhjech0hbdntjjczgxtbxekul3hbw4l
+    (umask 077 && : >"$said")
+    wait_until 130
+    ready=
+    if [ -s "$clt/.tb321fu" ]; then
+        note "clt: $(/usr/bin/sed -n 1p "$clt/.tb321fu") is there from an earlier start"
+        /bin/rm -rf /private/var/db/tb321fu-clt
+        ready=yes
+    elif [ -e "$clt" ]; then
+        note 'clt: other tools are there, left as they are'
+        /bin/rm -rf /Library/Developer/CommandLineTools.tb321fu /private/var/db/tb321fu-clt
+    else
+        case $arguments in
+        *" tb321fu-wifi=8 "*) if clt_install; then ready=yes; fi ;;
+        *) note 'clt: not there, and this start has no network' ;;
+        esac
+    fi
+    passed=no user=$(/usr/bin/stat -f %u /dev/console)
+    case $user in
+    '' | 0 | *[!0-9]*)
+        note 'clt: nobody is logged in, nothing is built'
+        ready=
+        ;;
+    esac
+    if [ -n "$ready" ]; then
+        if clt_sources && clt_steps; then passed=yes; fi
+        /bin/rm -rf /Users/Shared/tb321fu-clt
+    fi
+    /bin/rm -f "$said" "$said.out" "$said.log"
+    note "clt: all steps pass: $passed, at $(($(/bin/date +%s) - boot)) s"
+    case $arguments in *" tb321fu-wifi=8 "*) wait_until 560 ;; esac
+    /bin/sleep 60
+    say 'the tools are done, shutdown -r now'
+    /sbin/shutdown -r now
 }
 
 load_notes() {
@@ -1841,7 +2034,7 @@ elif [ -z "$noted" ]; then
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-desk-end=1 "*) desk_end & ;; esac
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
-    case $arguments in *" tb321fu-tools=1 "*) tools_notes & ;; esac
+    case $arguments in *" tb321fu-tools=1 "*) tools_notes & ;; *" tb321fu-tools=2 "*) clt_notes & ;; esac
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &

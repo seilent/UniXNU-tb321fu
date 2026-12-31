@@ -1651,7 +1651,7 @@ With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart
 which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
-`tb321fu-desk-end=1` and `tb321fu-tools=1` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
+`tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
 (Kernel). 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and 7y-restart
 with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console).
 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with
@@ -1797,11 +1797,11 @@ bypass, five of refused launches, up to 18 of processes that ended (Kernel), thr
 waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81 in a boot that ends at 780 s and fewer
 with `tb321fu-load=1`, up to 12 more when launchd started that job again, 24 more with `tb321fu-desk-end=1`, 21 more
 with `tb321fu-dock=1`, up to 13 more with `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with
-`tb321fu-tools=1`, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and with `tb321fu-long=`
-18 of the job in place of the 86, or up to 115 with `tb321fu-wifi=8`, which the log window's slots repeat as `[note]`
-rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the mode list, that
-copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with
-this boot's session id. The report prints printable ASCII only.
+`tb321fu-tools=1`, up to 8 more with 2, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and
+with `tb321fu-long=` 18 of the job in place of the 86, or up to 115 with `tb321fu-wifi=8`, which the log window's slots
+repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the
+mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501
+that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -2028,11 +2028,23 @@ stopped after 20 s, the first line of its output, the reason in a crash report, 
 constraints wrote, and the line that names the refusal, or the first one. A program that starts at the same moment can
 write such a line too, so a refusal whose line does not name the program says that. An image for this argument needs
 `fb-turn` and `tb321fu-tour=3` and takes `tour/tools.txt` as its `wide.txt`, which takes two pictures and touches
-nothing. The job restarts at 460 s. With `uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of
-uptime on and a line every 5 s from 2400 s on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or
-5 it restarts or shuts down at 780 s, with 6 it restarts at 1570 s, when the menu of the test script did not. With
-`tb321fu-long=` it restarts at that time. The package run checks that the job does nothing without one of those
-arguments.
+nothing. The job restarts at 460 s. With `tb321fu-tools=2` the job brings Apple's Command Line Tools onto Data and
+builds with them. With `tb321fu-wifi=8`, and as long as they are not there, it asks for 8 GiB of free space, waits for a
+lease until 300 s of uptime and fetches two of the nine packages of product 142-28105 with `curl` from Apple's server:
+`CLTools_Executables.pkg` and `CLTools_macOSNMOS_SDK.pkg`, the SDK of macOS 27.3, 427 MB together. Both have to have the
+SHA-256 in the script and a signature `pkgutil` accepts. A fetch that stopped goes on in the next start. `pkgutil
+--expand-full` unpacks them, no installer runs, and the result moves to `/Library/Developer/CommandLineTools` in one
+step, about 2.5 GiB. The tools stay on Data for the starts after this one, which need no network. Tools that came
+another way are left as they are and not used. As the logged in user the job then asks for the versions, builds and runs
+a C program and a Swift program that uses Foundation, and compiles a C file for iOS 15, for which no SDK is needed. With
+nobody logged in nothing is built. Each step gives one note, with the seconds and the largest memory of a build. A step
+that fails gives the return code and who refused the program, as above, and ends the test. The last note says whether
+all steps passed. The job restarts a minute later, with `tb321fu-wifi=8` not before 620 s, so that the counts of the
+network come first, and at 1080 s at the latest. An image for it takes `tour/tools.txt` as its `wide.txt` too. With
+`uefi-watchdog-hang=` it writes 8 GiB to Data over and over from 1200 s of uptime on and a line every 5 s from 2400 s
+on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 it restarts or shuts down at 780 s, with
+6 it restarts at 1570 s, when the menu of the test script did not. With `tb321fu-long=` it restarts at that time. The
+package run checks that the job does nothing without one of those arguments.
 
 With `tb321fu-wifi=8` and without `tb321fu-load=1` the job also reads from macOS's own log how much each program moved,
 once after the ask for a check at 180 s for an earlier start, and once after the count of downloads at 290 s for this

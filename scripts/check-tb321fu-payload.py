@@ -77,7 +77,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-xprotect': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-long': (('3600', '4500'), KEPT_STAGES[2:3]),
-            'tb321fu-tools': (('1',), KEPT_STAGES[2:3]),
+            'tb321fu-tools': (('1', '2'), KEPT_STAGES[2:3]),
             'tb321fu-repeat-tlbi': (('0',), KEPT_STAGES),
             'tb321fu-kernel-bypass': (('1',), KEPT_STAGES),
             'tb321fu-l3': (('0', '1'), HOLD_STAGES),
