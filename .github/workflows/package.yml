@@ -442,10 +442,11 @@ jobs:
               (right if stage in check.KEPT_STAGES else wrong).append({**given, 'tb321fu-dock': '1'})
               wrong.append({**given, 'tb321fu-dock': '0'})
               for name, value, other in (('tb321fu-stress', '1', '0'), ('tb321fu-repeat-tlbi', '0', '1'),
-                                         ('tb321fu-memory-test', '1', '0'), ('tb321fu-kernel-bypass', '1', '0'),
-                                         ('tb321fu-take', '1', '0')):
+                                         ('tb321fu-memory-test', '1', '0'), ('tb321fu-kernel-bypass', '1', '0')):
                   (right if stage in check.KEPT_STAGES else wrong).append({**given, name: value})
                   wrong.append({**given, name: other})
+              (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-take': '1'})
+              wrong.append({**given, 'tb321fu-take': '0'})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-desk-end': '1'})
@@ -837,7 +838,7 @@ jobs:
           blobs['routine with Wi-Fi firmware'] = (*plain, 'firmware', wireless)
           blobs['routine with Wi-Fi firmware and no awake job'] = (*agents, 'firmware', wireless)
           line = 'from="192.168.7.7",restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI' + 'k' * 43 + '\n'
-          logins = {'a login key': (line, 0o644), 'a login key at mode 600': (line, 0o600),
+          logins = {'a login key': (line, 0o644), 'a login key at mode 755': (line, 0o755),
                     'a login key for any address': (line.split(',', 1)[1], 0o644),
                     'a login key for a public address': (line.replace('192.168.7.7', '8.8.8.8'), 0o644),
                     'a login key for a test network': (line.replace('192.168.7.7', '192.0.2.7'), 0o644),

@@ -1675,19 +1675,19 @@ and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y
 or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none
 of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and
 `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs the load program (USB
-console), and `autoreset=2400`, and it runs no log stream. All six may carry `fb-half-keep=0`, `fb-half-grid=0`,
-`tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also
-the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and
-`tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1`, `tb321fu-kernel-bypass=1` and `tb321fu-take=1` (Kernel), and all six
-carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their
-firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages
-start from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at
-every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the
-payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the
-job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt`
-and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
-(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
-`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+console), and `autoreset=2400`, and it runs no log stream. All six may carry `tb321fu-take=1` (Kernel),
+`fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
+`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
+`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
+(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
+`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
+other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
+tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
+could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
+7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
+`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
+and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
+builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
