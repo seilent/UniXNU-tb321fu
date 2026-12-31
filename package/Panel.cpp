@@ -37,10 +37,11 @@ static panel::Plan plan;
 static panel::Signs signs;
 static IOLock *sleeper;
 static uint64_t buffers[2], grants, shownTime, longestWait, longestLatch, waits, switches, spread[kSpread];
-static uint64_t looks[2], wrong[2], copies, compared, uncompared, stale, compareTime, held, longestHold, edges;
+static uint64_t looks[2], wrong[2], copies, comparedAt, compared, uncompared, stale, compareTime, held, longestHold;
+static uint64_t edges;
 static uint32_t flip, span, shown, single, target, shownAt, firstAt, stay, lastLine, lines, refreshUs, compare,
     faultWord, eventsWord;
-static bool two, pending, signing, hashed, counts, stopped;
+static bool two, pending, signing, hashed, stopped;
 
 static uint32_t linkRead(uint32_t link, uint32_t offset)
 {
@@ -143,20 +144,6 @@ static void controlsRead(void)
     printf("tb321fu panel: events %08x\n", eventsWord);
 }
 
-static void countersStart(void)
-{
-    for (uint32_t i = 0; i < panel::kLinks; i++) {
-        const uint32_t before = reads.link[i].counting;
-        if ((before & panel::kCounts) != panel::kCounts) {
-            linkWrite(i, panel::kCounting, panel::kCounts);
-            barrier();
-            IOSleep(kSteadyMs);
-            reads.link[i].counting = linkRead(i, panel::kCounting);
-            printf("tb321fu panel: link %u counters were off, %x, now %x\n", i + 1, before, reads.link[i].counting);
-        }
-    }
-}
-
 static uint32_t bankWord(uint32_t offset)
 {
     const uint32_t pages = 1u << (((mmioRead(smmu, 0x24) >> 28) & 7) + 1);
@@ -203,8 +190,24 @@ static uint64_t refreshPlace(uint64_t *when)
     return (uint64_t)frame * lines + line;
 }
 
+static void countersRead(uint32_t (&frames)[panel::kLinks])
+{
+    uint32_t line[panel::kLinks];
+    for (uint32_t i = 0; i < panel::kLinks; i++) {
+        frames[i] = linkRead(i, panel::kFrames);
+        line[i] = linkRead(i, panel::kLine);
+    }
+    IODelay(1000);
+    for (uint32_t i = 0; i < panel::kLinks; i++) {
+        reads.link[i].moves = reads.link[i].moves || linkRead(i, panel::kLine) != line[i];
+    }
+    printf("tb321fu panel: links at frame %u %u line %u %u\n", frames[0], frames[1], line[0], line[1]);
+}
+
 static void rateRead(void)
 {
+    uint32_t before[panel::kLinks] = {}, after[panel::kLinks] = {};
+    countersRead(before);
     const uint32_t across = reads.link[0].across >> 16;
     lines = across ? reads.link[0].down / across : 0;
     uint64_t begun = 0, ended = 0;
@@ -213,15 +216,20 @@ static void rateRead(void)
     IOSleep(1000);
     reads.half[1] = hashOf(buffers[1]);
     const uint64_t last = refreshPlace(&ended), passed = microseconds(ended - begun);
+    countersRead(after);
+    for (uint32_t i = 0; i < panel::kLinks; i++) {
+        reads.link[i].passed = after[i] - before[i];
+    }
     if (lines && passed && last > first) {
         reads.milliHertz = (uint32_t)((last - first) * 1000000000ULL / (passed * lines));
         refreshUs = reads.milliHertz ? 1000000000U / reads.milliHertz : 0;
     }
     stay = panel::stayFor(reads.milliHertz);
     lastLine = panel::lastLine(reads.link);
-    printf("tb321fu panel: %u lines a refresh, %u mHz over %llu us, free half %016llx then %016llx\n", lines,
-           reads.milliHertz, (unsigned long long)passed, (unsigned long long)reads.half[0],
-           (unsigned long long)reads.half[1]);
+    printf("tb321fu panel: %u lines a refresh, %u mHz over %llu us, links passed %u %u refreshes, lines move %u %u, "
+           "last line %u, free half %016llx then %016llx\n", lines, reads.milliHertz, (unsigned long long)passed,
+           reads.link[0].passed, reads.link[1].passed, reads.link[0].moves, reads.link[1].moves, lastLine,
+           (unsigned long long)reads.half[0], (unsigned long long)reads.half[1]);
 }
 
 static bool readAll(void)
@@ -243,15 +251,12 @@ static bool readAll(void)
         printf("tb321fu panel: a display clock or its power is off, the display is not read\n");
         return false;
     }
-    if (!bankRead() || !mapWindow(display, kDisplay, kDisplayBytes, flip == 2 || counts)) {
+    if (!bankRead() || !mapWindow(display, kDisplay, kDisplayBytes, flip == 2)) {
         printf("tb321fu panel: display not read\n");
         return false;
     }
     pipesRead();
     controlsRead();
-    if (counts) {
-        countersStart();
-    }
     rateRead();
     return true;
 }
@@ -276,13 +281,18 @@ static bool halfMap(uint64_t physical)
     return true;
 }
 
-static void sourcesWrite(uint32_t buffer)
+static void addressesWrite(uint32_t buffer)
 {
     const uint32_t base = buffer ? wanted.other : wanted.first;
     for (uint32_t i = 0; i < plan.count; i++) {
         mmioWrite(display, plan.registers[i].offset, base + plan.registers[i].add);
     }
     barrier();
+}
+
+static void sourcesWrite(uint32_t buffer)
+{
+    addressesWrite(buffer);
     mmioWrite(display, plan.flush, plan.mask);
     barrier();
 }
@@ -355,14 +365,20 @@ static void show(uint32_t buffer)
     __atomic_store_n(&native_tb321fu_panel[0], buffers[buffer], __ATOMIC_RELEASE);
 }
 
-static void signsStart(void)
+static bool signsStart(uint32_t (&before)[panel::kLinks])
 {
+    bool on = true;
     for (uint32_t i = 0; i < panel::kLinks; i++) {
+        before[i] = linkRead(i, panel::kSignControl);
         linkWrite(i, panel::kSignControl, panel::kSignClear);
         barrier();
         linkWrite(i, panel::kSignControl, panel::kSignRun);
+        barrier();
+        const uint32_t control = linkRead(i, panel::kSignControl);
+        printf("tb321fu panel: signature control of link %u now %08x\n", i + 1, control);
+        on = on && (control & panel::kSignOn);
     }
-    barrier();
+    return on;
 }
 
 static bool signsRead(uint32_t &frame, uint32_t (&sign)[panel::kLinks])
@@ -444,6 +460,9 @@ static const char *followed(uint32_t buffer, uint32_t changes, uint32_t (&sign)[
             return "the switch did not latch";
         }
     }
+    if (!turn.refreshes) {
+        return "no signature follows";
+    }
     sign[0] = turn.sign[0];
     sign[1] = turn.sign[1];
     printf("tb321fu panel: signature %08x %08x then %08x %08x, buffer %u, changes %u %u at refresh %u %u of %u, "
@@ -463,18 +482,26 @@ static void markRow(void)
     barrier();
 }
 
-static const char *panelSeen(void)
+static const char *signsFault(uint32_t (&still)[panel::kLinks], uint32_t (&before)[panel::kLinks])
 {
-    uint32_t frame = 0, still[panel::kLinks] = {}, marked[panel::kLinks] = {}, back[panel::kLinks] = {};
-    signsStart();
+    if (!signsStart(before)) {
+        return "the signature control does not take the write";
+    }
     IOSleep(kSteadyMs);
-    if (!signsWait(frame, still)) {
-        return "no signature comes";
+    const char *fault = nullptr;
+    for (uint32_t i = 0; i < kTries; i++) {
+        fault = followed(0, 0, still);
+        if (!fault || strcmp(fault, "a refresh was missed")) {
+            break;
+        }
     }
-    const char *fault = followed(0, 0, still);
-    if (!fault) {
-        fault = followed(1, 1, marked);
-    }
+    return fault;
+}
+
+static const char *panelSeen(const uint32_t (&still)[panel::kLinks])
+{
+    uint32_t marked[panel::kLinks] = {}, back[panel::kLinks] = {};
+    const char *fault = followed(1, 1, marked);
     if (!fault && (!panelReads(1) || panelReads(0))) {
         fault = "the panel reads another buffer";
     }
@@ -502,17 +529,40 @@ static const char *rehearse(void)
         to[i] = from[i];
     }
     barrier();
+    const bool proof = signing;
+    if (plan.reads) {
+        addressesWrite(1);
+        IOSleep(kSteadyMs);
+        plan.reads = panelReads(0) && !panelReads(1);
+        addressesWrite(0);
+        printf("tb321fu panel: the address read %s before the flush\n", plan.reads ? "stays" : "changes");
+    }
     const char *fault = nullptr;
+    uint32_t still[panel::kLinks] = {}, control[panel::kLinks] = {};
+    if (signing) {
+        fault = signsFault(still, control);
+        if (fault) {
+            printf("tb321fu panel: signature not usable, %s\n", fault);
+            for (uint32_t i = 0; i < panel::kLinks; i++) {
+                linkWrite(i, panel::kSignControl, control[i]);
+            }
+            signing = false;
+        }
+    }
+    if (proof && !signing && !plan.reads) {
+        return "nothing shows what the panel reads";
+    }
     if (signing) {
         markRow();
         for (uint32_t i = 0; i < kTries; i++) {
-            fault = panelSeen();
+            fault = panelSeen(still);
             if (!fault || strcmp(fault, "a refresh was missed")) {
                 break;
             }
             if (!switched(0)) {
                 return "the switch did not latch";
             }
+            IOSleep(kSteadyMs);
         }
         if (fault) {
             return fault;
@@ -619,7 +669,11 @@ void native_legacy_panel_show(const volatile bool *ending)
 
 bool native_legacy_panel_due(void)
 {
-    return two && compare && ++copies % compare == 0;
+    if (!two || !panel::compareDue(++copies - comparedAt, compare, target, compared)) {
+        return false;
+    }
+    comparedAt = copies;
+    return true;
 }
 
 void native_legacy_panel_compare(const void *made, const volatile void *panel, uint64_t length, uint64_t rowBytes)
@@ -629,10 +683,12 @@ void native_legacy_panel_compare(const void *made, const volatile void *panel, u
         return;
     }
     const uint64_t begun = mach_absolute_time();
+    const uint64_t rows = length / rowBytes, part = compared % panel::kParts, pairs = rowBytes / sizeof(uint64_t);
+    const uint64_t from = part * rows / panel::kParts * pairs, end = (part + 1) * rows / panel::kParts * pairs;
     const uint64_t *want = static_cast<const uint64_t *>(made);
     const volatile uint64_t *have = static_cast<const volatile uint64_t *>(panel);
     uint64_t differ = 0, first = 0;
-    for (uint64_t i = 0; i < length / sizeof(*want); i++) {
+    for (uint64_t i = from; i < end; i++) {
         if ((have[i] ^ want[i]) & kColors) {
             first = differ ? first : i;
             differ++;
@@ -651,7 +707,6 @@ void native_legacy_panel_compare(const void *made, const volatile void *panel, u
 void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t height)
 {
     flip = argument("fb-flip");
-    counts = argument("fb-flip-count") == 1;
     if (!flip || display.base) {
         return;
     }
@@ -745,7 +800,7 @@ void native_tb321fu_panel_report(void)
                (unsigned long long)signs.missed, (unsigned long long)signs.pairs, (unsigned long long)signs.changes,
                (unsigned long long)signs.loose[0], (unsigned long long)signs.loose[1]);
     } else {
-        printf("tb321fu panel: signature, off\n");
+        printf("tb321fu panel: signature, %s\n", argument("fb-flip-sign") == 1 ? "not usable" : "off");
     }
     if (__atomic_load_n(&stopped, __ATOMIC_ACQUIRE)) {
         return;

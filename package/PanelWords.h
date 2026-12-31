@@ -18,12 +18,13 @@ static const uint32_t kFlush = 0x18, kLinksOn = 0xf4, kFetchOn = 0xfc;
 static const uint32_t kConfig = 0x4, kAcross = 0x8, kDown = 0xc, kCounting = 0xa8, kFrames = 0xac, kLine = 0xb0,
                       kFetchFrom = 0x170, kSignControl = 0x180, kSign = 0x184, kRunning = 0x26c;
 static const uint32_t kEvents = 0x14, kEventsClear = 0x18, kLinkEvents = 15u << 26, kUnderruns = 1u << 26 | 1u << 28;
-static const uint32_t kCounts = 3;
+static const uint32_t kParts = 16;
 static const uint32_t kLinkBits = 1u << 1 | 1u << 2, kSecondRect = 1u << 1;
 static const uint32_t kRegion = 0xd5100000, kRegionBytes = 0x2b00000;
 static const uint32_t kClockOff = 1u << 31, kGated = 1u << 0 | 1u << 1, kPowerOn = 1u << 31, kTranslates = 1u << 0;
 static const uint32_t kStream = 0x1c00, kValid = 1u << 31;
-static const uint32_t kSignClear = 1u << 10, kSignRun = 1u << 31 | 1u << 24 | 1u << 8 | 1u, kSignReady = 1u << 9;
+static const uint32_t kSignClear = 1u << 10, kSignRun = 1u << 31 | 1u << 24 | 1u << 8 | 1u,
+                      kSignReady = 1u << 9, kSignOn = 1u << 8;
 static const uint32_t kLineFrom = 200, kLineTo = 2500, kOpenFor = 3, kSettle = 8, kGuard = 60,
                       kSteadyMilliHertz = 60000;
 
@@ -46,7 +47,8 @@ static const Place kRectPlace[kPipes] = {{3, 0, 15, 0}, {3, 4, 15, 0}, {3, 8, 15
                                          {2, 12, 15, 0}, {2, 16, 15, 0}, {2, 20, 15, 0}, {4, 8, 15, 0}, {4, 12, 15, 0}};
 
 struct Link {
-    uint32_t config, across, down, counting, running, fetchFrom;
+    uint32_t config, across, down, counting, running, fetchFrom, passed;
+    bool moves;
 };
 
 struct Bank {
@@ -133,7 +135,8 @@ static inline uint32_t lastLine(const Link &link)
 {
     const uint32_t across = link.across >> 16, lines = across ? link.down / across : 0;
     const uint32_t fetch = across && link.config >> 31 ? link.fetchFrom / across : lines;
-    const uint32_t end = fetch < lines ? fetch : lines;
+    const uint32_t known = fetch && (fetch < lines || !(link.config >> 31)) ? fetch : kLineTo + kGuard;
+    const uint32_t end = known < lines ? known : lines;
     return end > kGuard ? end - kGuard : 0;
 }
 
@@ -143,11 +146,14 @@ static inline const char *linkFault(const Link (&link)[kLinks])
         if (!(one.running & 1)) {
             return "a link does not run";
         }
-        if ((one.counting & kCounts) != kCounts) {
+        if (!one.passed || !one.moves) {
             return "a link does not count its refreshes";
         }
         if (one.across != link[0].across || one.down != link[0].down) {
             return "the links differ in their times";
+        }
+        if (one.passed + 1 - link[0].passed > 2) {
+            return "the links differ in their refreshes";
         }
         if (!(one.across >> 16) || (one.down / (one.across >> 16)) <= kLineTo) {
             return "the lines of a refresh are too few";
@@ -243,6 +249,11 @@ static inline const char *judge(const Reads &reads, const Wanted &wanted, Plan &
         return "the free half changes";
     }
     return nullptr;
+}
+
+static inline bool compareDue(uint64_t since, uint32_t every, uint32_t buffer, uint64_t compared)
+{
+    return every && since >= every && buffer == compared / kParts % 2;
 }
 
 static inline bool freed(uint32_t flush, uint32_t mask, uint32_t frames, uint32_t shownAt)

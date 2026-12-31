@@ -12,7 +12,7 @@ static panel::Reads lit ()
 {
   panel::Reads reads = {};
   reads.bank = {true, 3, 0x80021c00, 3, 0x10000, 0xe0, 0};
-  for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 3, 1, 0};
+  for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 0, 1, 0, 184, true};
   reads.control[0].links = 6;
   reads.milliHertz = 120004;
   reads.half[0] = reads.half[1] = 7;
@@ -104,6 +104,11 @@ static void plans ()
   reads.milliHertz = 165010;
   assert (!panel::judge (reads, kWanted, plan));
   reads = whole ();
+  reads.link[1].passed++;
+  assert (!panel::judge (reads, kWanted, plan));
+  reads.link[1].passed -= 2;
+  assert (!panel::judge (reads, kWanted, plan));
+  reads = whole ();
   reads.pipe[7] = pipe (kWanted.first, 1600, 0);
   assert (!panel::judge (reads, kWanted, plan) && plan.lit == 1);
   reads.control[0].stage[2][2] = 2u << 4;
@@ -123,6 +128,29 @@ static void plans ()
   assert (!panel::judge (reads, kWanted, plan) && plan.flush == 0x17018);
 }
 
+static void measured ()
+{
+  panel::Reads reads = {};
+  reads.bank = {true, 3, 0x80021c00, 0x00000003, 0x0001f000, 0x000000e0, 0x00000400};
+  for (panel::Link &link : reads.link) link = {0x80800000, 0x02700014, 0x001b22e0, 0, 1, 0, 184, true};
+  reads.control[0].links = 0x00000006;
+  reads.control[0].fetch = 0x00030000;
+  reads.control[0].stage[0][0] = reads.control[0].stage[1][0] = 0x0100002d;
+  for (uint32_t i = 0; i < 2; i++) {
+    reads.pipe[i] = pipe (0xd5100000, 0x320, i * 0x320);
+    reads.pipe[i].format = 0x000237ff;
+  }
+  reads.milliHertz = 119999;
+  reads.half[0] = reads.half[1] = 0x8485e2b59d732325;
+  panel::Plan plan;
+  assert (!panel::judge (reads, kWanted, plan));
+  assert (plan.count == 2 && plan.flush == 0x15018 && plan.mask == 3 && plan.lit == 3 && plan.reads);
+  assert (plan.registers[0].offset == 0x4014 && !plan.registers[0].add && plan.registers[0].reading == 0x40a4);
+  assert (plan.registers[1].offset == 0x6014 && !plan.registers[1].add && plan.registers[1].reading == 0x60a4);
+  assert (panel::lastLine (reads.link) == 2500 && panel::stayFor (reads.milliHertz) == 2);
+  assert (panel::clocksRun (0x80000003, 0xf822f800, 1, 1));
+}
+
 static void refusals ()
 {
   using panel::Reads;
@@ -130,8 +158,11 @@ static void refusals ()
   broken ("the display's stream goes to no bank", [] (Reads &r) { r.bank.route = 1u << 16; });
   broken ("the display's bank translates", [] (Reads &r) { r.bank.control |= 1; });
   broken ("a link does not run", [] (Reads &r) { r.link[1].running = 0; });
-  broken ("a link does not count its refreshes", [] (Reads &r) { r.link[0].counting = 0; });
+  broken ("a link does not count its refreshes", [] (Reads &r) { r.link[1].passed = 0; });
+  broken ("a link does not count its refreshes", [] (Reads &r) { r.link[0].moves = false; });
   broken ("the links differ in their times", [] (Reads &r) { r.link[1].down++; });
+  broken ("the links differ in their refreshes", [] (Reads &r) { r.link[1].passed += 2; });
+  broken ("the links differ in their refreshes", [] (Reads &r) { r.link[1].passed -= 2; });
   broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].down = r.link[1].down = 2500 * kAcross; });
   broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].across = r.link[1].across = 0; });
   broken ("a refresh leaves too little time for a switch", [] (Reads &r) {
@@ -267,17 +298,40 @@ static void stays ()
   link.fetchFrom = 2826 * kAcross + 1;
   assert (panel::lastLine (link) == 2766);
   assert (!panel::lastLine (panel::Link ()));
+  panel::Link early = link;
+  early.fetchFrom = 0;
+  assert (panel::lastLine (early) == 2500);
+  early.fetchFrom = ~0u;
+  assert (panel::lastLine (early) == 2500);
   panel::Reads reads = lit ();
   assert (panel::lastLine (reads.link) == kLines - 60);
   reads.link[1] = link;
   assert (panel::lastLine (reads.link) == 2766);
 }
 
+static void compares ()
+{
+  uint32_t seen[2][panel::kParts] = {}, buffer = 1;
+  uint64_t compared = 0, at = 0, copy = 0;
+  while (compared < 2 * panel::kParts) {
+    copy++;
+    if (copy % 97) buffer = 1 - buffer;
+    if (!panel::compareDue (copy - at, 64, buffer, compared)) continue;
+    assert (copy - at >= 64 && copy - at <= 66);
+    at = copy;
+    seen[buffer][compared++ % panel::kParts]++;
+  }
+  for (auto &parts : seen) for (uint32_t times : parts) assert (times == 1);
+  assert (!panel::compareDue (64, 0, 0, 0) && !panel::compareDue (63, 64, 0, 0) && !panel::compareDue (64, 64, 1, 0));
+}
+
 int main ()
 {
+  compares ();
   turns ();
   stays ();
   plans ();
+  measured ();
   refusals ();
   signatures ();
   assert (panel::clocksRun (1, 1u << 31, 1, 1) && !panel::clocksRun (1u << 31, 1u << 31, 1, 1));
