@@ -16,15 +16,16 @@ static const uint32_t kSize = 0x0, kPlace = 0x8, kOutSize = 0xc, kOutPlace = 0x1
                       kSecondSize = 0x16c, kRects = 0x170, kSecondFormat = 0x174;
 static const uint32_t kFlush = 0x18, kLinksOn = 0xf4, kFetchOn = 0xfc;
 static const uint32_t kConfig = 0x4, kAcross = 0x8, kDown = 0xc, kCounting = 0xa8, kFrames = 0xac, kLine = 0xb0,
-                      kSignControl = 0x180, kSign = 0x184, kRunning = 0x26c;
-static const uint32_t kEvents = 0x14, kUnderruns = 1u << 26 | 1u << 28;
+                      kFetchFrom = 0x170, kSignControl = 0x180, kSign = 0x184, kRunning = 0x26c;
+static const uint32_t kEvents = 0x14, kEventsClear = 0x18, kLinkEvents = 15u << 26, kUnderruns = 1u << 26 | 1u << 28;
 static const uint32_t kCounts = 3;
 static const uint32_t kLinkBits = 1u << 1 | 1u << 2, kSecondRect = 1u << 1;
 static const uint32_t kRegion = 0xd5100000, kRegionBytes = 0x2b00000;
 static const uint32_t kClockOff = 1u << 31, kGated = 1u << 0 | 1u << 1, kPowerOn = 1u << 31, kTranslates = 1u << 0;
 static const uint32_t kStream = 0x1c00, kValid = 1u << 31;
 static const uint32_t kSignClear = 1u << 10, kSignRun = 1u << 31 | 1u << 24 | 1u << 8 | 1u, kSignReady = 1u << 9;
-static const uint32_t kLineFrom = 200, kLineTo = 2500, kOpenFor = 3, kSettle = 8;
+static const uint32_t kLineFrom = 200, kLineTo = 2500, kOpenFor = 3, kSettle = 8, kGuard = 60,
+                      kSteadyMilliHertz = 60000;
 
 struct Pipe {
     uint32_t source, second, stride, format, size, place, outSize, outPlace, rects, secondSize, secondPlace,
@@ -45,7 +46,7 @@ static const Place kRectPlace[kPipes] = {{3, 0, 15, 0}, {3, 4, 15, 0}, {3, 8, 15
                                          {2, 12, 15, 0}, {2, 16, 15, 0}, {2, 20, 15, 0}, {4, 8, 15, 0}, {4, 12, 15, 0}};
 
 struct Link {
-    uint32_t config, across, down, counting, running;
+    uint32_t config, across, down, counting, running, fetchFrom;
 };
 
 struct Bank {
@@ -128,6 +129,14 @@ static inline const char *rateFault(uint32_t milliHertz)
     return known ? nullptr : "the refresh rate is neither 120 nor 165 Hz";
 }
 
+static inline uint32_t lastLine(const Link &link)
+{
+    const uint32_t across = link.across >> 16, lines = across ? link.down / across : 0;
+    const uint32_t fetch = across && link.config >> 31 ? link.fetchFrom / across : lines;
+    const uint32_t end = fetch < lines ? fetch : lines;
+    return end > kGuard ? end - kGuard : 0;
+}
+
 static inline const char *linkFault(const Link (&link)[kLinks])
 {
     for (const Link &one : link) {
@@ -142,6 +151,9 @@ static inline const char *linkFault(const Link (&link)[kLinks])
         }
         if (!(one.across >> 16) || (one.down / (one.across >> 16)) <= kLineTo) {
             return "the lines of a refresh are too few";
+        }
+        if (lastLine(one) < kLineTo) {
+            return "a refresh leaves too little time for a switch";
         }
     }
     return nullptr;
@@ -243,16 +255,64 @@ static inline bool oneBuffer(uint32_t seconds, uint32_t span)
     return span && !(seconds / span & 1);
 }
 
+static inline uint32_t lastLine(const Link (&link)[kLinks])
+{
+    const uint32_t one = lastLine(link[0]), other = lastLine(link[1]);
+    return one < other ? one : other;
+}
+
+static inline uint32_t stayFor(uint32_t milliHertz)
+{
+    return (milliHertz + kSteadyMilliHertz / 2) / kSteadyMilliHertz;
+}
+
+static inline bool stayed(uint32_t frame, uint32_t firstAt, uint32_t stay)
+{
+    return frame + 1 - firstAt >= stay;
+}
+
 static inline uint32_t untilRefresh(uint32_t line, uint32_t lines, uint32_t refreshUs)
 {
     const uint32_t left = line < lines ? (uint32_t)((uint64_t)(lines - line) * refreshUs / lines) : 0;
     return left < 100 ? 100 : left > 2000 ? 2000 : left;
 }
 
+struct Turn {
+    uint32_t frame, refreshes, missed, sign[kLinks], changes[kLinks], at[kLinks];
+};
+
+static inline void turnStep(Turn &turn, uint32_t frame, const uint32_t (&sign)[kLinks])
+{
+    if (frame == turn.frame) {
+        return;
+    }
+    turn.refreshes++;
+    turn.missed += frame - turn.frame - 1;
+    turn.frame = frame;
+    for (uint32_t i = 0; i < kLinks; i++) {
+        if (sign[i] != turn.sign[i]) {
+            turn.sign[i] = sign[i];
+            turn.changes[i]++;
+            turn.at[i] = frame;
+        }
+    }
+}
+
+static inline const char *turnFault(const Turn &turn, uint32_t changes)
+{
+    if (turn.missed) {
+        return "a refresh was missed";
+    }
+    if (turn.changes[0] != changes || turn.changes[1] != changes) {
+        return changes ? "the signature did not change once on each link" : "the signature does not stand";
+    }
+    return turn.at[0] == turn.at[1] ? nullptr : "the links changed in different refreshes";
+}
+
 struct Signs {
     uint32_t frame, sign[kLinks], open, granted, settled;
     bool seen, one;
-    uint64_t grants, refreshes, missed, changes, loose[2];
+    uint64_t grants, refreshes, missed, pairs, changes, loose[2];
 };
 
 static inline bool signTime(uint32_t line)
@@ -281,6 +341,7 @@ static inline void signStep(Signs &signs, uint32_t frame, const uint32_t (&sign)
     if (signs.seen) {
         signs.refreshes++;
         signs.missed += frame - signs.frame - 1;
+        signs.pairs += frame - signs.frame == 1;
         if (sign[0] != signs.sign[0] || sign[1] != signs.sign[1]) {
             signs.changes++;
             if (signs.open) {

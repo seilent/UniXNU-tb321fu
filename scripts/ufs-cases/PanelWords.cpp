@@ -12,7 +12,7 @@ static panel::Reads lit ()
 {
   panel::Reads reads = {};
   reads.bank = {true, 3, 0x80021c00, 3, 0x10000, 0xe0, 0};
-  for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 3, 1};
+  for (panel::Link &link : reads.link) link = {0, kAcross << 16 | 40, kLines * kAcross, 3, 1, 0};
   reads.control[0].links = 6;
   reads.milliHertz = 120004;
   reads.half[0] = reads.half[1] = 7;
@@ -134,6 +134,10 @@ static void refusals ()
   broken ("the links differ in their times", [] (Reads &r) { r.link[1].down++; });
   broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].down = r.link[1].down = 2500 * kAcross; });
   broken ("the lines of a refresh are too few", [] (Reads &r) { r.link[0].across = r.link[1].across = 0; });
+  broken ("a refresh leaves too little time for a switch", [] (Reads &r) {
+    r.link[1].config = 1u << 31;
+    r.link[1].fetchFrom = 2550 * kAcross;
+  });
   broken ("the refresh rate is neither 120 nor 165 Hz", [] (Reads &r) { r.milliHertz = 60000; });
   broken ("the refresh rate is neither 120 nor 165 Hz", [] (Reads &r) { r.milliHertz = 0; });
   broken ("a control drives one link alone", [] (Reads &r) { r.control[0].links = 2; });
@@ -208,7 +212,7 @@ static void signatures ()
   uint32_t sign[2] = {1, 1};
   panel::signStep (state, 10, sign, 0, false);
   panel::signStep (state, 14, sign, 0, false);
-  assert (state.missed == 3 && !state.changes);
+  assert (state.missed == 3 && !state.changes && !state.pairs);
   sign[1] = 2;
   panel::signStep (state, 15, sign, 0, false);
   assert (state.changes == 1 && !state.loose[0]);
@@ -228,8 +232,51 @@ static void signatures ()
   assert (state.loose[1] == 1);
 }
 
+static void turns ()
+{
+  panel::Turn turn = {};
+  turn.frame = 100;
+  turn.sign[0] = 7;
+  turn.sign[1] = 9;
+  uint32_t sign[2] = {7, 9};
+  panel::turnStep (turn, 100, sign);
+  panel::turnStep (turn, 101, sign);
+  assert (turn.refreshes == 1 && !panel::turnFault (turn, 0) && panel::turnFault (turn, 1));
+  panel::Turn split = turn;
+  sign[0] = 8;
+  panel::turnStep (split, 102, sign);
+  assert (!strcmp (panel::turnFault (split, 1), "the signature did not change once on each link"));
+  sign[1] = 1;
+  panel::turnStep (split, 103, sign);
+  assert (!strcmp (panel::turnFault (split, 1), "the links changed in different refreshes"));
+  panel::turnStep (turn, 102, sign);
+  panel::turnStep (turn, 103, sign);
+  assert (!panel::turnFault (turn, 1));
+  panel::turnStep (turn, 105, sign);
+  assert (!strcmp (panel::turnFault (turn, 1), "a refresh was missed"));
+}
+
+static void stays ()
+{
+  assert (panel::stayFor (120004) == 2 && panel::stayFor (165010) == 3);
+  assert (!panel::stayed (10, 10, 2) && panel::stayed (11, 10, 2) && !panel::stayed (11, 10, 3));
+  assert (panel::stayed (0, 0xffffffff, 2) && !panel::stayed (0xffffffff, 0xffffffff, 2));
+  panel::Link link = lit ().link[0];
+  assert (panel::lastLine (link) == kLines - 60);
+  link.config = 1u << 31;
+  link.fetchFrom = 2826 * kAcross + 1;
+  assert (panel::lastLine (link) == 2766);
+  assert (!panel::lastLine (panel::Link ()));
+  panel::Reads reads = lit ();
+  assert (panel::lastLine (reads.link) == kLines - 60);
+  reads.link[1] = link;
+  assert (panel::lastLine (reads.link) == 2766);
+}
+
 int main ()
 {
+  turns ();
+  stays ();
   plans ();
   refusals ();
   signatures ();

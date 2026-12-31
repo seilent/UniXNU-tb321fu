@@ -194,12 +194,13 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
            b'tb321fu display: copy rows, off\n', b'tb321fu display: copy band, off\n', b'fb-half-checks\0',
            b'tb321fu display: panel map, par %llx, attribute %02x\n', b'fb-map\0', b'fb-flip\0', b'fb-flip-one\0',
-           b'fb-flip-sign\0', b'fb-flip-count\0',
+           b'fb-flip-sign\0', b'fb-flip-count\0', b'fb-flip-compare\0',
            b'tb321fu panel: fb-flip=%u, %s, pipes %03x flush %05x mask %08x sources %u, reading words %u\n',
            b'tb321fu panel: writes into the shown buffer, two buffers %llu of %llu looks, one buffer %llu of %llu, '
            b'address %s\n',
-           b'tb321fu panel: signature, refreshes %llu missed %llu changes %llu, without a switch %llu with two '
-           b'buffers, %llu with one\n',
+           b'tb321fu panel: signature, refreshes %llu missed %llu pairs %llu changes %llu, without a switch %llu '
+           b'with two buffers, %llu with one\n',
+           b'tb321fu panel: stale copies %llu of %llu compared, not compared %llu, %llu us each\n',
            b'tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu '
            b'ms, %.7s\n',
            b'tb321fu display: first half swap, stride %llu allocation %llu, length %llu, %u by %u\n')

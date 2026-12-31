@@ -5,6 +5,7 @@
 #include <kern/debug.h>
 #include <kern/thread.h>
 #include <pexpert/pexpert.h>
+#include <string.h>
 #include "PanelWords.h"
 #include "gpu/Gpu.h"
 
@@ -14,14 +15,20 @@ extern "C" volatile uint64_t native_tb321fu_panel[4];
 extern "C" void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t height);
 extern "C" void native_tb321fu_panel_report(void);
 extern "C" void native_tb321fu_panel_stop(void);
-extern "C" volatile void *native_legacy_panel_begin(volatile void *boot, unsigned *buffer);
-extern "C" void native_legacy_panel_show(void);
+extern "C" bool native_legacy_panel_two(void);
+extern "C" volatile void *native_legacy_panel_begin(volatile void *boot, unsigned *buffer, const volatile bool *ending);
+extern "C" void native_legacy_panel_show(const volatile bool *ending);
+extern "C" bool native_legacy_panel_due(void);
+extern "C" void native_legacy_panel_compare(const void *made, const volatile void *panel, uint64_t length,
+                                            uint64_t rowBytes);
 
 static const uint64_t kDisplay = 0x0ae01000, kBusClocks = 0x00124000, kDisplayClocks = 0x0af08000, kSmmu = 0x15000000;
 static const uint32_t kDisplayBytes = 0x8f000, kClockBytes = 0x4000, kSmmuBytes = 0x100000;
 static const uint32_t kBusClock = 0x3004, kPower = 0x1000, kRegisterClock = 0xa4, kCoreClock = 0xc;
 static const uint32_t kWidth = 1600, kHeight = 2560, kPixelBytes = 4;
-static const uint32_t kLateMs = 50, kHashMs = 60000, kSignMs = 2, kSteadyMs = 40, kSpread = 5;
+static const uint64_t kColors = 0x00ffffff00ffffffULL;
+static const uint32_t kLateMs = 50, kHashMs = 60000, kSignMs = 2, kSteadyMs = 40, kSpread = 5, kFollow = 8,
+                      kTries = 5, kStaleLines = 8;
 
 static Window display, busClocks, displayClocks, smmu, half;
 static panel::Reads reads;
@@ -30,8 +37,9 @@ static panel::Plan plan;
 static panel::Signs signs;
 static IOLock *sleeper;
 static uint64_t buffers[2], grants, shownTime, longestWait, longestLatch, waits, switches, spread[kSpread];
-static uint64_t looks[2], wrong[2];
-static uint32_t flip, span, shown, single, target, shownAt, lines, refreshUs, faultWord, eventsWord;
+static uint64_t looks[2], wrong[2], copies, compared, uncompared, stale, compareTime, held, longestHold, edges;
+static uint32_t flip, span, shown, single, target, shownAt, firstAt, stay, lastLine, lines, refreshUs, compare,
+    faultWord, eventsWord;
 static bool two, pending, signing, hashed, counts;
 
 static uint32_t linkRead(uint32_t link, uint32_t offset)
@@ -125,8 +133,10 @@ static void controlsRead(void)
         link.down = linkRead(i, panel::kDown);
         link.counting = linkRead(i, panel::kCounting);
         link.running = linkRead(i, panel::kRunning);
-        printf("tb321fu panel: link %u, config %08x across %08x down %08x counting %x running %x, frame %u line %u, "
-               "signature control %08x\n", i + 1, link.config, link.across, link.down, link.counting, link.running,
+        link.fetchFrom = linkRead(i, panel::kFetchFrom);
+        printf("tb321fu panel: link %u, config %08x across %08x down %08x counting %x running %x fetch from %u, "
+               "frame %u line %u, signature control %08x\n", i + 1, link.config, link.across, link.down, link.counting,
+               link.running, link.fetchFrom,
                linkRead(i, panel::kFrames), linkRead(i, panel::kLine), linkRead(i, panel::kSignControl));
     }
     eventsWord = mmioRead(display, panel::kEvents);
@@ -207,6 +217,8 @@ static void rateRead(void)
         reads.milliHertz = (uint32_t)((last - first) * 1000000000ULL / (passed * lines));
         refreshUs = reads.milliHertz ? 1000000000U / reads.milliHertz : 0;
     }
+    stay = panel::stayFor(reads.milliHertz);
+    lastLine = panel::lastLine(reads.link);
     printf("tb321fu panel: %u lines a refresh, %u mHz over %llu us, free half %016llx then %016llx\n", lines,
            reads.milliHertz, (unsigned long long)passed, (unsigned long long)reads.half[0],
            (unsigned long long)reads.half[1]);
@@ -293,13 +305,53 @@ static bool panelReads(uint32_t buffer)
     return false;
 }
 
+static void panelSleep(uint32_t us)
+{
+    uint64_t deadline = 0;
+    clock_interval_to_deadline(us, kMicrosecondScale, &deadline);
+    IOLockLock(sleeper);
+    IOLockSleepDeadline(sleeper, &sleeper, deadline, THREAD_UNINT);
+    IOLockUnlock(sleeper);
+}
+
+static bool panelStayed(void)
+{
+    return panel::stayed(linkRead(0, panel::kFrames), firstAt, stay) && linkRead(0, panel::kLine) < lastLine;
+}
+
+static bool waitFor(bool (*done)(void), const char *what, const volatile bool *ending)
+{
+    const uint64_t begun = mach_absolute_time();
+    uint64_t told = 0;
+    while (!done()) {
+        if (ending && *ending) {
+            return false;
+        }
+        const uint64_t late = microseconds(mach_absolute_time() - begun) / 1000;
+        if (late >= kLateMs + 1000 * told) {
+            told++;
+            printf("tb321fu panel: the switch waits %llu ms %s, flush %08x frame %u of %u line %u running %x, "
+                   "faults %08x\n", (unsigned long long)late, what, mmioRead(display, plan.flush),
+                   linkRead(0, panel::kFrames), shownAt, linkRead(0, panel::kLine), linkRead(0, panel::kRunning),
+                   mmioRead(smmu, bankWord(kCbFsr)));
+        }
+        panelSleep(panel::untilRefresh(linkRead(0, panel::kLine), lines, refreshUs));
+    }
+    return true;
+}
+
 static void show(uint32_t buffer)
 {
-    shownAt = linkRead(0, panel::kFrames);
+    barrier();
+    (void)*reinterpret_cast<const volatile uint64_t *>(buffers[buffer] + wanted.bytes - sizeof(uint64_t));
+    const uint32_t frame = linkRead(0, panel::kFrames);
     __atomic_store_n(&shown, buffer, __ATOMIC_RELAXED);
     shownTime = mach_absolute_time();
     pending = true;
     sourcesWrite(buffer);
+    shownAt = linkRead(0, panel::kFrames);
+    firstAt = shownAt + 1;
+    edges += shownAt != frame;
     __atomic_store_n(&native_tb321fu_panel[0], buffers[buffer], __ATOMIC_RELEASE);
 }
 
@@ -328,9 +380,8 @@ static bool signsRead(uint32_t &frame, uint32_t (&sign)[panel::kLinks])
     return linkRead(0, panel::kFrames) == frame;
 }
 
-static bool signsWait(uint32_t (&sign)[panel::kLinks])
+static bool signsWait(uint32_t &frame, uint32_t (&sign)[panel::kLinks])
 {
-    uint32_t frame = 0;
     for (uint32_t i = 0; i < kLateMs; i++) {
         if (signsRead(frame, sign)) {
             return true;
@@ -352,78 +403,153 @@ static void signsWatch(void *, wait_result_t)
     }
 }
 
+static bool switched(uint32_t buffer)
+{
+    show(buffer);
+    for (uint32_t i = 0; i < kLateMs && !panelFree(); i++) {
+        IOSleep(1);
+    }
+    pending = false;
+    return panelFree();
+}
+
+static void follow(panel::Turn &turn)
+{
+    const uint32_t from = linkRead(0, panel::kFrames);
+    for (uint32_t i = 0; i < 1000 && linkRead(0, panel::kFrames) - from <= kFollow; i++) {
+        uint32_t frame = 0, sign[panel::kLinks] = {};
+        if (signsRead(frame, sign)) {
+            panel::turnStep(turn, frame, sign);
+        }
+        IODelay(200);
+    }
+}
+
+static const char *followed(uint32_t buffer, uint32_t changes, uint32_t (&sign)[panel::kLinks])
+{
+    panel::Turn turn = {};
+    if (!signsWait(turn.frame, turn.sign)) {
+        return "no signature comes";
+    }
+    const uint32_t before[panel::kLinks] = {turn.sign[0], turn.sign[1]};
+    if (changes) {
+        show(buffer);
+    }
+    follow(turn);
+    if (changes) {
+        const bool free = panelFree();
+        pending = false;
+        if (!free) {
+            return "the switch did not latch";
+        }
+    }
+    sign[0] = turn.sign[0];
+    sign[1] = turn.sign[1];
+    printf("tb321fu panel: signature %08x %08x then %08x %08x, buffer %u, changes %u %u at refresh %u %u of %u, "
+           "missed %u\n", before[0], before[1], sign[0], sign[1], shown, turn.changes[0], turn.changes[1], turn.at[0],
+           turn.at[1], turn.frame, turn.missed);
+    return panel::turnFault(turn, changes);
+}
+
+static void markRow(void)
+{
+    const uint64_t row = (uint64_t)(kHeight / 2) * wanted.stride;
+    const volatile uint64_t *from = reinterpret_cast<const volatile uint64_t *>(buffers[0] + row);
+    volatile uint64_t *to = reinterpret_cast<volatile uint64_t *>(buffers[1] + row);
+    for (uint32_t i = 0; i < wanted.stride / sizeof(*from); i++) {
+        to[i] = from[i] ^ kColors;
+    }
+    barrier();
+}
+
+static const char *panelSeen(void)
+{
+    uint32_t frame = 0, still[panel::kLinks] = {}, marked[panel::kLinks] = {}, back[panel::kLinks] = {};
+    signsStart();
+    IOSleep(kSteadyMs);
+    if (!signsWait(frame, still)) {
+        return "no signature comes";
+    }
+    const char *fault = followed(0, 0, still);
+    if (!fault) {
+        fault = followed(1, 1, marked);
+    }
+    if (!fault && (!panelReads(1) || panelReads(0))) {
+        fault = "the panel reads another buffer";
+    }
+    if (!fault) {
+        fault = followed(0, 1, back);
+    }
+    if (!fault && (back[0] != still[0] || back[1] != still[1])) {
+        fault = "the first buffer looks different after the switch back";
+    }
+    return fault;
+}
+
 static const char *rehearse(void)
 {
+    mmioWrite(display, panel::kEventsClear, panel::kLinkEvents);
+    barrier();
+    eventsWord = mmioRead(display, panel::kEvents);
+    printf("tb321fu panel: events cleared, now %08x\n", eventsWord);
+    if (!switched(0)) {
+        return "the flush does not clear";
+    }
     const volatile uint64_t *from = reinterpret_cast<const volatile uint64_t *>(buffers[0]);
     volatile uint64_t *to = reinterpret_cast<volatile uint64_t *>(buffers[1]);
     for (uint32_t i = 0; i < wanted.bytes / sizeof(*from); i++) {
         to[i] = from[i];
     }
     barrier();
-    uint32_t before[panel::kLinks] = {}, after[panel::kLinks] = {};
+    const char *fault = nullptr;
     if (signing) {
-        signsStart();
+        markRow();
+        for (uint32_t i = 0; i < kTries; i++) {
+            fault = panelSeen();
+            if (!fault || strcmp(fault, "a refresh was missed")) {
+                break;
+            }
+            if (!switched(0)) {
+                return "the switch did not latch";
+            }
+        }
+        if (fault) {
+            return fault;
+        }
+    } else {
+        if (!switched(1)) {
+            return "the switch did not latch";
+        }
         IOSleep(kSteadyMs);
-        if (!signsWait(before)) {
-            return "no signature comes";
+        if (!panelReads(1) || panelReads(0)) {
+            return "the panel reads another buffer";
+        }
+        if (!switched(0)) {
+            return "the switch back did not latch";
         }
     }
-    show(1);
-    for (uint32_t i = 0; i < kLateMs && !panelFree(); i++) {
-        IOSleep(1);
-    }
-    const uint64_t took = microseconds(mach_absolute_time() - shownTime);
-    if (!panelFree()) {
-        return "the switch did not latch";
-    }
-    pending = false;
     IOSleep(kSteadyMs);
     const uint32_t faults = mmioRead(smmu, bankWord(kCbFsr)), events = mmioRead(display, panel::kEvents);
-    if (signing && !signsWait(after)) {
-        return "no signature comes after the switch";
-    }
-    printf("tb321fu panel: rehearsal, latched within %llu us, faults %08x events %08x, signature %08x %08x then %08x "
-           "%08x\n", (unsigned long long)took, faults, events, before[0], before[1], after[0], after[1]);
-    if (!panelReads(1) || panelReads(0)) {
-        return "the panel reads another buffer";
-    }
+    printf("tb321fu panel: rehearsed, faults %08x events %08x, a frame stays %u refreshes, last line %u of %u\n",
+           faults, events, stay, lastLine, lines);
     if (faults != faultWord) {
         return "the display's bank has a fault";
     }
-    if (events & ~eventsWord & panel::kUnderruns) {
+    if (events & panel::kUnderruns) {
         return "a link ran dry";
     }
     return (linkRead(0, panel::kRunning) & linkRead(1, panel::kRunning) & 1) ? nullptr : "a link stopped";
 }
 
-static void panelSleep(uint32_t us)
-{
-    uint64_t deadline = 0;
-    clock_interval_to_deadline(us, kMicrosecondScale, &deadline);
-    IOLockLock(sleeper);
-    IOLockSleepDeadline(sleeper, &sleeper, deadline, THREAD_UNINT);
-    IOLockUnlock(sleeper);
-}
-
-static void settle(void)
+static bool settle(const volatile bool *ending)
 {
     if (!pending) {
-        return;
+        return true;
     }
     const uint64_t begun = mach_absolute_time();
-    uint64_t told = 0;
-    bool slept = false;
-    while (!panelFree()) {
-        const uint64_t late = microseconds(mach_absolute_time() - shownTime) / 1000;
-        if (late >= kLateMs + 1000 * told) {
-            told++;
-            printf("tb321fu panel: the switch waits %llu ms, flush %08x frame %u of %u line %u running %x, "
-                   "faults %08x\n",
-                   (unsigned long long)late, mmioRead(display, plan.flush), linkRead(0, panel::kFrames), shownAt,
-                   linkRead(0, panel::kLine), linkRead(0, panel::kRunning), mmioRead(smmu, bankWord(kCbFsr)));
-        }
-        panelSleep(panel::untilRefresh(linkRead(0, panel::kLine), lines, refreshUs));
-        slept = true;
+    const bool slept = !panelFree();
+    if (slept && !waitFor(panelFree, "to latch", ending)) {
+        return false;
     }
     pending = false;
     if (slept) {
@@ -432,6 +558,7 @@ static void settle(void)
         longestWait = now - begun > longestWait ? now - begun : longestWait;
         longestLatch = now - shownTime > longestLatch ? now - shownTime : longestLatch;
     }
+    return true;
 }
 
 static void look(void)
@@ -441,13 +568,20 @@ static void look(void)
     wrong[single] += bad;
 }
 
-volatile void *native_legacy_panel_begin(volatile void *boot, unsigned *buffer)
+bool native_legacy_panel_two(void)
+{
+    return two;
+}
+
+volatile void *native_legacy_panel_begin(volatile void *boot, unsigned *buffer, const volatile bool *ending)
 {
     *buffer = 0;
     if (!two) {
         return boot;
     }
-    settle();
+    if (!settle(ending)) {
+        return nullptr;
+    }
     const bool one = panel::oneBuffer((uint32_t)(uptimeMs() / 1000), span);
     __atomic_store_n(&single, one, __ATOMIC_RELAXED);
     target = one ? shown : 1 - shown;
@@ -459,10 +593,19 @@ volatile void *native_legacy_panel_begin(volatile void *boot, unsigned *buffer)
     return reinterpret_cast<volatile void *>(buffers[target]);
 }
 
-void native_legacy_panel_show(void)
+void native_legacy_panel_show(const volatile bool *ending)
 {
     if (!two || single) {
         return;
+    }
+    const uint64_t begun = mach_absolute_time();
+    if (!panelStayed()) {
+        if (!waitFor(panelStayed, "for its turn", ending)) {
+            return;
+        }
+        const uint64_t took = mach_absolute_time() - begun;
+        held++;
+        longestHold = took > longestHold ? took : longestHold;
     }
     look();
     const uint32_t last = shownAt;
@@ -471,6 +614,37 @@ void native_legacy_panel_show(void)
     const uint32_t refreshes = shownAt - last;
     spread[refreshes && refreshes < kSpread ? refreshes - 1 : kSpread - 1]++;
     switches++;
+}
+
+bool native_legacy_panel_due(void)
+{
+    return two && compare && ++copies % compare == 0;
+}
+
+void native_legacy_panel_compare(const void *made, const volatile void *panel, uint64_t length, uint64_t rowBytes)
+{
+    if (!made) {
+        uncompared++;
+        return;
+    }
+    const uint64_t begun = mach_absolute_time();
+    const uint64_t *want = static_cast<const uint64_t *>(made);
+    const volatile uint64_t *have = static_cast<const volatile uint64_t *>(panel);
+    uint64_t differ = 0, first = 0;
+    for (uint64_t i = 0; i < length / sizeof(*want); i++) {
+        if ((have[i] ^ want[i]) & kColors) {
+            first = differ ? first : i;
+            differ++;
+        }
+    }
+    compareTime += mach_absolute_time() - begun;
+    compared++;
+    if (differ && ++stale <= kStaleLines) {
+        printf("tb321fu panel: stale, copy %llu, %llu pairs differ, first at row %llu place %llu, buffer %u\n",
+               (unsigned long long)copies, (unsigned long long)differ,
+               (unsigned long long)(first * sizeof(*want) / rowBytes),
+               (unsigned long long)(first * sizeof(*want) % rowBytes / kPixelBytes), target);
+    }
 }
 
 void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t height)
@@ -513,6 +687,7 @@ void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t h
         panic("tb321fu panel: fb-flip=2 refused, %s", fault);
     }
     span = argument("fb-flip-one");
+    compare = argument("fb-flip-compare");
     signing = argument("fb-flip-sign") == 1;
     fault = rehearse();
     thread_t thread = nullptr;
@@ -534,9 +709,10 @@ void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t h
 void native_tb321fu_panel_stop(void)
 {
     if (two) {
-        settle();
+        settle(nullptr);
         two = false;
         show(0);
+        printf("tb321fu panel: stopped, the first buffer is back\n");
     }
 }
 
@@ -551,24 +727,31 @@ void native_tb321fu_panel_report(void)
     if (!two) {
         return;
     }
-    printf("tb321fu panel: switches %u, refreshes a frame 1 %u 2 %u 3 %u 4 %u more %u, waits %u longest %u us, latched "
-           "after %u us at most\n", (uint32_t)switches, (uint32_t)spread[0], (uint32_t)spread[1], (uint32_t)spread[2],
-           (uint32_t)spread[3], (uint32_t)spread[4], (uint32_t)waits, (uint32_t)microseconds(longestWait),
-           (uint32_t)microseconds(longestLatch));
+    printf("tb321fu panel: switches %u, refreshes a frame 1 %u 2 %u 3 %u 4 %u more %u\n", (uint32_t)switches,
+           (uint32_t)spread[0], (uint32_t)spread[1], (uint32_t)spread[2], (uint32_t)spread[3], (uint32_t)spread[4]);
+    printf("tb321fu panel: waits %u longest %u us, latched after %u us at most, held %u longest %u us, late flushes "
+           "%u\n", (uint32_t)waits, (uint32_t)microseconds(longestWait), (uint32_t)microseconds(longestLatch),
+           (uint32_t)held, (uint32_t)microseconds(longestHold), (uint32_t)edges);
     printf("tb321fu panel: writes into the shown buffer, two buffers %llu of %llu looks, one buffer %llu of %llu, "
            "address %s\n",
            (unsigned long long)wrong[0], (unsigned long long)looks[0], (unsigned long long)wrong[1],
            (unsigned long long)looks[1], plan.reads ? "read" : "not measured");
     if (signing) {
-        printf("tb321fu panel: signature, refreshes %llu missed %llu changes %llu, without a switch %llu with two "
-               "buffers, %llu with one\n", (unsigned long long)signs.refreshes, (unsigned long long)signs.missed,
-               (unsigned long long)signs.changes, (unsigned long long)signs.loose[0],
-               (unsigned long long)signs.loose[1]);
+        printf("tb321fu panel: signature, refreshes %llu missed %llu pairs %llu changes %llu, "
+               "without a switch %llu with two buffers, %llu with one\n", (unsigned long long)signs.refreshes,
+               (unsigned long long)signs.missed, (unsigned long long)signs.pairs, (unsigned long long)signs.changes,
+               (unsigned long long)signs.loose[0], (unsigned long long)signs.loose[1]);
     } else {
         printf("tb321fu panel: signature, off\n");
     }
     const uint32_t events = mmioRead(display, panel::kEvents);
     printf("tb321fu panel: events %08x, ran dry %s, bank faults %08x\n", events,
-           eventsWord & panel::kUnderruns ? "before the start" : events & panel::kUnderruns ? "yes" : "no",
-           mmioRead(smmu, bankWord(kCbFsr)));
+           events & panel::kUnderruns ? "yes" : "no", mmioRead(smmu, bankWord(kCbFsr)));
+    if (compare) {
+        printf("tb321fu panel: stale copies %llu of %llu compared, not compared %llu, %llu us each\n",
+               (unsigned long long)stale, (unsigned long long)compared, (unsigned long long)uncompared,
+               (unsigned long long)(compared ? microseconds(compareTime) / compared : 0));
+    } else {
+        printf("tb321fu panel: stale copies, off\n");
+    }
 }

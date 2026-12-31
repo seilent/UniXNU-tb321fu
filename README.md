@@ -140,12 +140,12 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
   `[touch]`, `[heat]`, `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`,
   `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map`, `fb-flip`, `fb-flip-one`,
-  `fb-flip-sign`, `fb-flip-count`, `tb321fu-cores` and `tb321fu-take` strings, so the display, its report lines, the
-  core preference, the row compare, the held copies, their checks, the kept mappings and the copier's core are compiled
-  in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
-  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
-  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `fb-flip-sign`, `fb-flip-count`, `fb-flip-compare`, `tb321fu-cores` and `tb321fu-take` strings, so the display, its
+  report lines, the core preference, the row compare, the held copies, their checks, the kept mappings and the copier's
+  core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the
+  `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled
+  in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats,
+  so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -797,13 +797,15 @@ these processes hang. A stackshot that is refused for 2 s, by another one or by 
 the original class code is reached at its fixed collection address.
 
 `package/Panel.cpp` gives the panel a second buffer with `fb-flip=2`, right behind the boot framebuffer in the memory
-reserved for the panel. The copier writes the buffer the panel does not read. Then the driver writes its address into
-the lit display pipes and sets their flush bits, and the display takes the address at its next refresh. Of the display's
-registers it writes only the pipes' source addresses and `CTL_FLUSH`. A buffer is written again once its flush bits are
-clear and a refresh has passed. Each buffer has its own row hashes, so rows that changed while a buffer was hidden are
-written to it with the next frame. When a frame waits for a switch that is 50 ms old or more, the kernel prints `the
-switch waits` with the flush, frame and line words, then again once a second. The copier writes nothing until the switch
-is done.
+reserved for the panel. The copier writes the buffer the panel does not read. Then the driver adds the distance of the
+two buffers to the source address of each lit pipe and sets the pipes' flush bits, and the display takes the addresses
+at its next refresh. Each switch is timed so that a frame stays two refreshes at 120 Hz, or three at 165, and longer
+after a copy of more than about 16 ms. It is never written in the last lines of a refresh. Its swap returns to
+WindowServer before that wait. A buffer is written again once its flush bits are clear and a refresh has passed. Each
+buffer has its own row hashes, so rows that changed while a buffer was hidden are written to it with the next frame. The
+copier also fills the panel black for a swap with no surface. A switch 50 ms late prints `the switch waits` with the
+flush, frame and line words, then again once a second, and the copier writes nothing until it is done or the driver
+stops.
 
 With `fb-flip=1` the driver only reads and prints. The driver reads the display's bus clock first, then its power and
 its register and core clocks, and stops if one of them is off. Then come the SMMU bank of stream 0x1c00, the ten pipes,
@@ -813,19 +815,26 @@ the bank has to pass physical addresses, one control has to drive both links, th
 cover 1600x2560 from the boot framebuffer at 6400 bytes a row and 4 bytes a pixel, the rate has to be 120 or 165 Hz, and
 the second buffer's memory has to stay unchanged. `package/PanelWords.h` holds these rules, and
 `scripts/ufs-cases/PanelWords.cpp` checks them at every build. With `fb-flip=2` the kernel panics with that word if one
-differs, without `fb-map=1` or `fb-half-rate`, and beside `dpu-scanout`. Before WindowServer starts it copies the boot
-framebuffer to the second buffer, switches to it, and checks the address the pipes read, the SMMU faults and the
+differs, without `fb-map=1` or `fb-half-rate`, and beside `dpu-scanout`. Before WindowServer starts it clears the
+display's refresh and underrun status and switches to the first buffer's own address, then copies the boot framebuffer
+to the second buffer and switches there and back. It checks the address the pipes read, the SMMU faults and the
 underruns. A failed check puts the first buffer's address back and panics. `fb-flip-count=1` beside `fb-flip`, a test
 argument, also turns on the refresh counters of a link that has them off, and prints that.
 
-Two arguments are for tests with `fb-flip=2`. With `fb-flip-sign=1` the display makes a signature of each refresh it
-sends on the two links, and a thread compares them: a signature that changes without a switch comes from a write into
-the buffer on the panel. This also writes the signature control of both links. `fb-flip-one=10` writes into the buffer
-on the panel for the first 10 of every 20 seconds, for comparison. The report's `tb321fu panel:` lines give the
-switches, the refreshes each frame stayed, the waits, the underruns and the SMMU faults, and separately for two buffers
-and for one the writes into the buffer on the panel and the signatures that changed without a switch. `address not
-measured` means that the display has no word for the address it reads, and the first of the two counts then rests on the
-last switch.
+Three arguments are for tests with `fb-flip=2`. With `fb-flip-sign=1` the display makes a signature of each refresh it
+sends on the two links, which also writes the signature control of both links, and a thread compares them: a signature
+that changes without a switch comes from a write into the buffer on the panel. Before WindowServer starts, one row of
+the second buffer then has another color, and the kernel panics unless both signatures change once, in the same refresh,
+and are the old ones after the switch back. `fb-flip-one=10` writes into the buffer on the panel for the first 10 of
+every 20 seconds, for comparison: there each copy changes the signature, with a seam or without. `fb-flip-compare=64`
+converts every 64th frame once more in full and compares it with the written buffer, and prints `stale` when a color
+differs. That frame takes longer and may stay a refresh more.
+
+The report's `tb321fu panel:` lines give the switches, how many refreshes each frame stayed, the waits, the late
+flushes, the underruns, the SMMU faults and the stale copies, and separately for two buffers and for one the writes into
+the buffer on the panel and the signatures that changed without a switch. Changes count only between two refreshes in a
+row, and `pairs` gives their number. `address not measured` means that the display has no word for the address it reads,
+and the first of the two counts then rests on the last switch.
 
 `package/Heat.cpp` reads the chip's temperature sensors: the status words of the three TSENS blocks at 0xc228000,
 0xc229000 and 0xc22a000, mapped read only, with the places and the format of Linux's `sm8650.dtsi` and `tsens-v2.c`.
@@ -1702,15 +1711,15 @@ console), and no other stage takes that value. 7y-restart may carry `tb321fu-log
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
 (Kernel). 7y-restart alone may carry `fb-flip=1` or `fb-flip=2` (Kernel), 2 only with `-noprogress`, with either
-`fb-flip-count=1`, and with 2 `fb-flip-one=10` and `fb-flip-sign=1`, none of these three beside `tb321fu-remote`.
-7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and beside it
-`tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also `tb321fu-xprotect=1`
-and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart may carry `tb321fu-long=3600`
-or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none
-of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and
-`tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs the load program (USB
-console), and `autoreset=2400`, and it runs no log stream. All six may carry `tb321fu-take=1` (Kernel),
-`fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
+`fb-flip-count=1`, and with 2 `fb-flip-one=10`, `fb-flip-sign=1` and `fb-flip-compare=64`, none of these four beside
+`tb321fu-remote`. 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and
+beside it `tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also
+`tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart may carry
+`tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without
+`tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`,
+`tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs
+the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry `tb321fu-take=1`
+(Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
 `tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
 `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
 (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
