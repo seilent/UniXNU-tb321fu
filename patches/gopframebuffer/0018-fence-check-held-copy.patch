@@ -1,0 +1,88 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/Test/check-fence-wait.py b/Test/check-fence-wait.py
+--- a/Test/check-fence-wait.py
++++ b/Test/check-fence-wait.py
+@@ -26,6 +26,7 @@
+ static void absolutetime_to_nanoseconds(uint64_t time,uint64_t *out) { *out=time; }
+ static uint32_t native_legacy_direct[14];
+ static uint64_t native_legacy_swap_timeouts;
++static uint64_t native_legacy_half_copies[13];
+ static bool queryKnown;
+ static uint32_t querySubmitted,queryRetired,queryReason;
+ static bool detail(uint32_t *submitted,uint32_t *retired,uint32_t *extra) {
+@@ -48,6 +49,18 @@
+     void setTimeoutUS(unsigned us) {delay=us;++polls;}
+     void cancelTimeout() {delay=0;}
+ };
++struct IOLock {bool held=false;unsigned taken=0,woken=0;const void *event=nullptr;};
++static void IOLockLock(IOLock *lock) {assert(!lock->held);lock->held=true;++lock->taken;}
++static void IOLockUnlock(IOLock *lock) {assert(lock->held);lock->held=false;}
++static void IOLockWakeup(IOLock *lock,const void *event,bool) {assert(lock->held);lock->event=event;++lock->woken;}
++struct Kept {
++    unsigned refs=1;
++    void release() {assert(refs);--refs;}
++};
++struct HeldFrame {
++    const OriginalLegacySwapRequest *request=nullptr;
++    Kept *surface=nullptr,*memory=nullptr;
++};
+ struct Display {
+     const OriginalLegacySwapRequest *fenceFor=nullptr,*gpuRequest=nullptr,*validated[8]={};
+     uint32_t fenceTarget=0;
+@@ -56,6 +69,10 @@
+     Timer timer;
+     Timer *fenceTimer=&timer;
+     unsigned waits=0,passed=0;
++    IOLock *heldLock=nullptr;
++    HeldFrame heldNext;
++    const OriginalLegacySwapRequest *heldRequest=nullptr;
++    bool copyOwed=false;
+     uint64_t traceId(const OriginalLegacySwapRequest *) {return 1;}
+     void stat(unsigned) {}
+     void note(unsigned event,int,const OriginalLegacySwapRequest *) {if(event==2)++waits;if(event==3)++passed;}
+@@ -64,6 +81,33 @@
+ static void query(bool known,uint32_t submitted=0,uint32_t retired=0,uint32_t reason=2) {
+     queryKnown=known;querySubmitted=submitted;queryRetired=retired;queryReason=reason;
+ }
++static void heldCopies() {
++    OriginalLegacySwapRequest a;
++    IOLock lock;
++    Kept surface,memory;
++    Display d;
++    const uint64_t dropped=native_legacy_half_copies[4],timeouts=native_legacy_swap_timeouts;
++    const auto held=[&] {
++        d.validated[0]=&a;d.heldRequest=&a;d.copyOwed=true;d.transferred=true;
++    };
++    const auto cancelled=[&] {
++        return d.cancelSwapsAfterTimeout() && !d.heldRequest && !d.validated[0] && !d.transferred && !lock.held;
++    };
++
++    d.heldRequest=&a;
++    assert(cancelled() && native_legacy_half_copies[4]==dropped);
++
++    d.heldLock=&lock;
++    held();
++    d.heldNext.request=&a;d.heldNext.surface=&surface;d.heldNext.memory=&memory;
++    assert(cancelled() && !d.copyOwed && !d.heldNext.request && !d.heldNext.surface && !d.heldNext.memory);
++    assert(!surface.refs && !memory.refs && native_legacy_half_copies[4]==dropped+1);
++    assert(lock.taken==1 && lock.woken==1 && lock.event==&d.heldNext);
++
++    held();
++    assert(cancelled() && d.copyOwed && native_legacy_half_copies[4]==dropped+1);
++    assert(lock.taken==2 && lock.woken==1 && native_legacy_swap_timeouts==timeouts+3);
++}
+ int main() {
+     OriginalLegacySwapRequest a,b;
+     Display d;
+@@ -117,7 +161,9 @@
+     query(true,170,169);assert(!d.gpuWrote(&a));
+     query(true,171,170);assert(d.gpuWrote(&a));
+     queryLegacy=nullptr;assert(d.gpuWrote(&b) && !d.traceGpuComplete && lastReason==0);
+-    std::puts("PASS: actual display methods defer busy/unknown/slow fences, preserve targets and clear cancelled waits");
++    heldCopies();
++    std::puts("PASS: actual display methods defer busy/unknown/slow fences, preserve targets, clear cancelled waits and "
++        "drop a held copy that has not begun");
+ }
+ '''
+ 

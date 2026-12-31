@@ -720,29 +720,31 @@ of eight panel rows. The panel scans in portrait, and Linux names no quarter tur
 `0017-grid-of-the-copies.patch` counts each place of a copy from the last place, not from the moment the copier woke.
 XNU may wake a sleeping thread about 1 ms late, and before the patch each such delay moved all later copies: with frames
 always waiting, 57.5 a second were copied at a rate of 60 (2026-12-30). A frame that comes a whole period late or later
-begins a new row of places. `fb-half-grid=0` counts from the wake as before. The package run applies all seventeen, in
-order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter`
-class, whose GPU hand-off stays off without `fb-gpu`. With `offline-mobile-graphics-load=1` and
-`offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers the class. At the end of
-`bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the display on a
-`NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service carries a dot
-pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a display scale of 2
-in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have registered, a line every
-10 s counts the swaps by format and path, whether or not the display started, and the next line gives IOKit's busy
-count, which is 0 once every service has finished matching. Then come cpu 0's idle, user and system ticks, its idle
-thread's time and idle entries, with the times of the report and of the last swap and the copies' time; a line for each
-core, up to 8, with its MPIDR, the same ticks and idle counts, ArmCpu's timer and IPI interrupts on it, whether XNU
-still refuses to signal it, and the copier's calls and the swap thread's samples on it; ArmCpu's own counters; the swap
-thread's process, run state, wait, CPU time and last core; the half float rows converted and skipped, the full passes
-and the hash and map times; the held copies by how they ended, the swap timeouts and the rate; the held frames' waits
-for their copy and for the hand back, the kicks refused while a copy was owed and the kicks from outside the work loop;
-the time between two accepted frames, counted by range in milliseconds; the summed times of the frames shown, each from
-the frame's acceptance: to the hand over, to the copy's start, to its end and to the next accepted frame; the core of
-WindowServer's swap thread at each accepted frame and its priority; the flush, release, conversion and second hash
-times, the copier thread's CPU time and the swap thread's state at the copies; the mappings the copier made and used
-again, those it dropped by reason, and the most memory they covered at once, in all and of freed surfaces; from the
-first accepted swap, the frames checked against their swap's GPU fence when the copier took them, not finished by then
-and unknown, the largest gap, the copies that waited for the GPU with their summed and longest wait, with
+begins a new row of places. `fb-half-grid=0` counts from the wake as before. `0018-fence-check-held-copy.patch` brings
+the driver's own fence test, `Test/check-fence-wait.py`, up to the held copies: it compiles the driver's real methods
+and checks that a cancelled swap drops a copy that has not begun and leaves a running one to the copier. The package run
+applies all eighteen, in order, to UniXNU's checkout before the kernel build. `Display.cpp` also registers
+GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`. With
+`offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and registers
+the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts the
+display on a `NativeGOPFramebuffer` service over the boot framebuffer, named `gop-display` under `/arm-io`. The service
+carries a dot pitch of 343 dots per inch, from the panel's 118 x 190 mm. `offline-legacy-unit-scale=2` publishes a
+display scale of 2 in `/chosen`. Each step prints a `tb321fu display:` line with its result. Once the classes have
+registered, a line every 10 s counts the swaps by format and path, whether or not the display started, and the next line
+gives IOKit's busy count, which is 0 once every service has finished matching. Then come cpu 0's idle, user and system
+ticks, its idle thread's time and idle entries, with the times of the report and of the last swap and the copies' time;
+a line for each core, up to 8, with its MPIDR, the same ticks and idle counts, ArmCpu's timer and IPI interrupts on it,
+whether XNU still refuses to signal it, and the copier's calls and the swap thread's samples on it; ArmCpu's own
+counters; the swap thread's process, run state, wait, CPU time and last core; the half float rows converted and skipped,
+the full passes and the hash and map times; the held copies by how they ended, the swap timeouts and the rate; the held
+frames' waits for their copy and for the hand back, the kicks refused while a copy was owed and the kicks from outside
+the work loop; the time between two accepted frames, counted by range in milliseconds; the summed times of the frames
+shown, each from the frame's acceptance: to the hand over, to the copy's start, to its end and to the next accepted
+frame; the core of WindowServer's swap thread at each accepted frame and its priority; the flush, release, conversion
+and second hash times, the copier thread's CPU time and the swap thread's state at the copies; the mappings the copier
+made and used again, those it dropped by reason, and the most memory they covered at once, in all and of freed surfaces;
+from the first accepted swap, the frames checked against their swap's GPU fence when the copier took them, not finished
+by then and unknown, the largest gap, the copies that waited for the GPU with their summed and longest wait, with
 `fb-half-checks=1` the rows whose hash moved during their copy, the skipped rows checked and moved, and the copies with
 a moved row by how they began, with the last one's rows, time and kind, or `none` before the first; once, the first half
 float swap's stride, allocation, length and size; the CPU time of WindowServer, loginwindow, Dock, Finder, `log`, `logd`
@@ -2220,9 +2222,10 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `NativeUfs.cpp`, `SmmuTakeover.h`, `RootQueue.h`, `RootLayout.h` and `RootCommands.h` of UniXNU/ShengUfs@99d8bcd3,
   whose SPDX lines name BSD-2-Clause-Patent, the patches in `patches/ramblock`, changes to `NativeRamBlock.cpp` and
   `PersistOverlay.h` in `drivers/RamBlock` of UniXNU@0c1bac3d with the new `PersistStop.h` and `PersistCount.h`, the
-  patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`, `NativeLegacyDisplay.cpp` and
-  `Test/request-state.c` of UniXNU/GopFramebuffer@b0d812d5, the patches in `patches/armcpu`, changes to `ArmCpu.cpp` of
-  UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose `LICENSE` is BSD-2-Clause-Patent,
+  patches in `patches/gopframebuffer`, changes to `NativeLegacyRequest.h`, `NativeLegacyDisplay.cpp`,
+  `Test/request-state.c` and `Test/check-fence-wait.py` of UniXNU/GopFramebuffer@b0d812d5, the patches in
+  `patches/armcpu`, changes to `ArmCpu.cpp` of UniXNU/ArmCpu@d90e457b, Copyright (c) 2026, ArmCpu contributors, whose
+  `LICENSE` is BSD-2-Clause-Patent,
   `package/SourceStorage.cpp`, `SourceRootPolicies.cpp`, `SourceRootBinding.cpp` and `SourceStorageGate.h`, from
   `package` of UniXNU/UniXNU-sheng@1dea4c65, Copyright (c) 2026, UniXNU contributors, `package/KeyStore.cpp`, written
   after `package/KeyStoreProbe.cpp` of the same commit, `package/Display.cpp`, written after
