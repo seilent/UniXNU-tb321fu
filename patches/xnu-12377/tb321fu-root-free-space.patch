@@ -1,0 +1,91 @@
+diff --git a/bsd/vfs/kpi_vfs.c b/bsd/vfs/kpi_vfs.c
+--- a/bsd/vfs/kpi_vfs.c
++++ b/bsd/vfs/kpi_vfs.c
+@@ -25,6 +25,7 @@
+  *
+  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+  */
++/* Changed by UniXNU-tb321fu on 2027-01-01: size and free space of the union at / are those of the Data volume, unless tb321fu-root-space is 0. */
+ /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
+ /*
+  * Copyright (c) 1989, 1993
+@@ -92,6 +93,7 @@
+ #include <sys/buf.h>
+ #include <sys/errno.h>
+ #include <kern/kalloc.h>
++#include <kern/startup.h>
+ #include <sys/domain.h>
+ #include <sys/mbuf.h>
+ #include <sys/syslog.h>
+@@ -760,6 +762,59 @@ vfs_statfs(mount_t mp)
+ 	return &mp->mnt_vfsstat;
+ }
+ 
++#if XNU_TARGET_OS_OSX
++static TUNABLE(uint32_t, tb321fu_root_space_wanted, "tb321fu-root-space", 1);
++
++static int
++tb321fu_root_space(mount_t mp, struct vfs_attr *vfa, vfs_context_t ctx)
++{
++	char point[] = "/System/Volumes/Data";
++	const vnode_t top = rootvnode;
++	struct vfs_attr space;
++
++	if (!tb321fu_root_space_wanted || top == NULLVP || top->v_mount != mp ||
++	    (mp->mnt_flag & (MNT_UNION | MNT_RDONLY)) != (MNT_UNION | MNT_RDONLY) ||
++	    !(VFSATTR_IS_ACTIVE(vfa, f_blocks) || VFSATTR_IS_ACTIVE(vfa, f_bfree) || VFSATTR_IS_ACTIVE(vfa, f_bavail))) {
++		return 0;
++	}
++	const mount_t volume = vfs_getvfs_by_mntonname(point);
++	if (volume == NULL) {
++		return 0;
++	}
++	const int gone = vfs_busy(volume, LK_NOWAIT);
++	mount_iterdrop(volume);
++	if (gone) {
++		return 0;
++	}
++	VFSATTR_INIT(&space);
++	VFSATTR_WANTED(&space, f_bsize);
++	VFSATTR_WANTED(&space, f_blocks);
++	VFSATTR_WANTED(&space, f_bfree);
++	VFSATTR_WANTED(&space, f_bavail);
++	const int error = VFS_GETATTR(volume, &space, ctx);
++	const uint64_t from = VFSATTR_IS_SUPPORTED(&space, f_bsize) ? space.f_bsize : volume->mnt_devblocksize;
++	vfs_unbusy(volume);
++	if (error) {
++		return error;
++	}
++	const uint64_t to = VFSATTR_IS_SUPPORTED(vfa, f_bsize) ? vfa->f_bsize : mp->mnt_devblocksize;
++	if (from == 0 || to == 0 || !VFSATTR_IS_SUPPORTED(&space, f_blocks) || !VFSATTR_IS_SUPPORTED(&space, f_bfree) ||
++	    !VFSATTR_IS_SUPPORTED(&space, f_bavail)) {
++		return ENOTSUP;
++	}
++	if (VFSATTR_IS_ACTIVE(vfa, f_blocks)) {
++		VFSATTR_RETURN(vfa, f_blocks, space.f_blocks * from / to);
++	}
++	if (VFSATTR_IS_ACTIVE(vfa, f_bfree)) {
++		VFSATTR_RETURN(vfa, f_bfree, space.f_bfree * from / to);
++	}
++	if (VFSATTR_IS_ACTIVE(vfa, f_bavail)) {
++		VFSATTR_RETURN(vfa, f_bavail, space.f_bavail * from / to);
++	}
++	return 0;
++}
++#endif
++
+ int
+ vfs_getattr(mount_t mp, struct vfs_attr *vfa, vfs_context_t ctx)
+ {
+@@ -768,6 +823,11 @@ vfs_getattr(mount_t mp, struct vfs_attr *vfa, vfs_context_t ctx)
+ 	if ((error = VFS_GETATTR(mp, vfa, ctx)) != 0) {
+ 		return error;
+ 	}
++#if XNU_TARGET_OS_OSX
++	if ((error = tb321fu_root_space(mp, vfa, ctx)) != 0) {
++		return error;
++	}
++#endif
+ 
+ 	/*
+ 	 * If we have a filesystem create time, use it to default some others.

@@ -433,6 +433,8 @@ jobs:
               wrong.append({**given, 'memory-outside': '1'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'materialize-library-apple': '0'})
               wrong.append({**given, 'materialize-library-apple': '1'})
+              (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-root-space': '0'})
+              wrong.append({**given, 'tb321fu-root-space': '1'})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'fb-half-grid': '0'})
               wrong.append({**given, 'fb-half-grid': '1'})
               for name in ('tb321fu-l3', 'tb321fu-small-cores'):

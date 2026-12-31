@@ -613,6 +613,17 @@ next start tries again. The kernel prints `materialize-library-apple: err=<error
 nothing when the folder is real. A newer OS image does not refresh a folder that was copied before. With
 `materialize-library-apple=0` the kernel does not look at it.
 
+On a Mac `/` and Data share one APFS container, and both report its size and free space. Here `/` is the SystemOS image
+with a container of its own and 145 MB free. On 2026-12-31 `xcodebuild -runFirstLaunch` was refused for lack of space on
+`/`, with 225 GiB free on Data. `tb321fu-root-free-space.patch` changes `vfs_getattr`, from which `statfs`, `statvfs`,
+`getfsstat`, `getattrlist` and the `vfs` sysctls get these numbers. With `MNT_NOWAIT` two of them return the last ones
+read. For the read only union at `/` the size, the free and the available blocks are those of the volume mounted at
+`/System/Volumes/Data`. What `/` uses itself, its file counts, name and device id stay its own. With no Data mounted, or
+while Data is being unmounted, `/` reports its own numbers. When Data's file system returns an error or leaves one of
+the numbers out, the call for `/` fails, and `getfsstat` leaves `/` out. A check for a macOS update may find enough
+space on `/` with the change, so the five update settings have to stay off (USB console). With `tb321fu-root-space=0`
+`/` reports its own numbers. Not run on the tablet yet.
+
 AMFI refuses a program whose launch constraint is not met, as it did `guidedbrowsingd` of the App cryptex on 2026-12-29:
 `Launch Constraint Violation (enforcing), error info: c[4]p[1]m[1]e[0]`, launch type 0. `c[4]` is the constraint in the
 program's own signature. That one asks for a file on the system volume or an authenticated APFS volume, launch type 1
@@ -1738,17 +1749,17 @@ with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, 
 `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
 which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
 may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
-`materialize-library-apple=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also the last two
-with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
-`tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1`
-(Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
-`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
-store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
-`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
-for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
-its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
-in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
-`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`materialize-library-apple=0`, `tb321fu-root-space=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first
+five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and
+`tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry
+`tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware
+is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start
+from the Data store it leaves, which takes an image with the same Data seed. The device tree of every image, at every
+stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload
+check asks for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a
+kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and
+`tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table
+(Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
 `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
@@ -2322,17 +2333,18 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-store-bypass.patch`, `tb321fu-kernel-bypass.patch`,
   the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
   `tb321fu-memory-outside.patch`, `tb321fu-no-jetsam.patch`, `tb321fu-exit-note.patch`, `tb321fu-take-over.patch`,
-  `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of
-  `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each with a dated notice line in every
-  file it changes. The two patches in `socs/sm8650/patches`, from loolooc/UniXNU-sm8650-common@0ecf7ae0 with its
-  BSD-2-Clause-Patent notice in `socs/sm8650/LICENSE`, change XNU's `start.s` and `bsd_init.c` too, without a dated
-  notice line of their own (2026-11-04). `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch`
-  changes, carries Apple's APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1
-  allows. The `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from
-  IOStorageFamily-337.100.1 for each kernel build carries one too. The Ethernet controller is compiled with the headers
-  of apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
-  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
-  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
+  `tb321fu-root-free-space.patch`, `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and
+  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
+  with a dated notice line in every file it changes. The two patches in `socs/sm8650/patches`, from
+  loolooc/UniXNU-sm8650-common@0ecf7ae0 with its BSD-2-Clause-Patent notice in `socs/sm8650/LICENSE`, change XNU's
+  `start.s` and `bsd_init.c` too, without a dated notice line of their own (2026-11-04). `bsd/kern/lockdown_mode.c`,
+  which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is
+  offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
+  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
+  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
+  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
+  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
+  fetches too.
 - BSD-2-Clause-Patent: `socs/sm8650/soc.toml` (loolooc/UniXNU-sm8650-common@0ecf7ae0, Copyright (c) 2026, UniXNU
   contributors), `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
