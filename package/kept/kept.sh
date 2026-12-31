@@ -1885,6 +1885,31 @@ wait_until() {
     done
 }
 
+full_note() {
+    said=/private/var/db/tb321fu-full
+    wait_until 525
+    clock_again
+    wait_until 550
+    user=$(/usr/bin/stat -f %u /dev/console)
+    case $user in
+    '' | 0)
+        note 'full screen window: no user at the console'
+        return
+        ;;
+    esac
+    /bin/rm -f "$said"
+    (umask 077 && exec /bin/launchctl asuser "$user" /usr/bin/sudo -n -H -u "#$user" /usr/bin/osascript -l JavaScript \
+        -e "$(/bin/cat /Library/LaunchAgents/org.unixnu.tb321fu.tour.js)" -e '
+        function run() {
+            return told("full-a", () => step("full-a", 560000, 10000))
+        }' >"$said" 2>&1) &
+    bounded "$!" 30
+    shown="full screen window: rc $?, $(/usr/bin/tail -n 1 "$said" | /usr/bin/cut -c 1-150)"
+    say "$shown"
+    note "$shown"
+    /bin/rm -f "$said"
+}
+
 end_guard() {
     set -m
     {
@@ -2106,6 +2131,10 @@ elif [ -z "$noted" ]; then
     case $arguments in *" tb321fu-stress=1 "*) stress_notes & ;; esac
     case $arguments in *" tb321fu-tools=1 "*) tools_notes & ;; *" tb321fu-tools=2 "*) clt_notes & ;; esac
     case $arguments in *" tb321fu-tour=5 "*) safari_notes & ;; esac
+    case $arguments in
+    *" tb321fu-desk-end=1 "* | *" tb321fu-tools="*) ;;
+    *" fb-turn="*) case $arguments in *" tb321fu-tour=3 "*) full_note & ;; esac ;;
+    esac
     case $arguments in *" tb321fu-load=1 "*) load_notes & killed_notes & ;; esac
     login_notes &
     vnode_notes 120 1440 &

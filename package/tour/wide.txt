@@ -10,7 +10,8 @@
 460000 mark scroll-b 20000
 480000 mark scroll-c 20000
 500000 mark scroll-d 20000
-525000 tap 400 240 100
-528000 picture apple-menu
-533000 tap 2000 6000 100
-536000 picture asked
+560000 mark full-a 10000
+575000 tap 400 240 100
+578000 picture apple-menu
+583000 tap 2000 6000 100
+586000 picture asked
