@@ -40,7 +40,7 @@ static uint64_t buffers[2], grants, shownTime, longestWait, longestLatch, waits,
 static uint64_t looks[2], wrong[2], copies, compared, uncompared, stale, compareTime, held, longestHold, edges;
 static uint32_t flip, span, shown, single, target, shownAt, firstAt, stay, lastLine, lines, refreshUs, compare,
     faultWord, eventsWord;
-static bool two, pending, signing, hashed, counts;
+static bool two, pending, signing, hashed, counts, stopped;
 
 static uint32_t linkRead(uint32_t link, uint32_t offset)
 {
@@ -324,7 +324,7 @@ static bool waitFor(bool (*done)(void), const char *what, const volatile bool *e
     const uint64_t begun = mach_absolute_time();
     uint64_t told = 0;
     while (!done()) {
-        if (ending && *ending) {
+        if (*ending) {
             return false;
         }
         const uint64_t late = microseconds(mach_absolute_time() - begun) / 1000;
@@ -530,8 +530,8 @@ static const char *rehearse(void)
     }
     IOSleep(kSteadyMs);
     const uint32_t faults = mmioRead(smmu, bankWord(kCbFsr)), events = mmioRead(display, panel::kEvents);
-    printf("tb321fu panel: rehearsed, faults %08x events %08x, a frame stays %u refreshes, last line %u of %u\n",
-           faults, events, stay, lastLine, lines);
+    printf("tb321fu panel: rehearsed, faults %08x events %08x, a frame stays %u refreshes, last line %u of %u, "
+           "address %s\n", faults, events, stay, lastLine, lines, plan.reads ? "read" : "not measured");
     if (faults != faultWord) {
         return "the display's bank has a fault";
     }
@@ -708,12 +708,14 @@ void native_tb321fu_panel_start(IOMemoryMap *mapping, uint32_t width, uint32_t h
 
 void native_tb321fu_panel_stop(void)
 {
-    if (two) {
-        settle(nullptr);
-        two = false;
-        show(0);
-        printf("tb321fu panel: stopped, the first buffer is back\n");
+    if (two && !stopped) {
+        stopped = true;
+        for (uint32_t i = 0; i < kLateMs && pending && !panelFree(); i++) {
+            IOSleep(1);
+        }
+        printf("tb321fu panel: stopped, the first buffer %s\n", switched(0) ? "is back" : "did not latch");
     }
+    __atomic_store_n(&native_tb321fu_panel[0], 0, __ATOMIC_RELEASE);
 }
 
 void native_tb321fu_panel_report(void)

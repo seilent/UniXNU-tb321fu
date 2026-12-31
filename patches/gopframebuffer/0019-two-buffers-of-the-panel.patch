@@ -1,14 +1,15 @@
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
-index e5cc134..3f9add3 100644
+index e5cc134..02d0bf0 100644
 --- a/NativeLegacyDisplay.cpp
 +++ b/NativeLegacyDisplay.cpp
-@@ -43,6 +43,11 @@ extern "C" void native_legacy_swap_validation_observed(bool,unsigned,const void
+@@ -43,6 +43,12 @@ extern "C" void native_legacy_swap_validation_observed(bool,unsigned,const void
  // The surface of a rejected swap, as the validator read it: width, height, format, planes, stride, allocation, descriptor length.
  extern "C" void native_legacy_surface_rejected(uint64_t,uint64_t,uint32_t,uint32_t,uint64_t,uint64_t,uint64_t);
  extern "C" bool native_legacy_prepare_scanout(void);
 +extern "C" bool native_legacy_panel_two(void);
++extern "C" void native_tb321fu_panel_stop(void);
 +extern "C" volatile void *native_legacy_panel_begin(volatile void *boot,unsigned *buffer,const volatile bool *ending);
 +extern "C" void native_legacy_panel_show(const volatile bool *ending);
 +extern "C" bool native_legacy_panel_due(void);
@@ -16,7 +17,7 @@ index e5cc134..3f9add3 100644
  extern "C" void native_legacy_transfer_observed(IOReturn,const void *,uint64_t);
  extern "C" void native_legacy_copy_timing_observed(uint64_t ticks,uint64_t bytes);
  extern "C" void native_legacy_retirement_observed(IOService *);
-@@ -206,6 +211,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+@@ -206,6 +212,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
      void *shadow=nullptr;uint64_t shadowBytes=0;bool shadowValid=false;
      uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfTiles=0,halfSince=0;
      native_legacy_half_key halfKey={};bool halfValid=false;
@@ -24,7 +25,7 @@ index e5cc134..3f9add3 100644
      struct HeldFrame {
          const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
          uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
-@@ -523,7 +529,8 @@ public:
+@@ -523,11 +530,13 @@ public:
          endHeld();
          if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
          stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);
@@ -34,7 +35,12 @@ index e5cc134..3f9add3 100644
          IOMobileFramebufferLegacy::free();
      }
      void stop(IOService *provider) override {
-@@ -728,17 +735,28 @@ public:
+         endHeld();heldRequest=nullptr;copyOwed=false;
++        native_tb321fu_panel_stop();
+         stopVsync();
+         transferred=false;for(auto &entry: validated)entry=nullptr;gpuRequest=nullptr;gpuRetired=false;
+         directToBoot();latchRequest=nullptr;pendingSlot=-1;
+@@ -728,17 +737,28 @@ public:
          kept=true;
          return map;
      }
@@ -66,7 +72,7 @@ index e5cc134..3f9add3 100644
          const unsigned turn=native_legacy_turn();
          uint32_t frameWidth=0,frameHeight=0;getDisplayDimensions(&frameWidth,&frameHeight);
          const native_legacy_place shown=native_legacy_place_turn(&place,turn,frameWidth,frameHeight);
-@@ -816,12 +834,35 @@ public:
+@@ -816,12 +836,35 @@ public:
          native_legacy_half_rows[6]=counts[3];
          return true;
      }
@@ -102,7 +108,7 @@ index e5cc134..3f9add3 100644
          const uint64_t mapStart=halfClock();
          bool kept=false;
          IOMemoryMap *source=takeMap(surface,memory,kept);
-@@ -833,13 +874,14 @@ public:
+@@ -833,13 +876,14 @@ public:
          const uint64_t copyStart=halfClock();
          flush_dcache64((addr64_t)source->getVirtualAddress(),(unsigned)source->getLength(),false);
          const uint64_t flushed=halfClock()-copyStart;
@@ -118,7 +124,7 @@ index e5cc134..3f9add3 100644
          const uint64_t releaseStart=halfClock();
          if(!kept)OSSafeReleaseNULL(source);
          const uint64_t released=halfClock()-releaseStart;
-@@ -880,7 +922,7 @@ public:
+@@ -880,7 +924,7 @@ public:
          const HeldFrame left=heldNext;heldNext=HeldFrame();
          IOLockUnlock(heldLock);
          if(left.request) {
@@ -127,7 +133,7 @@ index e5cc134..3f9add3 100644
              __atomic_fetch_add(&native_legacy_half_copies[4],1,__ATOMIC_RELAXED);
          }
      }
-@@ -968,11 +1010,11 @@ public:
+@@ -968,11 +1012,11 @@ public:
          native_legacy_half_copies[5]=native_legacy_half_copies[5]+waited;
          if(waited>native_legacy_half_copies[6])native_legacy_half_copies[6]=waited;
          if(!slotted)native_legacy_half_copies[11]=native_legacy_half_copies[11]+1;
@@ -141,7 +147,7 @@ index e5cc134..3f9add3 100644
                                   frame.pixel,frame.length);
          heldKnown=false;heldStarted=start;
          uint64_t end=mach_absolute_time();
-@@ -983,7 +1025,8 @@ public:
+@@ -983,7 +1027,8 @@ public:
              native_legacy_half_copies[12]=native_legacy_half_copies[12]+1;
              native_legacy_held_observed(3,int(native_legacy_half_copies[0]));
          }
@@ -151,7 +157,7 @@ index e5cc134..3f9add3 100644
      }
      static IOReturn heldBack(OSObject *owner,void *frame,void *result,void *end,void *) {
          NativeLegacyDisplay *display=static_cast<NativeLegacyDisplay *>(owner);
-@@ -1021,14 +1064,14 @@ public:
+@@ -1021,14 +1066,14 @@ public:
              return;
          }
          native_legacy_half_copies[1]=native_legacy_half_copies[1]+1;
@@ -168,7 +174,7 @@ index e5cc134..3f9add3 100644
          heldRequest=frame.request;copyOwed=true;transferred=true;shadowValid=false;
          frame.handed=mach_absolute_time();frame.backed=heldBacking;
          IOLockLock(heldLock);
-@@ -1040,7 +1083,7 @@ public:
+@@ -1040,7 +1085,7 @@ public:
          }
          IOLockUnlock(heldLock);
          if(ending) {
@@ -177,7 +183,7 @@ index e5cc134..3f9add3 100644
              heldRequest=nullptr;copyOwed=false;transferred=false;
          }
      }
-@@ -1073,6 +1116,12 @@ public:
+@@ -1073,6 +1118,12 @@ public:
                  native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;
              }
              if(!native_legacy_prepare_scanout()) {native_legacy_transfer_observed(kIOReturnNotReady,request,0);return;}
@@ -190,7 +196,7 @@ index e5cc134..3f9add3 100644
              directToBoot();
              if(!native_legacy_fill_pixels(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),
                  bootMapping->getLength(),blank.v_rowBytes,bw,bh,0xff000000U)) {
-@@ -1284,7 +1333,8 @@ public:
+@@ -1284,7 +1335,8 @@ public:
              if(left.request)IOLockWakeup(heldLock,&heldNext,false);
              IOLockUnlock(heldLock);
              if(left.request) {
