@@ -826,9 +826,9 @@ sends on the two links, which also writes the signature control of both links, a
 that changes without a switch comes from a write into the buffer on the panel. Before WindowServer starts, one row of
 the second buffer then has another color, and the kernel panics unless both signatures change once, in the same refresh,
 and are the old ones after the switch back. `fb-flip-one=10` writes into the buffer on the panel for the first 10 of
-every 20 seconds, for comparison: there each copy changes the signature, with a seam or without. `fb-flip-compare=64`
-converts every 64th frame once more in full and compares it with the written buffer, and prints `stale` when a color
-differs. That frame takes longer and may stay a refresh more.
+every 20 seconds, for comparison: there one change is allowed for each copy, so the count holds only copies that ran
+across a refresh, and may miss some. `fb-flip-compare=64` converts every 64th frame once more in full and compares it
+with the written buffer, and prints `stale` when a color differs. That frame takes longer and may stay a refresh more.
 
 The report's `tb321fu panel:` lines give the switches, how many refreshes each frame stayed, the waits, the late
 flushes, the underruns, the SMMU faults and the stale copies, and separately for two buffers and for one the writes into
@@ -1710,27 +1710,28 @@ which the Metal device logs its slow command buffers (CI) and the log stream job
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
-(Kernel). 7y-restart alone may carry `fb-flip=1` or `fb-flip=2` (Kernel), 2 only with `-noprogress`, with either
-`fb-flip-count=1`, and with 2 `fb-flip-one=10`, `fb-flip-sign=1` and `fb-flip-compare=64`, none of these four beside
-`tb321fu-remote`. 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and
-beside it `tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also
-`tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart may carry
-`tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without
-`tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`,
-`tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs
-the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry `tb321fu-take=1`
-(Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`, `tb321fu-small-cores=0` and
-`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
-`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
-(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
-`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
-other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
-tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
-could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
-7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
-`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
-and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
-builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+(Kernel). 7y-restart may carry `fb-flip=1`, and 7y-restart and `routine` may carry `fb-flip=2` (Kernel), 2 only with
+`-noprogress`. 7y-restart alone may carry with either `fb-flip-count=1`, and with 2 `fb-flip-one=10`, `fb-flip-sign=1`
+and `fb-flip-compare=64`, none of these four beside `tb321fu-remote`. 7y-restart and `routine` may carry
+`tb321fu-wifi=8`, with which macOS joins the known networks, and beside it `tb321fu-remote=1`, 7y-restart also 2, for a
+login by SSH (USB console), and 7y-restart with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month,
+day, hour and minute (USB console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds
+(USB console), then with `autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`,
+`tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries
+`tb321fu-load=1`, with which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs
+no log stream. All six may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`,
+`memory-outside=0`, `tb321fu-small-cores=0` and `tb321fu-l3=0` (Kernel), the first five also the last two with 1,
+`tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
+`tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1`
+(Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
+`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
+store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
+`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
+for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
+its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
+in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
+`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|
