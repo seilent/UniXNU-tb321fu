@@ -1683,7 +1683,7 @@ tasks_slow_main(__unused void *arg, __unused wait_result_t result)
 {
 	static int pause;
 	const thread_t kept = tasks_swap_thread;
-	void *const buffer = kalloc_data(TASKS_HELD_BYTES, Z_WAITOK);
+	void *buffer = kalloc_data(TASKS_HELD_BYTES, Z_WAITOK);
 	uint64_t slow = 0, late = 0, last = 0;
 	uint32_t kept_of_last = 0;
 	nanoseconds_to_absolutetime(TASKS_SLOW_NS, &slow);

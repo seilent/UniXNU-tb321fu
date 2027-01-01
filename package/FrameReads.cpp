@@ -73,7 +73,7 @@ void native_tb321fu_frames_prepare(void)
 {
     static const IOOptionBits kBoth = kIODirectionInOut, kOneRun = kIOMemoryPhysicallyContiguous;
     static const IOOptionBits kinds[2] = {kBoth | kOneRun, kBoth};
-    const vm_offset_t alignments[2] = {65536, PAGE_SIZE};
+    const vm_offset_t alignments[2] = {65536, static_cast<vm_offset_t>(PAGE_SIZE)};
     for (unsigned i = 0; i < 2; i++) {
         buffers[i] = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, kinds[i], kTimedBytes,
                                                                  alignments[i]);
