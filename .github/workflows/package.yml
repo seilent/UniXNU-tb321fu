@@ -1592,7 +1592,7 @@ jobs:
           for kind in fetches connections; do
             grep -Eq "kept, $kind of this start to 1[2-9][0-9] s, log show rc (0|137|143), [0-9]+, KiB in [0-9]+ out [0-9]+; number, in, out, largest, trustd [0-9]+ " "$work/live-fetches"
           done
-          NOTES=$work/live-notes boot=$(date -v-2M +%s) from=60 sh -c '. "$1"; own_fetches sums' notes "$work/assets.sh"
+          NOTES=$work/live-notes boot=$(date -v-2M +%s) from=60 sh -c '. "$1"; own_fetches sums 20' notes "$work/assets.sh"
           tail -n 2 "$work/live-notes" | tee "$work/live-fetches"
           for kind in fetches connections; do
             grep -Eq "kept, $kind of this start from 60 to 1[2-9][0-9] s, log show rc (0|137|143), [0-9]+, KiB in " "$work/live-fetches"

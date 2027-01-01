@@ -1729,7 +1729,7 @@ fetch_note() {
     (umask 077 && exec /usr/bin/log show --style ndjson --start "$2" --end "$3" \
         --predicate "(subsystem == 'com.apple.CFNetwork' AND eventMessage CONTAINS 'response_bytes=') OR $(
             )(subsystem == 'com.apple.network' AND eventMessage CONTAINS 'bytes in/out: ')" >"$said" 2>/dev/null) &
-    bounded "$!" 40
+    bounded "$!" "${5:-40}"
     rc=$?
     for kind in fetches connections; do
         note "$kind of $1, log show rc $rc, $(/usr/bin/awk -v kind="$kind" '
@@ -1790,7 +1790,7 @@ last_fetches() {
 
 own_fetches() {
     fetch_note "this start${from:+ from $from} to $(($(/bin/date +%s) - boot)) s" \
-        "$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S')" "$(/bin/date '+%Y-%m-%d %H:%M:%S')" "$1"
+        "$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S')" "$(/bin/date '+%Y-%m-%d %H:%M:%S')" "$1" "$2"
 }
 
 port_note() {
@@ -2254,7 +2254,7 @@ elif [ -z "$noted" ]; then
                     port_note
                     wait_until 522
                     from=$ended
-                    own_fetches sums
+                    own_fetches sums 20 &
                     from=
                     update_count downloads 40 10
                     asset_note
