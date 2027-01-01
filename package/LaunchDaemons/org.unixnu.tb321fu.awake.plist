@@ -75,7 +75,58 @@ updates_off() {
             [ -s "$off" ] || how='turned off, not marked'
         fi
     fi
-    /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $on on, $how" &gt;/dev/null
+    [ -z "$held" ] || first='not read'
+    /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $on on, $how$held" &gt;/dev/null
+}
+reports='/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist' sent=/private/var/db/tb321fu-reports
+reports_read() {
+    values= auto= third= on=0
+    for key in AutoSubmit AutoSubmitVersion SeedAutoSubmit ThirdPartyDataSubmit; do
+        value=$(/usr/bin/plutil -extract "$key" raw -o - "$reports" 2&gt;/dev/null) || value=none
+        case $value in true | false | none | [0-9]*) ;; *) value=other ;; esac
+        values="$values, $key $value"
+    done
+    case $values in
+    ', AutoSubmit false, AutoSubmitVersion 18, '*) ;;
+    ', AutoSubmit false, '* | ', AutoSubmit none, '*) auto=missing ;;
+    esac
+    case $values in *', ThirdPartyDataSubmit none') third=missing ;; esac
+    case $values in ', AutoSubmit false, AutoSubmitVersion 18, SeedAutoSubmit '[fn]*) ;; *) on=1 ;; esac
+    case $values in *', ThirdPartyDataSubmit false') ;; *) on=$((on + 1)) ;; esac
+}
+reports_off() {
+    reports_read
+    before=$values first=read how='left as set' new=
+    [ -s "$sent" ] || new=yes
+    if [ -n "$new$auto$third" ]; then
+        how='turned off' copy=$reports.tb321fu
+        /bin/rm -f "$copy"
+        /usr/bin/plutil -convert binary1 -o "$copy" "$reports" &gt;/dev/null 2&gt;&amp;1
+        if ! /usr/bin/plutil -replace AutoSubmitVersion -integer 18 "$copy" &gt;/dev/null 2&gt;&amp;1; then
+            [ -d "${reports%/*}" ] || /bin/mkdir -p -m 775 "${reports%/*}"
+            /usr/bin/plutil -create binary1 "$copy"
+        fi
+        if [ -n "$new$auto" ]; then
+            /usr/bin/plutil -replace AutoSubmit -bool false "$copy"
+            /usr/bin/plutil -replace AutoSubmitVersion -integer 18 "$copy"
+        fi
+        [ -z "$new" ] || /usr/bin/plutil -remove SeedAutoSubmit "$copy" &gt;/dev/null 2&gt;&amp;1
+        [ -z "$new$third" ] || /usr/bin/plutil -replace ThirdPartyDataSubmit -bool false "$copy"
+        /bin/chmod 664 "$copy" &amp;&amp; /bin/mv -f "$copy" "$reports"
+        /bin/rm -f "$copy"
+        reports_read
+        if [ -n "$auto$third" ] || { [ -n "$new" ] &amp;&amp; [ "$on" != 0 ]; }; then
+            first='not read' how='not turned off' held=', reports to Apple not turned off'
+        else
+            /usr/bin/notifyutil -p com.apple.crashreporter.auto_submit_preference_changed \
+                -p com.apple.crashreporter.third_party_submission_preference_changed
+            /bin/sync
+            /bin/date &gt;"$sent"
+            [ -s "$sent" ] || how='turned off, not marked'
+        fi
+        how="$how, before: ${before#, }"
+    fi
+    /usr/sbin/sysctl kern.tb321fu_note="once, reports $first: ${values#, }, $on on, $how" &gt;/dev/null
 }
 assistants=/private/var/db/tb321fu-assistants
 setting() {
@@ -208,7 +259,8 @@ remote_on() {
     remote_note "ended, rc $?"
 }
 [ -s "$mark" ] || icons_once &amp;
-updates_off &amp;
+held=
+{ reports_off; updates_off; } &amp;
 assistants_off &amp;
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) " level=
 case $arguments in *' tb321fu-remote=1 '*) level=1 ;; *' tb321fu-remote=2 '*) level=2 ;; esac

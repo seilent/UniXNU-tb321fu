@@ -1155,7 +1155,7 @@ jobs:
             sed "s#/private/var/folders/#$once/folders/#; s#/private/var/db/#$once/#; s#/System/Cryptexes/App/.*#$once/app#
                  s#/usr/sbin/sysctl#sh $work/note#; s#/usr/bin/pgrep#sh $once/pgrep#; s#/usr/bin/stat#sh $once/stat#; s#exec /usr/bin/caffeinate#echo awake >>$once/order; echo awake#" \
             >"$once/both.sh"
-          sed '/^updates_off &$/d; /^assistants_off &$/d' "$once/both.sh" >"$once/job.sh"
+          sed '/^{ reports_off; updates_off; } &$/d; /^assistants_off &$/d' "$once/both.sh" >"$once/job.sh"
           [ "$(($(grep -c . "$once/both.sh") - $(grep -c . "$once/job.sh")))" = 2 ]
           prefs=$once/prefs read='once, updates read: '
           mkdir "$prefs"
@@ -1198,6 +1198,41 @@ jobs:
           same "kern.tb321fu_note=$read$(values none none), 5 on, left as set" "$(updates job)"
           sleep 3
           [ ! -e "$prefs/com.apple.SoftwareUpdate.plist" ]
+          { sed -n '/^updates_off() {$/q; p' "$prefs/job.sh"; echo "held=', reports to Apple not turned off'"
+            sed -n '/^updates_off() {$/,$p' "$prefs/job.sh"; } >"$prefs/waits.sh"
+          same "kern.tb321fu_note=once, updates not read: $(values none none), 5 on, left as set, reports to Apple not turned off" "$(updates waits)"
+          history=$prefs/Application\ Support/CrashReporter/DiagnosticMessagesHistory.plist told='kern.tb321fu_note=once, reports'
+          { sed -n '/^reports=/p; /^reports_read() {$/,/^}$/p; /^reports_off() {$/,/^}$/p' "$once/both.sh"; echo 'reports_off; echo "$held" >"$NOTES.held"'; } |
+            sed "s#/Library/Application Support/#$prefs/Application Support/#" >"$prefs/reports.sh"
+          sed 's#/usr/bin/plutil -replace#false#' "$prefs/reports.sh" >"$prefs/stuck.sh"
+          sends() {
+            printf 'AutoSubmit %s, AutoSubmitVersion %s, SeedAutoSubmit %s, ThirdPartyDataSubmit %s' "$@"
+          }
+          off=$(sends false 18 none false)
+          same "$told not read: $(sends none none none none), 2 on, not turned off, before: $(sends none none none none)" "$(updates stuck)"
+          same ', reports to Apple not turned off' "$(cat "$prefs/notes.held")"
+          [ ! -e "$once/tb321fu-reports" ]
+          rm -f "$history"
+          same "$told read: $off, 0 on, turned off, before: $(sends none none none none)" "$(updates reports)"
+          same '' "$(cat "$prefs/notes.held")"
+          same 664 "$(stat -f %Lp "$history")"
+          [ -s "$once/tb321fu-reports" ]
+          same "$told read: $off, 0 on, left as set" "$(updates reports)"
+          plutil -insert SeedAutoSubmit -bool true "$history"
+          same "$told read: $(sends false 18 true false), 1 on, left as set" "$(updates reports)"
+          plutil -remove AutoSubmitVersion "$history"
+          same "$told read: $(sends false 18 true false), 1 on, turned off, before: $(sends false none true false)" "$(updates reports)"
+          plutil -replace ThirdPartyDataSubmit -bool true "$history"
+          plutil -insert Kept -string one "$history"
+          same "$told read: $(sends false 18 true true), 2 on, left as set" "$(updates reports)"
+          rm "$once/tb321fu-reports"
+          same "$told read: $off, 0 on, turned off, before: $(sends false 18 true true)" "$(updates reports)"
+          same one "$(plutil -extract Kept raw -o - "$history")"
+          echo '<broken' >"$history"
+          same "$told read: $off, 0 on, turned off, before: $(sends none none none none)" "$(updates reports)"
+          echo '["one"]' | plutil -convert binary1 -o "$history" -
+          same "$told read: $off, 0 on, turned off, before: $(sends none none none none)" "$(updates reports)"
+          same 'DiagnosticMessagesHistory.plist' "$(ls "${history%/*}")"
           homes=$once/homes own=$HOME/Library/Preferences/com.apple read='once, assistants read: '
           mkdir -p "$homes/Shared"
           rm -f "${own%/*}/MobileMeAccounts.plist"

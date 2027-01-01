@@ -1926,7 +1926,7 @@ thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2
 from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
-bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job and up to two more
+bypass, five of refused launches, up to 18 of processes that ended (Kernel), four of the awake job and up to two more
 with `tb321fu-remote=`, up to 40 of the waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when launchd started that job again, one
 more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 20 more with
@@ -2289,10 +2289,21 @@ and macOS still asks Apple for updates by itself. The file `/private/var/db/tb32
 written, and with the mark the job changes no setting again. macOS shows its update settings in System Settings, and one
 turned on there later stays on. Every start reads the five values from the file and notes `once, updates read:` with
 them and the number of those that are on. A setting missing from the file counts as on. With `tb321fu-wifi=8` the kernel
-takes `en0`'s link up after a join only once this note and the next one are there (Kernel). `routine` has the job and
-both notes too, but not the job of the kept store with its counts. When a value could not be turned off the first time,
-the note begins `once, updates not read:` and the link stays down. Every addon of a package run carries the job, and
-stages 7p-first to 7x require it (Payload).
+takes `en0`'s link up after a join only once this note and `once, assistants read:` are there (Kernel). `routine` has
+the job and both notes too, but not the job of the kept store with its counts. When a value could not be turned off the
+first time, the note begins `once, updates not read:` and the link stays down. Every addon of a package run carries the
+job, and stages 7p-first to 7x require it (Payload).
+
+The job also turns off the reports that macOS sends to Apple, since Setup Assistant, which asks about them, never runs
+here. In 27.3 a missing answer counts as yes on a beta build. The answers are in `/Library/Application
+Support/CrashReporter/DiagnosticMessagesHistory.plist`. The job sets `AutoSubmit` and `ThirdPartyDataSubmit` to `false`,
+`AutoSubmitVersion` to 18, without which macOS drops the `false`, and removes `SeedAutoSubmit`, which beta builds read
+first. The file `/private/var/db/tb321fu-reports` marks this as done, and with the mark the job only fills in an answer
+that is missing, so reports turned on in System Settings stay on. Every start notes `once, reports read:` with the four
+values and how many of the two kinds of report are on, and a start that changes one also has the values from before.
+When a value could not be set, the note begins `once, reports not read:`, the note of the updates begins `once, updates
+not read:`, and `en0`'s link stays down. The job sets the reports before it notes the updates, so no start with this job
+has a network before that.
 
 The job turns off Siri, dictation and Apple Intelligence too, since their models can take 7 GB and more and this port is
 used for builds. It writes `false` to `Assistant Enabled` and `Dictation Enabled` in `com.apple.assistant.support`, to
