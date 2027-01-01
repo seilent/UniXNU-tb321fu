@@ -1929,7 +1929,7 @@ them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the C
 bypass, five of refused launches, up to 18 of processes that ended (Kernel), three of the awake job and up to two more
 with `tb321fu-remote=`, up to 40 of the waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when launchd started that job again, one
-more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 13 more with
+more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 20 more with
 `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with `tb321fu-tools=1`, up to 8 more with 2, up to 29 more
 with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and with `tb321fu-long=` 24 of the job in place of the
 86, or up to 121 with `tb321fu-wifi=8`, which the log window's slots repeat as `[note]` rows. Past 180 the last ones are
@@ -2137,11 +2137,18 @@ wanting models. Up to two more name 14 kinds of asset, each with how many downlo
 the list of the kind, how many got bytes, how many are done, and the size of its files made in this boot. With
 `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it counts all of these once more at 522 s, after the
 last scroll of `wide.txt` and before the restart. With `tb321fu-wifi=8` it also runs `nettop`, which reads the traffic
-of each program every 5 to 6 s, and notes at 75 and 525 s the bytes in and out of `en0` and of the 8 programs with the
-most, with no address, host or port. The numbers of a program are the least it moved, since a connection that opens and
-closes between two reads is missed. At 446 s it notes the open ports of macOS as `lsof` gives them, one note for TCP and
-one for UDP: how many other devices can reach, how many are open to this device alone, and each program with its ports
-of the first kind. A list over 300 characters ends with `and more`. No address is in the notes. With
+of each connection every 5 to 6 s, and notes at 75, 311 and 522 s the bytes in and out of `en0` and of the 8 programs
+with the most. At 311 and 522 s one more note gives the sum and up to 8 programs for the internet. Another gives the sum
+and up to three programs each for the home network, for multicast and for connections that name no other end, such as a
+UDP socket that sends to many. A private or link local address and one with the first 64 bits of the tablet's own count
+as the home network. In these notes a connection that macOS moves to `kernel_task` still counts for the program that had
+it before, unless it was never read before the move. No note has an address, host or port. The readings with the
+addresses are in a file on Data that root alone can read, which is removed after the last note, or by the next start
+with this job. The numbers of a program are the least it moved, since a connection that opens and closes between two
+reads is missed. Only sockets of one program that share a port and name no other end can be counted twice, when one of
+them is left out of a read. At 446 s it notes the open ports of macOS as `lsof` gives them, one note for TCP and one for
+UDP: how many other devices can reach, how many are open to this device alone, and each program with its ports of the
+first kind. A list over 300 characters ends with `and more`. No address is in the notes. With
 `tb321fu-xprotect=1` beside it the job also updates XProtect's malware lists, at 180 s if it has an address by 220 s: it
 runs `xprotect version`, `check`, `update` and `version` again, notes the return code, the seconds and the output of
 each, then the size of the lists. `ConfigDataInstall` stays off. When the note of the second count is missing, the start
@@ -2186,19 +2193,21 @@ on, with `tb321fu-heat-test=` it asks for a sleep at 440 s, and with 3, 4 or 5 i
 package run checks that the job does nothing without one of those arguments.
 
 With `tb321fu-wifi=8` and without `tb321fu-load=1` the job also reads from macOS's own log how much each program moved,
-once after the ask for a check at 180 s for an earlier start, and once after the count of downloads at 290 s for this
-one. One note has the web fetches that CFNetwork ended, the other the connections that the Network framework closed:
-their number, the KiB in and out in all, then `trustd` and its `ValidUpdater`, which fetch the list of revoked
-certificates, and the four other programs that moved the most, each with its number, its KiB in and out and the largest
-one. No address or name of a host is in them. A fetch appears in both notes, also one that failed, and one that still
-runs in neither. A download that a program leaves to the system counts for `nsurlsessiond`. So each is followed by up to
-four notes on the fetches over 8 MiB: for the three largest the size, the program that ended it and the time, then the
-other programs whose log lines have the same task id, and the names that begin with `com.apple.` in those lines. The
-first of these notes has the names in all lines of `nsurlsessiond`. Long numbers in a name are noted as `#` and the
-user's names as `~`. When the lines of a fetch name no other program, it can have begun before the span the notes are
-about. After the first it notes the files over 8 MiB on Data that were written since that start began, by folder as at
-454 s. The earlier start is the one before this in the `boot` lines of `/Users/Shared/tb321fu-kept`, or with
-`tb321fu-log-at=` and a time as `202612311210` the one that ran then. Neither note waits for a network or needs one.
+once after the ask for a check at 180 s for an earlier start, once after the count of downloads at 290 s for this one,
+and at 522 s for the time since. One note has the web fetches that CFNetwork ended, the other the connections that the
+Network framework closed: their number, the KiB in and out in all, then `trustd` and its `ValidUpdater`, which fetch the
+list of revoked certificates, and the four other programs that moved the most, each with its number, its KiB in and out
+and the largest one. No address or name of a host is in them. A fetch appears in both notes, also one that failed, and
+one that still runs in neither. A download that a program leaves to the system counts for `nsurlsessiond`. So each is
+followed by up to four notes on the fetches over 8 MiB, but not at 522 s: for the three largest the size, the program
+that ended it and the time, then the other programs whose log lines have the same task id, and the names that begin with
+`com.apple.` in those lines. The first of these notes has the names in all lines of `nsurlsessiond`. Long numbers in a
+name are noted as `#` and the user's names as `~`. When the lines of a fetch name no other program, it can have begun
+before the span the notes are about. After the first it notes the files over 8 MiB on Data that were written since that
+start began, by folder as at 454 s. The earlier start is the one before this in the `boot` lines of
+`/Users/Shared/tb321fu-kept`, or with `tb321fu-log-at=` and a time as `202612311210` the one that ran then. With that
+argument the notes end 700 s after that start, or a minute before the next one began, and hold only the two sums by
+program, without large fetches, names and files. None of these notes waits for a network or needs one.
 
 With `tb321fu-long=3600` or `4500` the job only watches the desktop and does nothing on the screen, and none of the
 notes above are written unless named here. Every 300 s and once more 240 s before the end it notes the free memory, the

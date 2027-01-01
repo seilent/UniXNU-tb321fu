@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) "
 last=780 long=
+case $arguments in *" tb321fu-long="*) ;; *) /bin/rm -f /private/var/db/tb321fu-traffic ;; esac
 case $arguments in
 *" tb321fu-tour=2 "*) ends= ;;
 *" tb321fu-tour=3 "* | *" tb321fu-tour=5 "*) ends=-r ;;
@@ -1573,8 +1574,87 @@ traffic_sums() {
         }' "$said")"
 }
 
+place_sums() {
+    until=$(($(/bin/date +%s) - boot))
+    /usr/bin/awk -F, '
+        function alone(side) {
+            sub(/[:.][^:.]*$/, "", side)
+            sub(/%.*/, "", side)
+            sub(/^::ffff:/, "", side)
+            return side
+        }
+        function front(address, part, count, n, zeros, text) {
+            count = split(address, part, ":")
+            zeros = 8
+            for (n = 1; n <= count; n++) if (part[n] != "") zeros--
+            for (n = 1; n <= count; n++) {
+                if (part[n] != "") text = text part[n] ":"
+                else for (; zeros > 0; zeros--) text = text "0:"
+            }
+            split(text, part, ":")
+            return part[1] ":" part[2] ":" part[3] ":" part[4]
+        }
+        function place(near, far) {
+            if (far == "*" || far == "?") return "no peer named"
+            if (far ~ /^(22[4-9]|23[0-9]|255)[.]/ || far ~ /^[Ff][Ff]..:/) return "multicast"
+            if (far ~ /^(10|192[.]168|169[.]254|172[.](1[6-9]|2[0-9]|3[01]))[.]/ || far ~ /^[Ff]([CcDd]..|[Ee][89AaBb].):/)
+                return "home network"
+            return far ~ /:/ && near ~ /:/ && front(far) == front(near) ? "home network" : "internet"
+        }
+        function settle(key, side, gain) {
+            for (key in where) for (side = 1; side < 3; side++) {
+                gain = now[key, side] - last[key, side]
+                if (gain > 0) { moved[where[key], owner[key], side] += gain; all[where[key], side] += gain
+                                met[where[key], owner[key]] = 1 }
+                last[key, side] = now[key, side]
+                now[key, side] = 0
+            }
+            split("", where)
+        }
+        /bytes_in/ { settle(); came = went = 0; one = ""
+            for (n = 1; n <= NF; n++) { if ($n == "bytes_in") came = n; if ($n == "bytes_out") went = n }
+            next }
+        !/<->/ {
+            one = "unknown.0"
+            for (n = 1; n <= NF; n++) if ($n ~ /[A-Za-z].*\.[0-9]+$/) { one = $n; break }
+            next }
+        !came || !went || $came !~ /^[0-9]+$/ || $went !~ /^[0-9]+$/ { next }
+        {
+            for (n = 1; n <= NF && $n !~ /<->/; n++) continue
+            text = key = $n; split(key, half, "<->"); sub(/.* /, "", half[1])
+            there = place(alone(half[1]), alone(half[2]))
+            if (there == "no peer named" || there == "multicast") {
+                if (one !~ /^kernel_task[.]/) held[text] = one
+                key = (text in held ? held[text] : one) " " text
+            }
+            name = one; sub(/\.[0-9]+$/, "", name)
+            if (!(key in owner) || owner[key] == "kernel_task") owner[key] = name
+            where[key] = there; now[key, 1] += $came; now[key, 2] += $went }
+        END {
+            settle()
+            count = split("internet,home network,multicast,no peer named", places, ",")
+            for (n = 1; n <= count; n++) {
+                programs = 0
+                split("", left)
+                for (pair in met) {
+                    split(pair, half, SUBSEP)
+                    if (half[1] == places[n]) { programs++; left[half[2]] = moved[pair, 1] + moved[pair, 2] }
+                }
+                printf "%s: %d %d, %d programs", places[n], (all[places[n], 1] + 1023) / 1024, (all[places[n], 2] + 1023) / 1024, programs
+                for (shown = 0; shown < (n == 1 ? 8 : 3) && shown < programs; shown++) {
+                    most = ""
+                    for (name in left) if (most == "" || left[name] > left[most]) most = name
+                    printf "%s %s %d %d", shown ? "," : ":", substr(most, 1, n == 1 ? 18 : 14), (moved[places[n], most, 1] + 1023) / 1024,
+                        (moved[places[n], most, 2] + 1023) / 1024
+                    delete left[most]
+                }
+                printf "%s", n == 1 || n == count ? "\n" : "; "
+            }
+        }' "$said" | while IFS= read -r line; do note "traffic by place to $until s, KiB in and out, $line"; done
+}
+
 traffic_read() {
-    /usr/bin/nettop -P -x -n -t external -L 1 -J bytes_in,bytes_out >>"$said" 2>/dev/null </dev/null &
+    /usr/bin/nettop $1 -x -n -t external -L 1 -J bytes_in,bytes_out >>"$said" 2>/dev/null </dev/null &
     bounded "$!" 10
 }
 
@@ -1586,12 +1666,13 @@ traffic_notes() {
     fi
     /bin/rm -f "$said"
     (umask 077 && : >"$said")
-    for at in 75 525; do
+    for at in 75 311 522; do
         while [ "$(($(/bin/date +%s) - boot))" -lt "$at" ]; do
             traffic_read
             /bin/sleep 4
         done
         traffic_sums
+        [ "$at" = 75 ] || place_sums
     done
     /bin/rm -f "$said"
 }
@@ -1679,13 +1760,13 @@ fetch_note() {
                 }
             }' "$said")"
     done
-    owner_note "$1" "$2" "$3"
+    [ -n "$4" ] || owner_note "$1" "$2" "$3"
     /bin/rm -f "$said" "$said.text"
 }
 
 last_fetches() {
-    at=$(/bin/date -r "$boot" +%Y%m%d%H%M%S)
-    case $arguments in *" tb321fu-log-at="*) at=${arguments#* tb321fu-log-at=} at=${at%% *}59 ;; esac
+    at=$(/bin/date -r "$boot" +%Y%m%d%H%M%S) chosen=
+    case $arguments in *" tb321fu-log-at="*) at=${arguments#* tb321fu-log-at=} at=${at%% *}59 chosen=yes ;; esac
     begun=$(/usr/bin/awk -v at="$at" '
         $1 == "boot" { when = $4 $5; gsub(/[^0-9]/, "", when)
             if (when + 0 <= at + 0) { found = $4 " " $5; after = "" } else if (after == "") after = $4 " " $5 }
@@ -1697,13 +1778,19 @@ last_fetches() {
     fi
     before=$(/bin/date -j -v-1M -f '%Y-%m-%d %H:%M:%S' "$begun" '+%Y-%m-%d %H:%M:%S')
     after=$(/bin/date -j -v-1M -f '%Y-%m-%d %H:%M:%S' "$after" '+%Y-%m-%d %H:%M:%S')
+    if [ -n "$chosen" ]; then
+        close=$(/bin/date -j -v+700S -f '%Y-%m-%d %H:%M:%S' "$begun" '+%Y-%m-%d %H:%M:%S')
+        after=$(printf '%s\n' "$after" "$close" | /usr/bin/sort | /usr/bin/sed -n 1p)
+        fetch_note "the start at $begun to ${after#* }" "$before" "$after" sums
+        return
+    fi
     fetch_note "the start at $begun" "$before" "$after"
     file_note 8 "$before"
 }
 
 own_fetches() {
     fetch_note "this start${from:+ from $from} to $(($(/bin/date +%s) - boot)) s" \
-        "$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S')" "$(/bin/date '+%Y-%m-%d %H:%M:%S')"
+        "$(/bin/date -r "$((boot + from))" '+%Y-%m-%d %H:%M:%S')" "$(/bin/date '+%Y-%m-%d %H:%M:%S')" "$1"
 }
 
 port_note() {
@@ -2056,7 +2143,7 @@ net_note() {
 
 net_counts() {
     begun=$(($(/bin/date +%s) - boot)) said=$traffic
-    traffic_read
+    traffic_read -P
     traffic_sums
     asset_note
     own_fetches
@@ -2161,10 +2248,14 @@ elif [ -z "$noted" ]; then
                 asset_note
                 case $arguments in
                 *" tb321fu-wifi=8 "*)
+                    ended=$(($(/bin/date +%s) - boot))
                     own_fetches
                     wait_until 446
                     port_note
                     wait_until 522
+                    from=$ended
+                    own_fetches sums
+                    from=
                     update_count downloads 40 10
                     asset_note
                     ;;
