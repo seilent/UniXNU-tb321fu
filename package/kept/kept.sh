@@ -1648,7 +1648,7 @@ place_sums() {
                         (moved[places[n], most, 2] + 1023) / 1024
                     delete left[most]
                 }
-                printf "%s", n == 1 || n == count ? "\n" : "; "
+                printf "%s", (n == 1 || n == count) ? "\n" : "; "
             }
         }' "$said" | while IFS= read -r line; do note "traffic by place to $until s, KiB in and out, $line"; done
 }
