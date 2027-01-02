@@ -1788,7 +1788,8 @@ the log stream job off, and no other stage takes that value. It alone may carry 
 these three beside `tb321fu-remote`. 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the
 known networks, and beside it `tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart
 with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console).
-7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with
+7y-restart and `routine` may carry `tb321fu-hosts=1`, which points the names of report senders at no address (USB
+console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with
 `autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`,
 `tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
 which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
@@ -1928,7 +1929,7 @@ thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2
 from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
-bypass, five of refused launches, up to 18 of processes that ended (Kernel), six of the awake job and up to two more
+bypass, five of refused launches, up to 18 of processes that ended (Kernel), eight of the awake job and up to two more
 with `tb321fu-remote=`, up to 40 of the waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when launchd started that job again, one
 more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 22 more with
@@ -2321,6 +2322,24 @@ of reports:` with the number of these jobs that launchd has loaded, for the syst
 those that run. The same note comes again 480 s later. The note only tells, and holds nothing back. Other programs send
 usage data beside their work, as the App Store, the sign in with an Apple Account, the update check, `triald` and
 `promotedcontentd` do. The note leaves them out.
+
+With `tb321fu-hosts=1` the job also points three names of Apple at no address, for 7y-restart and `routine`. Before
+`en0` has a link it puts `0.0.0.0` and `::` for each into `/etc/hosts`: `iphonesubmissions.apple.com` and
+`radarsubmissions.apple.com`, to which `SubmitDiagInfo` sends reports, and `unlinkability.apple.com`, from which
+`DPSubmissionService` takes its settings for `dprivacyd`. Of the other system programs and libraries of 26C5035r only
+`diagnostics_agent` and `OSAnalyticsPrivate` have one of these names, and both belong to the reports. Apps were not
+read. The lines stand once, between two marker lines that name the argument, and are written new when they differ. The
+rest of the file stays as it is, byte for byte, with its owner and mode. A start without the argument takes the lines
+out again. When only one of the two markers is there, one is there twice or they are in the wrong order, or the file is
+missing or a link, the job changes nothing. The note `once, names of report senders:` gives the number of names in the
+file and what was done. With the argument a second one 480 s later gives how many of them lead nowhere when macOS looks
+them up. System Integrity Protection covers the link `/etc`, not the file, and macOS's `mDNSResponder` answers from it
+before it asks a server. Not run on the tablet yet.
+
+The other senders still send: `cloudtelemetryd`, `rtcreportingd`, `symptomsd-diag`, `securityuploadd`, `parsec-fbf` and
+`geoanalyticsd` use names that other parts of macOS need too, or have no name of a server in their own text.
+`SubmitDiagInfo` has a second way, by a relay to `gateway-oblivious.apple.com`, which the three names do not end. Which
+reports take that way is not known.
 
 The job turns off Siri, dictation and Apple Intelligence too, since their models can take 7 GB and more and this port is
 used for builds. It writes `false` to `Assistant Enabled` and `Dictation Enabled` in `com.apple.assistant.support`, to
