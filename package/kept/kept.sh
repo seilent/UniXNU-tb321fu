@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) "
 last=780 long=
-case $arguments in *" tb321fu-long="*) ;; *) /bin/rm -f /private/var/db/tb321fu-traffic ;; esac
+case $arguments in *" tb321fu-long="*) ;; *) /bin/rm -f /private/var/db/tb321fu-traffic /private/var/db/tb321fu-traffic.routes ;; esac
 case $arguments in
 *" tb321fu-tour=2 "*) ends= ;;
 *" tb321fu-tour=3 "* | *" tb321fu-tour=5 "*) ends=-r ;;
@@ -20,7 +20,7 @@ say() {
 }
 
 note() {
-    /usr/sbin/sysctl kern.tb321fu_note="$(printf '%.400s' "kept, $*")" >/dev/null
+    /usr/sbin/sysctl kern.tb321fu_note="$(printf '%.470s' "kept, $*")" >/dev/null
 }
 
 bounded() {
@@ -1556,7 +1556,7 @@ traffic_sums() {
             next }
         /<->/ { next }
         came && went {
-            for (n = 1; n <= NF && $n !~ /[A-Za-z].*\.[0-9]+$/; n++) continue
+            for (n = 1; n <= NF && ($n !~ /[A-Za-z].*\.[0-9]+$/ || $n ~ /%|:.*:|^((tcp|udp)[46?]* |[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+[.])/); n++) continue
             if (n > NF || $came !~ /^[0-9]+$/ || $went !~ /^[0-9]+$/) next
             one = $n; name = one; sub(/\.[0-9]+$/, "", name)
             into[name] += $came > last[one, 1] ? $came - last[one, 1] : 0
@@ -1610,13 +1610,23 @@ place_sums() {
                 now[key, side] = 0
             }
             split("", where)
+            for (side = 1; there_is && side < 3; side++) {
+                gain = whole[side] > part[side] ? whole[side] - part[side] : 0
+                both = gain < before[side] ? gain : before[side]
+                before[side] = gain
+                if (both > rest[side]) hidden[side] += both - rest[side]
+                if (both > rest[side] || whole[side] < held_by[side]) rest[side] = both
+                held_by[side] = whole[side]
+            }
+            there_is = whole[1] = whole[2] = part[1] = part[2] = 0
         }
         /bytes_in/ { settle(); came = went = 0; one = ""
             for (n = 1; n <= NF; n++) { if ($n == "bytes_in") came = n; if ($n == "bytes_out") went = n }
             next }
         !/<->/ {
             one = "unknown.0"
-            for (n = 1; n <= NF; n++) if ($n ~ /[A-Za-z].*\.[0-9]+$/) { one = $n; break }
+            for (n = 1; n <= NF; n++) if ($n ~ /[A-Za-z].*\.[0-9]+$/ && $n !~ /%|:.*:|^((tcp|udp)[46?]* |[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+[.])/) { one = $n; break }
+            if (one ~ /^kernel_task[.]/ && came && went && $came ~ /^[0-9]+$/ && $went ~ /^[0-9]+$/) { there_is = 1; whole[1] += $came; whole[2] += $went }
             next }
         !came || !went || $came !~ /^[0-9]+$/ || $went !~ /^[0-9]+$/ { next }
         {
@@ -1629,6 +1639,7 @@ place_sums() {
             }
             name = one; sub(/\.[0-9]+$/, "", name)
             if (!(key in owner) || owner[key] == "kernel_task") owner[key] = name
+            if (one ~ /^kernel_task[.]/) { part[1] += $came; part[2] += $went }
             where[key] = there; now[key, 1] += $came; now[key, 2] += $went }
         END {
             settle()
@@ -1648,9 +1659,44 @@ place_sums() {
                         (moved[places[n], most, 2] + 1023) / 1024
                     delete left[most]
                 }
-                printf "%s", (n == 1 || n == count) ? "\n" : "; "
+                if (n == 1) printf "\nended or in no row: %d %d; ", (hidden[1] + 1023) / 1024, (hidden[2] + 1023) / 1024
+                else printf "%s", (n == count) ? "\n" : "; "
             }
         }' "$said" | while IFS= read -r line; do note "traffic by place to $until s, KiB in and out, $line"; done
+}
+
+route_sums() {
+    until=$(($(/bin/date +%s) - boot))
+    (umask 077 && exec /usr/bin/nettop -m route -x -n -L 1 -J bytes_in,bytes_out >"$said.routes" 2>/dev/null </dev/null) &
+    bounded "$!" 10
+    note "traffic by route to $until s, nettop rc $?, KiB in by TCP and out: $(/usr/bin/awk -F, '
+        /bytes_in/ { came = went = 0
+            for (n = 1; n <= NF; n++) { if ($n == "bytes_in") came = n; if ($n == "bytes_out") went = n }
+            next }
+        !came || !went || $came !~ /^[0-9]+$/ || $went !~ /^[0-9]+$/ { next }
+        {
+            for (n = 1; n <= NF && $n !~ / -> /; n++) continue
+            if (n > NF) next
+            parts = split($n, part, " -> ")
+            if (part[2] != "en0") next
+            to = part[1]; sub(/^ */, "", to); kind = (to == "default" || to ~ /\//) ? 1 : 2
+            sub(/\/.*/, "", to); to = to "."
+            there = parts > 2 || to == "default." ? "internet" : "home network"
+            if (to ~ /^(22[4-9]|23[0-9]|255)[.]/ || to ~ /^[Ff][Ff]..:/) there = "multicast"
+            rows++; sum[there, kind, 1] += $came; sum[there, kind, 2] += $went
+        }
+        END {
+            count = split("internet,home network,multicast", places, ",")
+            for (n = 1; n <= count; n++) {
+                for (side = 1; side < 3; side++) {
+                    most[side] = sum[places[n], 1, side]
+                    if (sum[places[n], 2, side] > most[side]) most[side] = sum[places[n], 2, side]
+                }
+                printf "%s%s %d %d", (n > 1) ? "; " : "", places[n], (most[1] + 1023) / 1024, (most[2] + 1023) / 1024
+            }
+            printf "; %d routes of en0", rows
+        }' "$said.routes")"
+    /bin/rm -f "$said.routes"
 }
 
 traffic_read() {
@@ -1672,7 +1718,7 @@ traffic_notes() {
             /bin/sleep 4
         done
         traffic_sums
-        [ "$at" = 75 ] || place_sums
+        [ "$at" = 75 ] || { place_sums; route_sums; }
     done
     /bin/rm -f "$said"
 }
@@ -1752,6 +1798,7 @@ fetch_note() {
                 printf "%d, KiB in %d out %d; number, in, out, largest", all, sum / 1024, sent / 1024
                 told("trustd")
                 told("ValidUpdater")
+                told("SubmitDiagInfo")
                 for (shown = 0; shown < 4; shown++) {
                     most = ""
                     for (name in into) if (most == "" || into[name] + out[name] > into[most] + out[most]) most = name
@@ -2207,7 +2254,7 @@ say "ticks $(/usr/bin/grep -c '^tick ' "$file"), last $(/usr/bin/grep '^tick ' "
     while IFS= read -r line; do say "items $line"; done &
 if [ -n "$long" ]; then
     links=/private/var/db/tb321fu-links traffic=/private/var/db/tb321fu-traffic
-    [ -n "$noted" ] || /bin/rm -f "$links" "$traffic" /private/var/db/tb321fu-memory
+    [ -n "$noted" ] || /bin/rm -f "$links" "$traffic" "$traffic.routes" /private/var/db/tb321fu-memory
     (umask 077 && : >>"$links" && : >>"$traffic")
     long_notes &
     case $arguments in *" tb321fu-wifi=8 "*) link_notes & ;; esac

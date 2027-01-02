@@ -1414,7 +1414,7 @@ jobs:
           slid='; shared cache pages slid, errors: 41,2'
           for name in note bounded wait_until kick_notes log_tools dock_ask dock_log dock_cache dock_again login_notes slid_pages \
             data_note store_notes crash_notes stall_read stall_notes tile_note container_note persona_note deletion_note memory_notes \
-            size_note full_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums place_sums \
+            size_note full_note name_note update_ask update_note large_files update_count fresh_files fresh_sums asset_note lease_note traffic_sums place_sums route_sums \
             traffic_read traffic_notes owner_note fetch_note last_fetches own_fetches port_note xprotect_note uptime_boot uptime_age clock_again wait_long link_read link_notes long_note grow_note net_note \
             vnode_notes desk_note desk_end plain_textures kernel_notes file_note safari_page safari_seen safari_opens safari_window safari_log safari_notes; do
             sed -n "/^$name() {\$/,/^}\$/p" device/package/kept/kept.sh
@@ -1608,7 +1608,7 @@ jobs:
           time.sleep(60)' &
           process=$!
           sleep 3
-          sed 's/ 300)/ 30000)/; s/%\.400s/%.30000s/' "$work/assets.sh" >"$work/ports.sh"
+          sed 's/ 300)/ 30000)/; s/%\.470s/%.30000s/' "$work/assets.sh" >"$work/ports.sh"
           NOTES=$work/live-notes sh -c '. "$1"; port_note' notes "$work/ports.sh"
           kill "$process"
           tail -n 2 "$work/live-notes" | tee "$work/live-ports"
@@ -1623,35 +1623,52 @@ jobs:
           process=$!
           sudo env NOTES="$work/live-notes" boot=$(($(date +%s) - 502)) sh -c '. "$1"; traffic_notes' notes "$work/assets.sh"
           kill "$process" 2>/dev/null || true
-          tail -n 7 "$work/live-notes" >"$work/live-places"
+          tail -n 9 "$work/live-notes" >"$work/live-places"
           cat "$work/live-places"
           rows='kept, traffic by place to [0-9]+ s, KiB in and out,' sums='[0-9]+ [0-9]+, [0-9]+ programs[^;]*'
           [ "$(grep -Ec "$rows internet: $sums$" "$work/live-places")" = 2 ]
-          [ "$(grep -Ec "$rows home network: $sums; multicast: $sums; no peer named: $sums$" "$work/live-places")" = 2 ]
-          tail -n 2 "$work/live-places" | grep -Eq 'out, internet: [1-9][0-9]* [1-9][0-9]*, [1-9][0-9]* programs: [^,;]+ [0-9]+ [0-9]+'
-          grep -v ' by place ' "$work/live-places" | tee "$work/live-traffic"
+          [ "$(grep -Ec "$rows ended or in no row: [0-9]+ [0-9]+; home network: $sums; multicast: $sums; no peer named: $sums$" "$work/live-places")" = 2 ]
+          tail -n 3 "$work/live-places" | grep -Eq 'out, internet: [1-9][0-9]* [1-9][0-9]*, [1-9][0-9]* programs: [^,;]+ [0-9]+ [0-9]+'
+          rows='kept, traffic by route to [0-9]+ s, nettop rc 0, KiB in by TCP and out:'
+          [ "$(grep -Ec "$rows internet [1-9][0-9]* [1-9][0-9]*; home network [0-9]+ [0-9]+; multicast [0-9]+ [0-9]+; [1-9][0-9]* routes of en0$" "$work/live-places")" = 2 ]
+          grep -vE ' by (place|route) ' "$work/live-places" | tee "$work/live-traffic"
           rows='kern\.tb321fu_note=kept, traffic to [0-9]+ s, KiB in and out: (en0 [0-9]+ [0-9]+)?;'
           [ "$(grep -Ec "$rows [0-9]+ samples, [0-9]+ programs" "$work/live-traffic")" = 3 ]
           tail -n 1 "$work/live-traffic" | grep -Ex "$rows [1-9][0-9]* samples, [1-9][0-9]* programs: [^,;]+ [0-9]+ [0-9]+(, [^,;]+ [0-9]+ [0-9]+)*" >/dev/null
           printf '%s\n' ,bytes_in,bytes_out, launchd.1,0,0, mobileassetd.210,1000,2000, 'two words.7,10,0,' ,bytes_in,bytes_out, \
             mobileassetd.210,5000,2000, 'two words.7,4,0,' ,bytes_in,bytes_out, mobileassetd.210,5000,2100, 11:02:33.5,9,9, \
+            fe80::1%en0.443,90000,90000, 'tcp4 10.0.0.2.443,90000,90000,' 'udp6 *.5353,90000,90000,' 'icmp6 fe80::1%en0.5,90000,90000,' 10.0.0.2%en0.443,90000,90000, 'two 1.2.3.8,1024,0,' \
             'two words.7,3000,0,' mobileassetd.900,100,0, 'tcp6 fe80::1.5<->fe80::2.443,9,9,' >"$work/traffic"
           echo 'echo "en0 1500 <Link#4> 02:00:00:00:00:01 9 0 20480 9 0 10240 0"' >"$work/netstat"
           sed "s#/usr/sbin/netstat#sh $work/netstat#" "$work/notes.sh" >"$work/sums.sh"
           NOTES=$work/notes boot=$(date -v-75S +%s) said=$work/traffic sh -c '. "$1"; traffic_sums' notes "$work/sums.sh"
           [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s,/,/')" = "kern.tb321fu_note=kept, traffic, KiB in and out: en0 20 10; $(
-            )3 samples, 2 programs: mobileassetd 5 3, two words 3 0" ]
+            )3 samples, 3 programs: mobileassetd 5 3, two words 3 0, two 1.2.3 1 0" ]
           printf '%s\n' ,bytes_in,bytes_out, one.5,1,1, 'tcp4 10.0.0.2:50<->17.1.2.3:443,1000,2000,' two.7,1,1, 'udp4 *:5353<->*:*,100,200,' \
             'udp4 *:5353<->*:*,50,50,' ,bytes_in,bytes_out, kernel_task.0,1,1, 'tcp4 10.0.0.2:50<->17.1.2.3:443,3000,9000000,' 'two words.9,1,1,' \
             'tcp6 2001:db8:0:1::5.50<->2001:db8:0:1:a:b:c:d.22,4096,1,' 'tcp6 2001:db8:0:1::5.51<->2001:db8:0:2::d.22,7,8,' \
             'tcp6 fe80::1%en0.51<->fe80::2%en0.22,7,8,' 'tcp4 172.16.0.9:5<->172.32.0.1:22,7,8,' 'udp6 fe80::1%en0.5353<->ff02::fb%en0.5353,7,8000,' \
             'udp4 10.0.0.2:5<->224.0.0.251:5353,7,8000,' kernel_task.0,1,1, 'udp4 *:5353<->*:*,100,200,' 'udp4 *:5353<->*:*,50,60,' \
-            '7.8,,,' 'tcp4 10.0.0.2:51<->17.1.2.3:443,2000,9,' >"$work/traffic"
+            '7.8,,,' 'tcp4 10.0.0.2:51<->17.1.2.3:443,2000,9,' 'tcp6 fe80::1%en0.443,9,9,' 'tcp4 10.0.0.2:52<->17.1.2.3:443,9,9,' \
+            'icmp6 fe80::1%en0.5,9,9,' 'tcp4 10.0.0.2:53<->17.1.2.3:443,9,9,' ,bytes_in,bytes_out, kernel_task.0,5000,5000000, \
+            'tcp4 10.0.0.2:50<->17.1.2.3:443,3000,1000000,' ,bytes_in,bytes_out, kernel_task.0,2000,4000000, \
+            ,bytes_in,bytes_out, one.5,1,1, ,bytes_in,bytes_out, kernel_task.0,2000,4000000, ,bytes_in,bytes_out, kernel_task.0,2000,4000000, \
+            'tcp4 10.0.0.2:50<->17.1.2.3:443,1900,1000000,' ,bytes_in,bytes_out, kernel_task.0,,, ,bytes_in,bytes_out, kernel_task.0,2000,4000000, \
+            ,bytes_in,bytes_out, kernel_task.0,9000,4000000, >"$work/traffic"
           NOTES=$work/notes boot=$(date -v-75S +%s) said=$work/traffic sh -c '. "$1"; place_sums' notes "$work/sums.sh"
           tail -n 2 "$work/notes" | sed 's/ to [0-9]* s,/,/; s/^kern.tb321fu_note=kept, traffic by place, KiB in and out, //' >"$work/places"
           printf '%s\n' 'internet: 5 8790, 3 programs: one 3 8790, unknown 2 1, two words 1 1' $(
-            )'home network: 5 1, 1 programs: two words 5 1; multicast: 1 16, 1 programs: two words 1 16; no peer named: 1 1, 1 programs: two 1 1' |
+            )'ended or in no row: 2 3907; home network: 5 1, 1 programs: two words 5 1; multicast: 1 16, 1 programs: two words 1 16; no peer named: 1 1, 1 programs: two 1 1' |
             diff - "$work/places"
+          printf '%s\n' "printf '%s\\n' time,,bytes_in,bytes_out, '1,default -> en0 -> 10.0.0.1,5000,70000,' \\" \
+            "  '1,default -> utun0 -> 10.0.0.1,900000,900000,' '1,10.0.0.1 -> en0,1000,2000,' '1,10.0.0/24 -> en0,1000,2010,' '1,10.9/16 -> en0 -> 10.0.0.1,1100,0,' \\" \
+            "  '1,224/4 -> en0,0,3000,' '1,ff02::%en0/32 -> en0 -> fe80::1%en0,7,3000,' '1,17.1.2.3/32 -> en0 -> 10.0.0.1,6000,7,' \\" \
+            "  '1,2001:db8::/64 -> en0,9,3000,' '1,17.9.9.9 -> en0 -> 10.0.0.1,100,100,' '1,224.0.0.251 -> en0,0,9000,' '1,fe80::1%en0 -> lo0,500000,0,' '1,127.0.0.1 -> lo0,800000,800000,'" >"$work/routes"
+          sed "s#/usr/bin/nettop#sh $work/routes#" "$work/sums.sh" >"$work/ways.sh"
+          NOTES=$work/notes boot=$(date -v-75S +%s) said=$work/traffic sh -c '. "$1"; route_sums' notes "$work/ways.sh"
+          [ "$(tail -n 1 "$work/notes" | sed 's/ to [0-9]* s,/,/')" = "kern.tb321fu_note=kept, traffic by route, nettop rc 0, $(
+            )KiB in by TCP and out: internet 12 69; home network 1 5; multicast 1 9; 10 routes of en0" ]
+          [ ! -e "$work/traffic.routes" ]
           printf '%s\n' "printf '%s\\n' p1 cone f3 PTCP 'n*:22' f4 PTCP 'n[::]:22' f5 PTCP 'n10.0.0.2:22->10.0.0.9:4' \\" \
             "  f6 PUDP 'n*:*' f7 PUDP 'n*:5353' p2 'ctwo words' f3 PTCP 'n127.0.0.1:631' f4 PTCP 'n[::1]:631' \\" \
             "  f5 PTCP 'n10.0.0.2:7000' f6 PTCP 'n*:7001' f7 PUDP 'n10.0.0.2:68->10.0.0.9:67' f8 PICMP 'n*:1'" >"$work/lsof"
@@ -2132,8 +2149,8 @@ jobs:
           arguments=' -v tb321fu-log-at=202612311210 tb321fu-hold=1 ' row last_fetches
           tail -n 2 "$work/notes" >"$work/last"
           rows='kern.tb321fu_note=kept,' tail='of the start at 2026-12-31 12:04:50 to 12:16:30, log show rc 0,' list='number, in, out, largest'
-          [ "$(sed -n 1p "$work/last")" = "$rows fetches $tail 3, KiB in 4000 out 3; $list, trustd 2 4001 3 4000, ValidUpdater 0 0 0 0, two words 1 1 1 1" ]
-          [ "$(sed -n 2p "$work/last")" = "$rows connections $tail 2, KiB in 6 out 1; $list, trustd 0 0 0 0, ValidUpdater 0 0 0 0, two words 1 5 1 5, other 1 1 0 1" ]
+          [ "$(sed -n 1p "$work/last")" = "$rows fetches $tail 3, KiB in 4000 out 3; $list, trustd 2 4001 3 4000, ValidUpdater 0 0 0 0, SubmitDiagInfo 0 0 0 0, two words 1 1 1 1" ]
+          [ "$(sed -n 2p "$work/last")" = "$rows connections $tail 2, KiB in 6 out 1; $list, trustd 0 0 0 0, ValidUpdater 0 0 0 0, SubmitDiagInfo 0 0 0 0, two words 1 5 1 5, other 1 1 0 1" ]
           grep -Fqx '2026-12-31 12:03:50' "$work/asked"
           grep -Fqx '2026-12-31 12:16:30' "$work/asked"
           sed -i '' 's/ 12:30:00$/ 12:09:00/' "$file"
