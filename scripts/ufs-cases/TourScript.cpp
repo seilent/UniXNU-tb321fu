@@ -108,7 +108,7 @@ int main (int argc, char **argv)
   assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000\n"));
   assert (tour::touchPlace (script.steps[0], 11999, x, y) && y == 10098);
   assert (tour::touchEvery (script.steps[0]) == 8 && tour::touchEvery (tap) == 8);
-  assert (!parse ("119999 tap 30 40 100\n120000 tap 30 41 100\n"));
+  assert (!parse ("119999 picture a\n120000 tap 30 40 100\n"));
   assert (tour::touchLimit (script.steps[0], true, 900) == 970 && tour::touchLimit (script.steps[1], true, 900) == 900);
   assert (tour::touchLimit (script.steps[0], false, 900) == 900 && tour::touchLimit (script.steps[1], false, 900) == 900);
   assert (tour::firstStep (script, false) == 1 && tour::firstStep (script, true) == 0);
