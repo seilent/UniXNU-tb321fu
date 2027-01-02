@@ -38,6 +38,7 @@ rootvnode-union-refcount.patch
 tb321fu-no-jetsam.patch
 tb321fu-exit-note.patch
 tb321fu-take-over.patch
+tb321fu-front.patch
 macos-materialize-library-apple.patch
 tb321fu-root-free-space.patch
 tb321fu-volume-group.patch

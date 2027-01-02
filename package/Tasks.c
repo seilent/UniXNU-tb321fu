@@ -15,6 +15,7 @@
 #include <kern/spl.h>
 #include <kern/startup.h>
 #include <kern/task.h>
+#include <kern/tb321fu_front.h>
 #include <kern/tb321fu_leave.h>
 #include <kern/tb321fu_take.h>
 #include <kern/tb321fu_wake.h>
@@ -192,6 +193,8 @@ static struct tasks_total tasks_totals[TASKS_ENTRIES];
 static uint32_t tasks_total_count;
 extern volatile uint32_t tb321fu_sched_rule;
 extern volatile uint64_t tb321fu_take_age, tb321fu_take_counts[TB321FU_TAKE_COUNTS];
+extern volatile uint32_t tb321fu_front_rule;
+extern volatile uint64_t tb321fu_front_counts[TB321FU_FRONT_COUNTS];
 enum { TASKS_TAKE_AGE_NS = 250000 };
 extern volatile uint64_t tb321fu_sched_counts[7], tb321fu_sched_longest[2];
 extern volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD + 1];
@@ -1599,10 +1602,13 @@ tasks_prefer(void)
 		printf("tb321fu display: cores refused, mask %x rule %x, one set %llx of %llx\n", wanted, rule, together, all);
 		return;
 	}
-	unsigned take = 0;
+	unsigned take = 0, front = 0;
 	uint64_t age = 0;
 	if (rule == 1 && PE_parse_boot_argn("tb321fu-take", &take, sizeof(take)) && take == 1) {
 		nanoseconds_to_absolutetime(TASKS_TAKE_AGE_NS, &age);
+	}
+	if (rule == 1) {
+		(void)PE_parse_boot_argn("tb321fu-front", &front, sizeof(front));
 	}
 	spl_t s = splsched();
 	pset_lock(pset);
@@ -1611,6 +1617,7 @@ tasks_prefer(void)
 		pset->perfcontrol_cpu_migration_bitmask = all & ~(uint64_t)wanted;
 		tb321fu_sched_rule = rule;
 		tb321fu_take_age = age;
+		tb321fu_front_rule = front == 1;
 	}
 	const uint64_t preferred = pset->perfcontrol_cpu_preferred_bitmask;
 	const uint64_t avoided = pset->perfcontrol_cpu_migration_bitmask;
@@ -1625,6 +1632,10 @@ tasks_prefer(void)
 		printf("tb321fu display: cores asked %llu came %llu elsewhere %llu slice %llu\n",
 		    tb321fu_take_counts[TB321FU_ASKED], tb321fu_take_counts[TB321FU_CAME],
 		    tb321fu_take_counts[TB321FU_ELSEWHERE], tb321fu_take_counts[TB321FU_SLICE]);
+	}
+	if (tb321fu_front_rule) {
+		printf("tb321fu display: cores front %llu past idle %llu left %llu\n", tb321fu_front_counts[TB321FU_FRONT_SENT],
+		    tb321fu_front_counts[TB321FU_FRONT_PAST_IDLE], tb321fu_front_counts[TB321FU_FRONT_LEFT]);
 	}
 }
 

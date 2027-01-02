@@ -1,0 +1,185 @@
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index de89475..14a4dca 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -28,6 +28,7 @@
+ /* Changed by UniXNU-tb321fu on 2026-12-28: a core of the migration mask leaves queued threads to the other cores. */
+ /* Changed by UniXNU-tb321fu on 2026-12-29: the sleeps of one watched thread are kept with the threads that ended them. */
+ /* Changed by UniXNU-tb321fu on 2026-12-31: an idle preferred core takes over a foreground thread that runs on a small one. */
++/* Changed by UniXNU-tb321fu on 2027-01-02: a foreground thread goes to the busy preferred core of lowest priority. */
+ /*
+  * @OSF_FREE_COPYRIGHT@
+  */
+@@ -115,6 +116,7 @@
+ #include <kern/timer_queue.h>
+ #include <kern/waitq.h>
+ #include <kern/policy_internal.h>
++#include <kern/tb321fu_front.h>
+ #include <kern/tb321fu_leave.h>
+ #include <kern/tb321fu_take.h>
+ #include <kern/tb321fu_wake.h>
+@@ -152,6 +154,12 @@ volatile uint32_t tb321fu_crowd_open, tb321fu_crowd_counts[TB321FU_CROWD + 1];
+ volatile uint64_t tb321fu_crowd_tasks[TB321FU_CROWD];
+ extern volatile uint64_t tb321fu_take_age, tb321fu_take_counts[TB321FU_TAKE_COUNTS];
+ volatile uint64_t tb321fu_take_age, tb321fu_take_counts[TB321FU_TAKE_COUNTS];
++extern volatile uint32_t tb321fu_front_rule;
++extern volatile uint64_t tb321fu_front_counts[TB321FU_FRONT_COUNTS];
++volatile uint32_t tb321fu_front_rule;
++volatile uint64_t tb321fu_front_counts[TB321FU_FRONT_COUNTS];
++static cpumap_t tb321fu_front_coming;
++static bool tb321fu_front_left[MAX_CPUS];
+ static struct {
+ 	_Atomic uint64_t task, since;
+ } __attribute__((aligned(128))) tb321fu_on_core[MAX_CPUS];
+@@ -393,6 +401,51 @@ tb321fu_give(processor_set_t pset, thread_t thread, sched_options_t options)
+ 	return processor_array[taker];
+ }
+ 
++static processor_t
++tb321fu_front_processor(processor_set_t pset, processor_t hint, thread_t thread)
++{
++	if (tb321fu_front_rule == 0 || !tb321fu_may_move(thread) || !SCHED(priority_is_urgent)(thread->sched_pri)) {
++		return PROCESSOR_NULL;
++	}
++	const struct tb321fu_cores cores = tb321fu_cores_now(pset);
++	const cpumap_t busy = tb321fu_busy(&cores);
++	int priorities[MAX_CPUS] = {0};
++	for (int cpuid = lsb_first(busy); cpuid >= 0; cpuid = lsb_next(busy, cpuid)) {
++		priorities[cpuid] = processor_array[cpuid]->current_pri;
++	}
++	const int chosen = tb321fu_front(&cores, priorities, thread->sched_pri,
++	    hint != PROCESSOR_NULL ? hint->cpu_id : TB321FU_NOBODY);
++	if (chosen == TB321FU_NOBODY) {
++		return PROCESSOR_NULL;
++	}
++	bit_set(tb321fu_front_coming, chosen);
++	tb321fu_front_counts[TB321FU_FRONT_SENT]++;
++	tb321fu_front_counts[TB321FU_FRONT_PAST_IDLE] += (cores.idle & cores.recommended) != 0;
++	return processor_array[chosen];
++}
++
++static void
++tb321fu_front_seen(processor_set_t pset, processor_t processor)
++{
++	pset_assert_locked(pset);
++	if (tb321fu_front_rule != 0) {
++		bit_clear(tb321fu_front_coming, processor->cpu_id);
++	}
++}
++
++static bool
++tb321fu_front_leaves(processor_set_t pset, processor_t processor)
++{
++	if (tb321fu_front_rule == 0) {
++		return false;
++	}
++	const struct tb321fu_cores cores = tb321fu_cores_now(pset);
++	const bool leaves = tb321fu_front_look(&cores, tb321fu_front_coming, processor->cpu_id,
++	    SCHED(processor_bound_count)(processor) != 0, &tb321fu_front_left[processor->cpu_id]);
++	tb321fu_front_counts[TB321FU_FRONT_LEFT] += leaves;
++	return leaves;
++}
++
+ static void
+ tb321fu_crowd_add(uint64_t task)
+ {
+@@ -2615,6 +2668,7 @@ clear_pending_AST_bits(processor_set_t pset, processor_t processor, __kdebug_onl
+ #if defined(CONFIG_SCHED_DEFERRED_AST)
+ 	bit_clear(pset->pending_deferred_AST_cpu_mask, processor->cpu_id);
+ #endif
++	tb321fu_front_seen(pset, processor);
+ }
+ 
+ #if !SCHED_TEST_HARNESS
+@@ -3155,6 +3209,11 @@ send_followup_ipi_before_idle:
+ 
+ 		processor->deadline = RT_DEADLINE_NONE;
+ 
++		if (tb321fu_front_leaves(pset, processor)) {
++			tb321fu_stay_awake = true;
++			break;
++		}
++
+ 		if (!current_thread_can_keep_running &&
+ 		    tb321fu_leave_queue(pset, processor, &tb321fu_target, &tb321fu_ipi_type)) {
+ 			break;
+@@ -4984,6 +5043,7 @@ processor_setrun(
+ 				atomic_bit_set(&pset->pending_AST_PREEMPT_cpu_mask, processor->cpu_id, memory_order_relaxed);
+ 			} else {
+ 				atomic_bit_clear(&pset->pending_AST_PREEMPT_cpu_mask, processor->cpu_id, memory_order_relaxed);
++				tb321fu_front_seen(pset, processor);
+ 			}
+ 		} else {
+ 			sched_ipi_event_t event = (options & SCHED_REBALANCE) ? SCHED_IPI_EVENT_REBALANCE : SCHED_IPI_EVENT_PREEMPT;
+@@ -5474,6 +5534,10 @@ choose_processor(
+ 	if (taker != PROCESSOR_NULL) {
+ 		return taker;
+ 	}
++	const processor_t front = tb321fu_front_processor(pset, processor, thread);
++	if (front != PROCESSOR_NULL) {
++		return front;
++	}
+ 
+ 	/*
+ 	 * At this point, we may have a processor hint, and we may have
+@@ -6042,6 +6106,7 @@ csw_check(
+ 	if ((preempt & AST_PREEMPT) == 0) {
+ 		atomic_bit_clear(&pset->pending_AST_PREEMPT_cpu_mask, processor->cpu_id, memory_order_relaxed);
+ 		tb321fu_asked_by[processor->cpu_id] = 0;
++		tb321fu_front_seen(pset, processor);
+ 	}
+ 
+ 	pset_unlock(pset);
+diff --git a/osfmk/kern/tb321fu_front.h b/osfmk/kern/tb321fu_front.h
+new file mode 100644
+index 0000000..d1ef45a
+--- /dev/null
++++ b/osfmk/kern/tb321fu_front.h
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#include "tb321fu_take.h"
++
++enum { TB321FU_FRONT_SENT, TB321FU_FRONT_PAST_IDLE, TB321FU_FRONT_LEFT, TB321FU_FRONT_COUNTS };
++
++static inline uint64_t
++tb321fu_busy(const struct tb321fu_cores *cores)
++{
++	return cores->running & cores->recommended & cores->preferred & ~cores->avoided & ~cores->pending;
++}
++
++static inline int
++tb321fu_front(const struct tb321fu_cores *cores, const int *priorities, int priority, int last)
++{
++	int chosen = TB321FU_NOBODY;
++
++	if (tb321fu_ready(cores)) {
++		return TB321FU_NOBODY;
++	}
++	for (uint64_t left = tb321fu_busy(cores); left; left &= left - 1) {
++		const int core = __builtin_ctzll(left);
++		const int lowest = chosen == TB321FU_NOBODY ? priority : priorities[chosen];
++		if (priorities[core] < lowest ||
++		    (chosen != TB321FU_NOBODY && core == last && priorities[core] == lowest)) {
++			chosen = core;
++		}
++	}
++	return chosen;
++}
++
++static inline int
++tb321fu_front_near(const struct tb321fu_cores *cores, uint64_t coming, int cpu_id)
++{
++	const uint64_t own = 1ull << cpu_id;
++
++	return (cores->avoided & own) && !(cores->pending & own) && (coming & cores->pending & cores->running);
++}
++
++static inline bool
++tb321fu_front_look(const struct tb321fu_cores *cores, uint64_t coming, int cpu_id, bool bound, bool *left)
++{
++	*left = !*left && !bound && tb321fu_front_near(cores, coming, cpu_id);
++	return *left;
++}

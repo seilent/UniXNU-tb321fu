@@ -140,19 +140,19 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   route lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
   `[touch]`, `[heat]`, `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`,
   `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map`, `fb-flip`, `fb-flip-one`,
-  `fb-flip-sign`, `fb-flip-compare`, `tb321fu-cores`, `tb321fu-take` and `tb321fu-swap-core` strings, so the display,
-  its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings and the
-  copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel
-  holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are
-  compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:`
-  formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
-  `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
-  the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
-  of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
-  first page tables fit a window of 8 GiB. The kernel holds the five lines of the memory outside the window and the
-  string `tb321fu-memory-test`, so `tb321fu-memory-outside.patch` is compiled in. The kernel also holds the two
-  `text-fixup:` lines and the format of the USB console's status line for stages with a storage argument, which ends
-  `smmu not read beside storage`. `_native_software_aes_load` and `_native_software_aes_start` are defined,
+  `fb-flip-sign`, `fb-flip-compare`, `tb321fu-cores`, `tb321fu-take`, `tb321fu-front` and `tb321fu-swap-core` strings,
+  so the display, its report lines, the core preference, the row compare, the held copies, their checks, the kept
+  mappings and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined
+  and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the
+  clock lines are compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the
+  `tb321fu picture:` formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is
+  defined, `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:`
+  formats and the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu`
+  clears 20 pages of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol,
+  so the kernel's first page tables fit a window of 8 GiB. The kernel holds the five lines of the memory outside the
+  window and the string `tb321fu-memory-test`, so `tb321fu-memory-outside.patch` is compiled in. The kernel also holds
+  the two `text-fixup:` lines and the format of the USB console's status line for stages with a storage argument, which
+  ends `smmu not read beside storage`. `_native_software_aes_load` and `_native_software_aes_start` are defined,
   `native_legacy_display_probe` calls the first before its `OSMetaClass::preModLoad` and NativeAES's static initializer
   between that and its `postModLoad`, `native_legacy_display_late_probe` calls the second, and the kernel holds the
   `tb321fu aes: IOAESAccelerator registered` string, so the software AES provider is compiled in.
@@ -719,16 +719,22 @@ when the thread is younger it looks again up to five times, 60 us apart, before 
 thread up when it is asked or at the end of its time slice, and only while a preferred core is idle. Threads of the user
 initiated priority and below stay. The report then has a second `cores` line: how often a core was asked, how many
 threads came to the asking core and to another preferred one, and how many left at the end of a slice. An asked thread
-in neither count slept, was preempted or found no idle core first. `tb321fu-swap-core=<n>`, off by default, binds
-WindowServer's swap thread to core `<n>`. At each accepted swap `Tasks.c` binds the calling thread when it is not bound
-to that core yet, so the thread of a new WindowServer is bound at its first swap, and the bind takes hold at the
-thread's next wake. A core that is out of range or not started gets no thread, and a kernel thread or one that is
-realtime at its swap is not bound. The report then has a `swap core` line with the core and the number of binds.
-`fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped. Before its first copy the copier thread
-prints `tb321fu display: copier cpu <core>, bound <core>`, with bound -1 when it stays unbound. With `smp=1` it binds
-itself to core 7 first, and the boot panics with `tb321fu display: copier cpu 7 not running` when core 7 is not running
-then. `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to GopFramebuffer and
-`0002-half-copies-held.patch` the held copies, each with its host cases in `Test/request-state.c`.
+in neither count slept, was preempted or found no idle core first. With 256 in the mask and `tb321fu-front=1`
+(`patches/xnu-12377/tb321fu-front.patch`), off by default, such a foreground thread, at priority 47 to 79 or from 92 on,
+goes to a preferred core also when all of them are busy: to the one with the lowest priority on it, when that is lower
+than the thread's own and no signal to that core is open. A core to avoid is passed over then, idle or not. Until the
+preferred core answers, a core to avoid that ends a turn keeps its thread for up to one more time slice, or looks again
+after 60 us when it has none, and takes from the queue at its next look. The report then has a `cores front` line: the
+threads sent this way, those that passed an idle core, and how often a core to avoid left the queue alone.
+`tb321fu-swap-core=<n>`, off by default, binds WindowServer's swap thread to core `<n>`. At each accepted swap `Tasks.c`
+binds the calling thread when it is not bound to that core yet, so the thread of a new WindowServer is bound at its
+first swap, and the bind takes hold at the thread's next wake. A core that is out of range or not started gets no
+thread, and a kernel thread or one that is realtime at its swap is not bound. The report then has a `swap core` line
+with the core and the number of binds. `fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped.
+Before its first copy the copier thread prints `tb321fu display: copier cpu <core>, bound <core>`, with bound -1 when it
+stays unbound. With `smp=1` it binds itself to core 7 first, and the boot panics with `tb321fu display: copier cpu 7 not
+running` when core 7 is not running then. `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to
+GopFramebuffer and `0002-half-copies-held.patch` the held copies, each with its host cases in `Test/request-state.c`.
 `0003-half-copies-smp.patch` sends a swap queue kick that comes from outside the driver's work loop through the loop's
 gate, and counts those kicks and the cancelled copies atomically, and `0004-half-rate-cap.patch` raises the rate's cap
 from 10 to 20. `0005-half-copy-checks.patch` checks each held copy. At the copy's start it reads whether the GPU had
@@ -1799,8 +1805,8 @@ console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that
 which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
 may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
 `materialize-library-apple=0`, `tb321fu-root-space=0`, `tb321fu-volume-group=0`, `tb321fu-small-cores=0` and
-`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-swap-core=2`, 3, 4 or 6 (Kernel),
-`tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
+`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-front=1` and `tb321fu-swap-core=2`, 3, 4 or 6
+(Kernel), `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
 `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1`
 (Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
 `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
@@ -2442,18 +2448,18 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   `tb321fu-store-bypass.patch`, `tb321fu-kernel-bypass.patch`,
   the `osfmk/arm/caches.c`, `osfmk/arm64/arm_vm_init.c` and `machine_routines.c` parts of
   `tb321fu-memory-outside.patch`, `tb321fu-no-jetsam.patch`, `tb321fu-exit-note.patch`, `tb321fu-take-over.patch`,
-  `tb321fu-root-free-space.patch`, `tb321fu-app-cryptex-protected.patch` and the `osfmk/conf/files.arm64` and
-  `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`: changes to Apple's XNU, each
-  with a dated notice line in every file it changes. The two patches in `socs/sm8650/patches`, from
-  loolooc/UniXNU-sm8650-common@0ecf7ae0 with its BSD-2-Clause-Patent notice in `socs/sm8650/LICENSE`, change XNU's
-  `start.s` and `bsd_init.c` too, without a dated notice line of their own (2026-11-04). `bsd/kern/lockdown_mode.c`,
-  which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's APSL 1.1 notice, and the change to it is
-  offered under APSL 2.0, as section 7 of APSL 1.1 allows. The `IOBlockStorageDevice.cpp` that
-  `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for each kernel build carries one too.
-  The Ethernet controller is compiled with the headers of apple-oss-distributions/IONetworkingFamily at
-  IONetworkingFamily-188 (commit bb910e2b), which the kernel build fetches. The touch device is compiled with the
-  headers of apple-oss-distributions/IOHIDFamily at IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build
-  fetches too.
+  `tb321fu-front.patch`, `tb321fu-root-free-space.patch`, `tb321fu-app-cryptex-protected.patch` and the
+  `osfmk/conf/files.arm64` and `bsd/dev/arm64/sysctl.c` parts of `tb321fu-hold.patch` and `tb321fu-tour-size.patch`:
+  changes to Apple's XNU, each with a dated notice line in every file it changes. The two patches in
+  `socs/sm8650/patches`, from loolooc/UniXNU-sm8650-common@0ecf7ae0 with its BSD-2-Clause-Patent notice in
+  `socs/sm8650/LICENSE`, change XNU's `start.s` and `bsd_init.c` too, without a dated notice line of their own
+  (2026-11-04). `bsd/kern/lockdown_mode.c`, which `tb321fu-lockdown-mode-state-public.patch` changes, carries Apple's
+  APSL 1.1 notice, and the change to it is offered under APSL 2.0, as section 7 of APSL 1.1 allows. The
+  `IOBlockStorageDevice.cpp` that `scripts/build-tb321fu-source-storage.py` writes from IOStorageFamily-337.100.1 for
+  each kernel build carries one too. The Ethernet controller is compiled with the headers of
+  apple-oss-distributions/IONetworkingFamily at IONetworkingFamily-188 (commit bb910e2b), which the kernel build
+  fetches. The touch device is compiled with the headers of apple-oss-distributions/IOHIDFamily at
+  IOHIDFamily-2238.120.5 (commit e31e90a2), which the kernel build fetches too.
 - BSD-2-Clause-Patent: `socs/sm8650/soc.toml` (loolooc/UniXNU-sm8650-common@0ecf7ae0, Copyright (c) 2026, UniXNU
   contributors), `PlatformSecLib`, `PlatformPeiLib`, `tb321fu.dsc` and `tb321fu.fdf` in
   `firmware/overlay/Platforms/Lenovo/tb321fuPkg` (Mu-Silicium and EDK2), the workflows in `.github/workflows` (UniXNU),
@@ -2526,16 +2532,17 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   UniXNU/UniXNU-sheng@1dea4c65, with the SMC call of their `smc2`, `osfmk/kern/tb321fu_leave.h` of
   `patches/xnu-12377/tb321fu-avoided-cores.patch`, `osfmk/kern/tb321fu_wake.h` of
   `patches/xnu-12377/tb321fu-swap-wake.patch`, `osfmk/kern/tb321fu_take.h` of
-  `patches/xnu-12377/tb321fu-take-over.patch`, `osfmk/arm64/tb321fu_memory_test.h` of
-  `patches/xnu-12377/tb321fu-memory-outside.patch`, and `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of
-  `patches/xnu-12377/tb321fu-hold.patch` with `package/KeptClock.c`, `package/Rtc.h`, `package/RtcWindows.h`,
-  `package/PowerKey.c`, `package/PowerKey.h`, `package/Beat.c` and `package/CallTrace.c`, written for this port, and
-  `osfmk/arm64/tb321fu_usb_console.c` of `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control
-  transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from
-  `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`,
-  from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to
-  its entry point, and `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message
-  buffer and Data row, with its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
+  `patches/xnu-12377/tb321fu-take-over.patch`, `osfmk/kern/tb321fu_front.h` of `patches/xnu-12377/tb321fu-front.patch`,
+  `osfmk/arm64/tb321fu_memory_test.h` of `patches/xnu-12377/tb321fu-memory-outside.patch`, and
+  `osfmk/arm64/tb321fu_hold.h` and `tb321fu_power.c` of `patches/xnu-12377/tb321fu-hold.patch` with
+  `package/KeptClock.c`, `package/Rtc.h`, `package/RtcWindows.h`, `package/PowerKey.c`, `package/PowerKey.h`,
+  `package/Beat.c` and `package/CallTrace.c`, written for this port, and `osfmk/arm64/tb321fu_usb_console.c` of
+  `patches/xnu-12377/tb321fu-usb-console.patch`, whose DWC3 endpoint, control transfer and CDC ACM descriptor code comes
+  from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17
+  (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`, from `package/BootWatchdogPolicy.c` of
+  UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to its entry point, and
+  `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message buffer and Data row, with
+  its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
   `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
   `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose
   `LICENSE` is MIT. The kernel's GPU ladder links `ArmSmmu4K.c`, `ArmSmmu4KContext.c`, `ArmSmmu4KProgram.c`,
