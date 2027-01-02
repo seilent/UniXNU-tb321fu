@@ -102,6 +102,7 @@ LOG_AT = r'20[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0
 LONG_WITHOUT = ('tb321fu-desk-end', 'tb321fu-kick', 'tb321fu-dock', 'tb321fu-stress', 'tb321fu-tools', 'tb321fu-xprotect',
                 'tb321fu-log-at')
 ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',),
+           'tb321fu-front': ('1',), 'tb321fu-swap-core': ('2', '3', '4', '6'),
            'tb321fu-remote': ('1',), 'tb321fu-take': ('1',), 'tb321fu-hosts': ('1',), 'fb-flip': ('2',)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
 METAL_NAMED = ', '.join(METAL_STAGES[:-1]) + f' and {METAL_STAGES[-1]}'
