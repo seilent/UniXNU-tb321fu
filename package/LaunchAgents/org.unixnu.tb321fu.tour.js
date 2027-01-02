@@ -18,6 +18,7 @@ const RESIZES = {
     border: ['1598x998 at 1598x998', 795000, 10000],
 }
 const KEPT = { border: [RESIZES.border[0], 695000, 10000] }
+const EARLY_UNTIL = 100000
 const USUAL_AT = 385000
 const MENU_AT = 406000
 const MENU_UNTIL = 407000
@@ -48,7 +49,9 @@ const TOUR = '/Library/LaunchAgents/org.unixnu.tb321fu.tour.js'
 const MOUSE_DOWN = 1
 const shell = Application.currentApplication()
 shell.includeStandardAdditions = true
-const TURNED = / fb-turn=[13] /.test(` ${shell.doShellScript('/usr/sbin/sysctl -n kern.bootargs')} `)
+const ARGUMENTS = ` ${shell.doShellScript('/usr/sbin/sysctl -n kern.bootargs')} `
+const TURNED = / fb-turn=[13] /.test(ARGUMENTS)
+const EARLY = TURNED && ARGUMENTS.includes(' tb321fu-tour-early=1 ')
 const USUAL = TURNED ? '1280x800 at 2560x1600' : '800x1280 at 1600x2560'
 
 function uptime() {
@@ -263,6 +266,7 @@ function tell(value) {
 
 function usual() {
     sleepUntil(USUAL_AT)
+    tell(0)
     const now = size()
     if (now !== USUAL) {
         resize(USUAL)
@@ -352,6 +356,43 @@ function aimed(at) {
     }
     point(place)
     return place.join(' ')
+}
+
+function points() {
+    const { width, height } = $.NSScreen.mainScreen.frame.size
+    return `${Number(width)}x${Number(height)}`
+}
+
+function early() {
+    const wanted = USUAL.split(' ')[0]
+    while (points() !== wanted && uptime() < EARLY_UNTIL) {
+        sleepUntil(uptime() + 250)
+    }
+    if (points() !== wanted) {
+        throw new Error(`the display has ${points()}`)
+    }
+    tell(1)
+    const visit = (page) => $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(page))
+    const began = Math.round(uptime())
+    if (!visit(ANY_PAGE)) {
+        throw new Error('System Settings did not open')
+    }
+    let place = null, last = '', stands = false
+    while (uptime() < EARLY_UNTIL) {
+        sleepUntil(uptime() + 400)
+        place = placed(settings(), 0)
+        stands = place !== null && place.join(' ') === last
+        if (stands) {
+            break
+        }
+        last = place ? place.join(' ') : ''
+    }
+    if (!stands) {
+        throw new Error('no window')
+    }
+    point(place)
+    const stood = Math.round(uptime())
+    return `${last}, asked ${began}, stood ${stood}, page ${visit(PAGE) ? 'ok' : 'not open'}`
 }
 
 function resize(wanted) {
@@ -455,8 +496,8 @@ function run(argv) {
         try {
             sleepUntil(uptime() + 500)
             const place = placed([$.NSProcessInfo.processInfo.processIdentifier], LEVEL)
-            if (!place || place[2] !== wide) {
-                throw new Error(`the own window reads ${place}, the screen is ${wide} wide`)
+            if (!place || place[2] !== wide || !points().startsWith(`${wide}x`)) {
+                throw new Error(`the own window reads ${place}, the screen is ${wide} wide, ${points()} points`)
             }
         } finally {
             close(shown)
@@ -468,7 +509,8 @@ function run(argv) {
     if (!number) {
         return save('off')
     }
-    const first = number === 1 ? [] : [told('usual', usual)]
+    const soon = number === 3 && EARLY ? [told('early', early)] : []
+    const first = number === 1 ? [] : [...soon, told('usual', usual)]
     if (number > 2) {
         const menus = number === 3 ? [told('menu', menu)] : []
         const pages = number === 3 && TURNED ? [told('page', page)] : []

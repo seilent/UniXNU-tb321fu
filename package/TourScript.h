@@ -7,7 +7,8 @@ namespace tour {
 static const unsigned kSteps = 32, kNameBytes = 24;
 static const uint16_t kMaxX = 15999, kMaxY = 25599;
 static const int32_t kPoint = 20, kCornerX = 1000, kCornerY = 600;
-static const uint32_t kMaxMs = 2400000, kPictureGap = 5000, kEveryMs = 8;
+static const uint32_t kMaxMs = 2400000, kPictureGap = 5000, kEveryMs = 8, kEarlyMs = 120000;
+static const int kEarlyHot = 970;
 
 enum Kind : uint8_t { kPicture, kMark, kTap, kDrag };
 
@@ -235,6 +236,25 @@ static inline const char *scriptParse(const char *text, uint32_t bytes, Script &
         }
     }
     return script.count ? nullptr : "no step";
+}
+
+static inline int touchLimit(const Step &step, bool early, int usual)
+{
+    return early && step.at < kEarlyMs ? kEarlyHot : usual;
+}
+
+static inline unsigned firstStep(const Script &script, bool early)
+{
+    unsigned index = 0;
+    while (!early && index < script.count && script.steps[index].at < kEarlyMs) {
+        index++;
+    }
+    return index;
+}
+
+static inline bool movesAt(const Step &step, uint32_t now)
+{
+    return step.kind == kDrag && step.inside && now - step.at < step.length;
 }
 
 static inline uint32_t touchEvery(const Step &step)

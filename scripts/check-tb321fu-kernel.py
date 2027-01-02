@@ -83,7 +83,7 @@ KEY_STORE = (b'AppleKeyStore: service started on IOResources, user client %s\n',
 PICTURE = (b'tb321fu picture: %u %.31s at %u ms, raw %u packed %u, read %u ms pack %u ms, crc %08x, torn %u, block %u, '
            b'%.32s\n', b'tb321fu picture: %u %.31s not taken, no panel mapping of even size\n',
            b'tb321fu picture: %u %.31s not taken, no memory\n', b'no room in the log window\0')
-TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restart.txt\0',
+TOUR = (b'tb321fu-tour\0', b'tb321fu-tour-early\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restart.txt\0',
         b'tour/shutdown.txt\0', b'tour/wide.txt\0', b'tour/safari.txt\0', b'tour/load.txt\0',
         b'script 5 needs fb-turn\0',
         b'tb321fu tour: %u steps of %u bytes, the first at %u ms\n',
@@ -92,6 +92,7 @@ TOUR = (b'tb321fu-tour\0', b'tour/tour.txt\0', b'tour/kept.txt\0', b'tour/restar
         b'tb321fu tour: skipped %.24s, display size not set\n',
         b'tb321fu tour: %.24s in the top left corner, display size not set\n',
         b'tb321fu tour: display size set %d at %u ms\n',
+        b'tb321fu tour: %u early steps left out\n', b'tb321fu tour: window not known after a cut drag\n',
         b'tb321fu tour: skipped %.24s, late\n', b'tb321fu tour: %.24s at %u ms\n',
         b'tb321fu tour: skipped %.24s, not in the window at %d %d, %d by %d\n',
         b'tb321fu tour: window at %d %d, %d by %d, at %u ms\n',

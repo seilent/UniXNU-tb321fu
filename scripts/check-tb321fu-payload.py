@@ -81,6 +81,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'tb321fu-dock': (('1',), KEPT_STAGES),
             'tb321fu-stress': (('1',), KEPT_STAGES),
             'tb321fu-desk-end': (('1',), KEPT_STAGES[2:3]),
+            'tb321fu-tour-early': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-touch-frame': (('1',), KEPT_STAGES[2:3]),
             'tb321fu-wifi': (('1', '2', '3', *DRIVER_LEVELS), KEPT_STAGES[2:3]),
             'tb321fu-wifi-hang': (('1',), KEPT_STAGES[2:3]),
@@ -287,6 +288,8 @@ def argument_failures(arguments, stage):
                  if name in values and 'tb321fu-remote' in values]
     if 'tb321fu-scroll-reads' in values and (values.get('tb321fu-tour') != ['3'] or 'fb-half-keep' in values):
         failures.append('tb321fu-scroll-reads needs tb321fu-tour=3 and the kept mappings, so no fb-half-keep=0')
+    if 'tb321fu-tour-early' in values and (values.get('tb321fu-tour') != ['3'] or 'fb-turn' not in values):
+        failures.append('tb321fu-tour-early needs tb321fu-tour=3 and fb-turn, whose script has the early marks')
     if values.get('fb-flip') == ['2'] and 'vc-text' in values:
         failures.append('fb-flip=2 beside vc-text, whose lines go into the first buffer behind the driver')
     if 'tb321fu-xprotect' in values and values.get('tb321fu-wifi') != ['8']:

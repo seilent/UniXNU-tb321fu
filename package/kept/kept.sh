@@ -382,6 +382,14 @@ dock_again() {
     /bin/rm -f "$log"
 }
 
+cpu_note() {
+    note "cpu to $(($(/bin/date +%s) - boot)) s: $(/bin/ps -axwwo pri=,time=,utime=,ucomm= | /usr/bin/awk '
+        { priority = $1; split($2, part, ":"); used = 60 * part[1] + part[2]; split($3, part, ":")
+          sub(/^ *[^ ]+ +[^ ]+ +[^ ]+ +/, ""); sub(/ +$/, "")
+          printf "%.1f %s %.1f %.1f %d\n", used, $0, used, 60 * part[1] + part[2], priority }' | /usr/bin/sort -rn |
+        /usr/bin/sed -n '1,15s/^[^ ]* //p' | /usr/bin/paste -s -d , -)"
+}
+
 login_notes() {
     wait_until 125
     said=/private/var/db/tb321fu-login-log
@@ -1978,8 +1986,8 @@ memory_notes() {
             printf "%s%s %s", count++ ? ", " : "", $1, $2 }')$(/bin/ls -l /private/var/vm 2>&1 | /usr/bin/awk '
         NF > 8 { printf "; %s %d MiB", $NF, $5 / 1048576; next }
         !/^total/ { printf "; %s", $0 }')"
-    note "processor time: $(/bin/ps -axwwo time=,comm= | /usr/bin/awk '
-        { split($1, part, ":"); sub(/^ *[^ ]+ +/, ""); sub(/.*\//, ""); used[$0] += 60 * part[1] + part[2] }
+    note "processor time: $(/bin/ps -axwwo time=,ucomm= | /usr/bin/awk '
+        { split($1, part, ":"); sub(/^ *[^ ]+ +/, ""); sub(/ +$/, ""); used[$0] += 60 * part[1] + part[2] }
         END { for (name in used) printf "%d s %s\n", used[name], name | "/usr/bin/sort -rn" }' |
         /usr/bin/sed -n 1,10p | /usr/bin/paste -s -d , -)"
 }
@@ -2259,6 +2267,7 @@ if [ -n "$long" ]; then
     long_notes &
     case $arguments in *" tb321fu-wifi=8 "*) link_notes & ;; esac
 elif [ -z "$noted" ]; then
+    case $arguments in *" tb321fu-tour-early=1 "*) { wait_until 45; cpu_note; wait_until 100; clock_again; cpu_note; } & ;; esac
     case $arguments in *" tb321fu-kick=1 "*) kick_notes & ;; esac
     case $arguments in *" tb321fu-dock=1 "*) dock_again & ;; esac
     case $arguments in *" tb321fu-desk-end=1 "*) desk_end & ;; esac

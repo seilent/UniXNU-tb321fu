@@ -31,6 +31,7 @@ int main (int argc, char **argv)
                                                    strstr (argv[other], "/wide.txt") ||
                                                    strstr (argv[other], "/safari.txt")));
     assert (script.steps[0].at == (strstr (argv[other], "/kept.txt") ? 33000 :
+                                   strstr (argv[other], "/wide.txt") ? 65000 :
                                    strstr (argv[other], "/load.txt") ? 290000 : 400000));
   }
   std::ifstream file (argv[1], std::ios::binary);
@@ -107,6 +108,16 @@ int main (int argc, char **argv)
   assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000\n"));
   assert (tour::touchPlace (script.steps[0], 11999, x, y) && y == 10098);
   assert (tour::touchEvery (script.steps[0]) == 8 && tour::touchEvery (tap) == 8);
+  assert (!parse ("119999 tap 30 40 100\n120000 tap 30 41 100\n"));
+  assert (tour::touchLimit (script.steps[0], true, 900) == 970 && tour::touchLimit (script.steps[1], true, 900) == 900);
+  assert (tour::touchLimit (script.steps[0], false, 900) == 900 && tour::touchLimit (script.steps[1], false, 900) == 900);
+  assert (tour::firstStep (script, false) == 1 && tour::firstStep (script, true) == 0);
+  assert (!parse ("5 picture a\n") && tour::firstStep (script, false) == 1 && !tour::firstStep (script, true));
+  assert (!parse ("120000 picture a\n") && !tour::firstStep (script, false));
+  assert (!parse ("1000 drag in 30 40 50 60 1000 2000\n") && tour::movesAt (script.steps[0], 1000));
+  assert (tour::movesAt (script.steps[0], 2999) && !tour::movesAt (script.steps[0], 3000));
+  assert (!parse ("1000 tap in 30 40 100\n") && !tour::movesAt (script.steps[0], 1000));
+  assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000\n") && !tour::movesAt (script.steps[0], 1000));
   assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000 14 \n") && tour::touchEvery (script.steps[0]) == 14);
   assert (tour::touchPlace (script.steps[0], 11999, x, y) && y == 10098);
   assert (!parse ("1000 drag 3130 18090 3130 10090 1000 11000 0\n") && tour::touchEvery (script.steps[0]) == 8);
@@ -120,5 +131,6 @@ int main (int argc, char **argv)
   assert (x == 1 && y == 25598);
   printf ("PASS: tour script: %u steps of tour.txt parse; another form, order or overlap is refused with its line; "
           "a wide script takes the places of a turned panel; a tap holds its place, a drag goes there and back without a lift "
-          "and with an odd number of passes lifts at the far end\n", steps);
+          "and with an odd number of passes lifts at the far end; 97 degrees hold back a touch before 120 s by argument, 90 "
+          "any other, and without it the steps before 120 s are left out\n", steps);
 }

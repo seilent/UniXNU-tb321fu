@@ -54,13 +54,14 @@ static const char *const kScripts[] = {"tour/tour.txt", "tour/kept.txt", "tour/r
 static const char *const kWideScript = "tour/wide.txt";
 static const char *scriptName;
 static volatile bool scriptSized;
-static bool sizeFirst;
+static bool sizeFirst, earlyTouches;
 static const uint32_t kScriptMode = 0644, kScriptBytes = 4096, kAddonMs = 300000;
-static const uint32_t kHeldEarlyMs = 70000, kHeldMs = 100000;
+static const uint32_t kHeldEarlyMs = 62000, kHeldMs = 100000;
 static const uint32_t kSlowWatchMs = 3000, kFramesLastMs = 3000, kTimedMs = 4500;
 static const char *const kSlowMark = "scroll-a";
 static bool scrollReads;
 static const int kHot = 900, kCut = 1000, kNoHeat = -9999;
+static_assert(kHot < tour::kEarlyHot && tour::kEarlyHot < kCut);
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
@@ -231,7 +232,7 @@ static void heatRow(const char *name, const tb321fu::HeatWatch &watch)
     native_tb321fu_mark_row(row);
 }
 
-static bool coolEnough(const char *step)
+static bool coolEnough(const char *step, int limit)
 {
     int hottest[3];
     uint32_t valid = 0, sensors = 0;
@@ -240,7 +241,7 @@ static bool coolEnough(const char *step)
         printf("tb321fu tour: skipped %.24s, no heat\n", step);
         return false;
     }
-    if (hottest[0] >= kHot || hottest[1] >= kHot) {
+    if (hottest[0] >= limit || hottest[1] >= limit) {
         printf("tb321fu tour: skipped %.24s, cpu %d gpu %d\n", step, hottest[0], hottest[1]);
         return false;
     }
@@ -254,6 +255,16 @@ static void sleepUntil(uint32_t at)
     }
 }
 
+static void touchCut(void)
+{
+    const tour::Step *cut = __atomic_exchange_n(&touching, static_cast<const tour::Step *>(nullptr), __ATOMIC_ACQ_REL);
+    if (cut && tour::movesAt(*cut, uptimeMs())) {
+        tour::Window unknown = {0, 0, 1, 1};
+        __atomic_store(&window, &unknown, __ATOMIC_RELEASE);
+        printf("tb321fu tour: window not known after a cut drag\n");
+    }
+}
+
 static void markWait(const tour::Step &mark, uint32_t end, tb321fu::HeatWatch &watch)
 {
     for (bool open = true; open; open = uptimeMs() < end) {
@@ -264,7 +275,7 @@ static void markWait(const tour::Step &mark, uint32_t end, tb321fu::HeatWatch &w
         int hottest[3];
         tb321fu::heatWatch(watch, false, hottest);
         if (hottest[0] >= kCut || hottest[1] >= kCut) {
-            __atomic_store_n(&touching, static_cast<const tour::Step *>(nullptr), __ATOMIC_RELEASE);
+            touchCut();
             printf("tb321fu tour: cut %.24s at %u ms, cpu %d gpu %d\n", mark.name, uptimeMs(), hottest[0], hottest[1]);
             return;
         }
@@ -280,7 +291,7 @@ static void touchStep(const tour::Step &step)
         printf("tb321fu tour: skipped %.24s, display size not set\n", name);
         return;
     }
-    if (!coolEnough(name)) {
+    if (!coolEnough(name, tour::touchLimit(step, earlyTouches, kHot))) {
         return;
     }
     if (uptimeMs() - step.at >= step.length / 2) {
@@ -368,7 +379,10 @@ static void tourMain(void *, wait_result_t)
     const tour::Step *mark = nullptr, *walked = nullptr;
     static tb321fu::HeatWatch watch;
     uint32_t markEnd = 0, peak = 0;
-    unsigned next = 0;
+    unsigned next = scriptName == kWideScript ? tour::firstStep(script, earlyTouches) : 0;
+    if (next) {
+        printf("tb321fu tour: %u early steps left out\n", next);
+    }
     while (next < script.count || mark) {
         const bool closing = mark && (next == script.count || markEnd <= script.steps[next].at);
         if (closing) {
@@ -424,7 +438,7 @@ static void tourMain(void *, wait_result_t)
 static void heldMain(void *, wait_result_t)
 {
     sleepUntil(kHeldEarlyMs);
-    native_tb321fu_tasks_held(" at 70 s");
+    native_tb321fu_tasks_held(" at 62 s");
     sleepUntil(kHeldMs);
     native_tb321fu_tasks_held("");
     thread_terminate(current_thread());
@@ -536,6 +550,9 @@ void native_tb321fu_tour_start(void)
         return;
     }
     sizeFirst = enabled > 1;
+    unsigned early = 0;
+    earlyTouches = enabled == 3 && native_legacy_turn() &&
+                   PE_parse_boot_argn("tb321fu-tour-early", &early, sizeof(early)) && early == 1;
     scrollReads = native_tb321fu_scroll_reads() != 0;
     if (scrollReads) {
         native_tb321fu_frames_prepare();

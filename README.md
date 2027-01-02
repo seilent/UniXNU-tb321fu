@@ -843,7 +843,7 @@ fit on one. Each of these lines fits in the 255 bytes the USB console keeps of a
 
 With `tb321fu-tour=` the kernel takes one stackshot each of `syspolicyd`, `sandboxd`, `tccd`, `logd`, `opendirectoryd`,
 `launchd`, WindowServer, `trustd`, `securityd`, `lsd`, NotificationCenter, `chronod`, which manages its widgets, and
-`XProtectBridgeService` at 70 and at 100 s of uptime, up to 20 processes each time. Each gets one `waits at 70 s,` and
+`XProtectBridgeService` at 62 and at 100 s of uptime, up to 20 processes each time. Each gets one `waits at 62 s,` and
 one `waits,` note with its threads, the idle ones, and for the others how many wait in the same way, for a reply, a lock
 or a port, with the port's service name and the process at the end of what they wait for, where XNU knows it. A `tb321fu
 waits: round` line before each time gives the number of processes and how many more there were. The `tb321fu waits:`
@@ -943,24 +943,31 @@ negative. The last number is the time between two touch reports, 8 ms when absen
 the start, from 33 s to 90 s: the first two are taken before WindowServer draws and, with `-noprogress`, show what the
 boot menu left on the panel. `restart.txt` opens System Settings from the Apple menu, when that is open (USB console),
 scrolls its side list, moves its window there and back and then taps Restart. With `fb-turn` the kernel reads `wide.txt`
-in place of `restart.txt`. Its places are those of the turned display, and it opens System Settings, drags in the middle
-of its window on the Desktop & Dock page, first for 11 s and then, from 460 s on, for 60 s, measures the striped window
-of the kept store's job (USB console) from 560 s on for 10 s, and taps Restart. `safari.txt` needs `fb-turn` too: it
-takes pictures 12 and 28 s after the kept store's job (USB console) opened a page of its own in Safari at 410 s, and
-taps Restart in the Apple menu from 545 s on, after that job's notes. It types nothing. `load.txt` takes a picture
-before the load of stage 7y-load, in its second and its third part and after it, and taps Restart in the Apple menu at
-1460 s. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture inside a mark
-or less than 5 s before one is refused with its line number. The touch thread adds the scripted finger to the
-controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the last report,
-so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at its end, fourteen with
-`tb321fu-take=1`: its measured length with the frames, rows and times of the copier, WindowServer and the GPU, then the
-gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the core
-the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms, then
-the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded, and
-for each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose submits could not be read,
-which go to the next one, and the touch reports sent. The `top` line names the 8 processes still running at the mark's
-end that used the most CPU time from a second before the mark, or from its start when another mark ends there, and the
-`crowd` line those that ran on a preferred core each time a foreground thread went to a core to avoid because no
+in place of `restart.txt`. Its places are those of the turned display. From 400 s on it opens System Settings, scrolls
+the Desktop & Dock page twice, at 433 and 460 s, and then drags the window by its title bar, 522 points away and back in
+350 ms each, for 10 s: at 474 and 535 s with a touch report every 8 ms, at 491 s with one for each accepted frame. The
+kept store's job (USB console) reads macOS's log during the drag at 535 s: 587 copies in 10 s with that read alone, and
+403 with sixteen busy loops started by hand as well. One pass at 547 s leaves the window away for
+the picture `moved`, and one more brings it back. A drag that the heat cuts leaves the window somewhere on its way, so
+every later touch in that window is skipped until its place is read again. Then it measures the striped window of that
+job from 560 s on for 10 s, and taps Restart. With `tb321fu-tour-early=1` the first two of these drags and a scroll also
+run from 65 to 99 s, while the login keeps the cores busy. The kernel takes these touches up to 97 degrees (below).
+Without the argument every step of `wide.txt` before 120 s is left out, and a line tells how many. `safari.txt` needs
+`fb-turn` too: it takes pictures 12 and 28 s after the kept store's job (USB console) opened a page of its own in Safari
+at 410 s, and taps Restart in the Apple menu from 545 s on, after that job's notes. It types nothing. `load.txt` takes a
+picture before the load of stage 7y-load, in its second and its third part and after it, and taps Restart in the Apple
+menu at 1460 s. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture
+inside a mark or less than 5 s before one is refused with its line number. The touch thread adds the scripted finger to
+the controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the last
+report, so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at its end, fourteen
+with `tb321fu-take=1`: its measured length with the frames, rows and times of the copier, WindowServer and the GPU, then
+the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the
+core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms,
+then the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded,
+and for each of the four the swap thread's CPU time and the GPU submits a frame, the frames whose submits could not be
+read, which go to the next one, and the touch reports sent. The `top` line names the 8 processes still running at the
+mark's end that used the most CPU time from a second before the mark, or from its start when another mark ends there,
+and the `crowd` line those that ran on a preferred core each time a foreground thread went to a core to avoid because no
 preferred one was free: 8 of them by name, `gone` for a process that ended, `coming` for the cores only woken, and
 `rest` for all others. The `maps` line gives the mappings the copier began to keep, used again and dropped during the
 mark. The `copies` line gives the copies, the frames' rows and the converted ones, and the summed times of the whole
@@ -1008,7 +1015,9 @@ script's job hangs still gets one touch. A touch whose place counts from a windo
 or when it leaves the display. `patches/xnu-12377/tb321fu-tour-size.patch` adds these two sysctls, which any user may
 write while such a script runs and nobody otherwise, and `kern.tb321fu_note` (USB console). Before each touch the kernel
 reads the temperature, and at 90 degrees or more, or with no valid CPU or GPU sensor, it skips the touch and prints
-`tb321fu tour: skipped`. A touch that starts later than half its length is skipped the same way.
+`tb321fu tour: skipped`. With `tb321fu-tour-early=1` the limit for a touch that begins before 120 s is 97 degrees, since
+the login alone heats the hottest core to about 95. The cut at 100 degrees and the restart after 10 s there stay as they
+are. A touch that starts later than half its length is skipped the same way.
 
 AppleImage4 waits for an AES service with no time limit, and this board has no AES engine. Until one registers, IOKit
 never settles, and the network configuration waits on it. `package/SoftwareAes.cpp` provides one, UniXNU's `NativeAES`
@@ -1792,18 +1801,19 @@ With one of them 7y-restart may carry `tb321fu-tour=5` in place of 3. 7y-restart
 with which the Metal device logs its slow command buffers (CI) and the log stream job puts them in the log window (USB
 console), and no other stage takes that value. 7y-restart may carry `tb321fu-logstream=0` in place of 1, which leaves
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
-`tb321fu-desk-end=1` and `tb321fu-tools=1` or `2` (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1`
-(Kernel). 7y-restart may carry `fb-flip=1`, and 7y-restart and `routine` may carry `fb-flip=2` (Kernel), 2 only with
-`-noprogress`. 7y-restart alone may carry with 2 `fb-flip-one=10`, `fb-flip-sign=1` and `fb-flip-compare=64`, none of
-these three beside `tb321fu-remote`. 7y-restart and `routine` may carry `tb321fu-wifi=8`, with which macOS joins the
-known networks, and beside it `tb321fu-remote=1`, 7y-restart also 2, for a login by SSH (USB console), and 7y-restart
-with 8 also `tb321fu-xprotect=1` and `tb321fu-log-at=` with a year, month, day, hour and minute (USB console).
-7y-restart and `routine` may carry `tb321fu-hosts=1`, which points the names of report senders at no address (USB
-console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with
-`autoreset=0`, without `tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`,
-`tb321fu-stress`, `tb321fu-tools`, `tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with
-which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
-may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
+`tb321fu-tour-early=1` with `tb321fu-tour=3` and `fb-turn` (Kernel), `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2`
+(USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-restart may carry `fb-flip=1`, and
+7y-restart and `routine` may carry `fb-flip=2` (Kernel), 2 only with `-noprogress`. 7y-restart alone may carry with 2
+`fb-flip-one=10`, `fb-flip-sign=1` and `fb-flip-compare=64`, none of these three beside `tb321fu-remote`. 7y-restart and
+`routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and beside it `tb321fu-remote=1`,
+7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also `tb321fu-xprotect=1` and
+`tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart and `routine` may carry
+`tb321fu-hosts=1`, which points the names of report senders at no address (USB console). 7y-restart may carry
+`tb321fu-long=3600` or `4500` for a start of that many seconds (USB console), then with `autoreset=0`, without
+`tb321fu-tour`, and with none of `tb321fu-desk-end`, `tb321fu-kick`, `tb321fu-dock`, `tb321fu-stress`, `tb321fu-tools`,
+`tb321fu-xprotect` and `tb321fu-log-at`. 7y-load alone carries `tb321fu-load=1`, with which the kept store's job runs
+the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six may carry `tb321fu-take=1`
+(Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
 `materialize-library-apple=0`, `tb321fu-root-space=0`, `tb321fu-volume-group=0`, `tb321fu-small-cores=0` and
 `tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-front=1` and `tb321fu-swap-core=2`, 3, 4 or 6
 (Kernel), `tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
@@ -1941,15 +1951,15 @@ from the boot up to then with `log show`, 90 s at most, and writes their number 
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
 bypass, five of refused launches, up to 18 of processes that ended (Kernel), eight of the awake job and up to two more
-with `tb321fu-remote=`, up to 40 of the waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
+with `tb321fu-remote=`, up to 40 of the waits at 62 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when launchd started that job again, one
-more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 22 more with
-`tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with `tb321fu-tools=1`, up to 8 more with 2, up to 29 more
-with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and with `tb321fu-long=` 24 of the job in place of the
-86, or up to 121 with `tb321fu-wifi=8`, which the log window's slots repeat as `[note]` rows. Past 180 the last ones are
-lost. The job reads four files of the user's, the scale result, the mode list, that copy and the test result, up to 512,
-8192, 65536 and 1024 bytes: each must be a plain file of uid 501 that starts with this boot's session id. The report
-prints printable ASCII only.
+more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, 2 more with
+`tb321fu-tour-early=1`, up to 22 more with `tb321fu-wifi=8`, 5 more with `tb321fu-xprotect=1`, 5 more with
+`tb321fu-tools=1`, up to 8 more with 2, up to 29 more with `tb321fu-tour=5` and up to 68 more with `tb321fu-load=1`, and
+with `tb321fu-long=` 24 of the job in place of the 86, or up to 121 with `tb321fu-wifi=8`, which the log window's slots
+repeat as `[note]` rows. Past 180 the last ones are lost. The job reads four files of the user's, the scale result, the
+mode list, that copy and the test result, up to 512, 8192, 65536 and 1024 bytes: each must be a plain file of uid 501
+that starts with this boot's session id. The report prints printable ASCII only.
 
 The display scale job, `package/LaunchAgents/org.unixnu.tb321fu.scale.plist`, is in the store's Data seed. WindowServer
 starts at 800x1280 points and changes to its default, 1600x2560 points, about 70 s into the boot (2026-12-27). At login
@@ -1977,26 +1987,34 @@ over the whole display and writes down where it was clicked, from the top left i
 panel at pixel 400, 1000, which is 399, 219 in that frame. The window takes events of every type and hands them to
 AppKit. With `tb321fu-tour=2` the job takes this last step alone, at 695 s of uptime. With 2 to 6 the job first looks at
 the display's size at 385 s and sets 800x1280 points, or 1280x800 with `fb-turn`, for the session when another one is
-saved, since the scripts' taps and marks are for that size. Once the display reads that size the job sets
-`kern.tb321fu_tour_size` to 1. With 3 and `fb-turn` it opens the Desktop & Dock page at 418.2 s, or up to 7 s later once
-System Settings runs, so that each start scrolls the same page. The picture `settings` shows whether it opened. With 3
-it looks for the open Apple menu from 406 to 407 s: a window above the menu bar's level, narrower than half the display,
-over the place of the script's second tap. The kernel sends that tap only when there is one. At 409 s the job writes
-`tapped`, or opens System Settings itself when there was no menu (`not open`) or it is still there (`still open`). The
-mark `open-a` then measures another way to open it. In two starts of a first login (2026-12-30 and 2026-12-31) no menu
-bar was there at 400 s, and Calendar opened from its widget under that place. With 3 it then reads the place of the
-System Settings window from macOS's window list, at 419 s and once more at 457.5 s, and writes it to
+saved, since the scripts' taps and marks are for that size. Before that check it sets `kern.tb321fu_tour_size` to 0, and
+to 1 once the display has that size. While the value is 0 the kernel takes no touch of the script but the last tap in
+the top left corner. With `tb321fu-tour-early=1` beside 3 and `fb-turn` the job sets it at login too, when the display
+has that size by 100 s, opens System Settings, writes the place of its window to `kern.tb321fu_tour_window` as soon as
+two reads 0.4 s apart agree, and opens the Desktop & Dock page. A touch before that is skipped. In the first start with
+it (2027-01-03) the size was set at 59 s and the place at 60.8 s. With the same argument the kept store's job notes as
+soon as it runs, from 45 s on, and once more after the early marks, at about 100 s, the 15 programs with the most CPU
+time so far, each with its seconds, those in user space and the highest priority of its threads, without the kernel's
+own. At 4 or lower the whole program runs in the background. With 3 and `fb-turn` it opens the Desktop & Dock page at
+418.2 s, or up to 7 s later once System Settings runs, so that each start scrolls the same page. The picture `settings`
+shows whether it opened. With 3 it looks for the open Apple menu from 406 to 407 s: a window above the menu bar's level,
+narrower than half the display, over the place of the script's second tap. The kernel sends that tap only when there is
+one. At 409 s the job writes `tapped`, or opens System Settings itself when there was no menu (`not open`) or it is
+still there (`still open`). The mark `open-a` then measures another way to open it, and with `tb321fu-tour-early=1` a
+System Settings that runs since the login. In two starts of a first login (2026-12-30 and 2026-12-31) no menu bar was
+there at 400 s, and Calendar opened from its widget under that place. With 3 it then reads the place of the System
+Settings window from macOS's window list, at 419 s and once more at 457.5 s, and writes it to
 `kern.tb321fu_tour_window`, so the script's touches in that window find it wherever it opened. Both reads end before the
-next scroll of `wide.txt`, since they can delay WindowServer's frames. Without a place by 460 s the long scroll is
-skipped. Before each read it writes a window of one point, so a touch after a failed read is skipped. The saved size
-stays and comes back at the next login. Before each step the job reads `kern.tb321fu_heat` and skips the step at 90
-degrees or more or with no value. The job reads it once a second while a window is open too, and closes the window at
-100 degrees. The result, one word or error for each step and for the last one also `tap 399 219`, `tap none in 1598x998`
-with whether this window or another lay on top at that place when it opened and at the end, and the count of each event
-type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package run opens
-both windows for a second on its runner, finds its own window in the window list and a small one of its own at the level
-of a menu, reads a click of its own at 399, 219, looks up that System Settings takes the address of the page, and runs
-the job there as at login, where it has to write `off` within 2 s.
+next scroll of `wide.txt`, since they can delay WindowServer's frames. Without a place by then the later touches in the
+window are skipped. Before each read it writes a window of one point, so a touch after a failed read is skipped. The
+saved size stays and comes back at the next login. Before each step the job reads `kern.tb321fu_heat` and skips the step
+at 90 degrees or more or with no value. The job reads it once a second while a window is open too, and closes the window
+at 100 degrees. The result, one word or error for each step and for the last one also `tap 399 219`, `tap none in
+1598x998` with whether this window or another lay on top at that place when it opened and at the end, and the count of
+each event type it got, or the error, goes to `~/Library/Logs/tb321fu-tour.log` with the boot's session id. The package
+run opens both windows for a second on its runner, finds its own window in the window list and a small one of its own at
+the level of a menu, reads a click of its own at 399, 219, looks up that System Settings takes the address of the page,
+and runs the job there as at login, where it has to write `off` within 2 s.
 
 One more job is for a kept Data store. `package/kept/kept.sh` runs with `tb321fu-tour=2` to `6` or with `tb321fu-long=`.
 It adds a line with the
@@ -2120,14 +2138,15 @@ which does not show whether the file was read. Last at this time it notes how ma
 about a deleted container, with the first two. With `tb321fu-heat-test=` it asks for neither. It also notes what kind of
 name macOS gives a router with a DHCP request: a model name, one that holds the name of an account, or another. The name
 itself is not noted. Reading the folders ends after 32 s at the latest and the log queries after 42 and 110 s. At 430 s
-of uptime, before the long scroll of `wide.txt`, it notes the space on Data again, the pages stored in and occupied by
-the compressor, the pages swapped in and out, the files of `/private/var/vm` with their size, and the ten programs that
-used the most CPU time since they started, added up by name. From 120 to 1380 s it reads every minute how many vnodes
-there are, how many of them are on the free list and how often one was cleared of its file since the start, deleted
-files included, with five readings to a note. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at
-454 s, after the marks of `restart.txt`, for files over 64 MiB on Data that were written in this boot, at background
-priority and for 22 s at most. It notes their number, the result of `find`, which is not 0 when the search was stopped
-or could not read everything, and the space they take for each folder, down to the fourth level, with all users,
+of uptime, before the scrolls of `wide.txt`, it notes the space on Data again, the pages stored in and occupied by the
+compressor, the pages swapped in and out, the files of `/private/var/vm` with their size, and the ten programs that used
+the most CPU time since they started, added up by the first 16 characters of the name. From 120 to 1380 s it reads every
+minute how many vnodes there
+are, how many of them are on the free list and how often one was cleared of its file since the start, deleted files
+included, with five readings to a note. Without `fb-turn`, `tb321fu-heat-test=` and `tb321fu-load=1` it looks at 454 s,
+after the marks of `restart.txt`, for files over 64 MiB on Data that were written in this boot, at background priority
+and for 22 s at most. It notes their number, the result of `find`, which is not 0 when the search was stopped or could
+not read everything, and the space they take for each folder, down to the fourth level, with all users,
 `/private/var/folders` and `/private/tmp` as one folder each. At 180 s it asks macOS for a check for updates with
 `softwareupdate --background`. At 290 s it asks for the state of the automatic check with `softwareupdate --schedule`.
 One note has the return code of the first, whether macOS calls the check on or off, and how many other files hold update
@@ -2150,33 +2169,33 @@ experiments (`triald`), begun, done and refused, and says whether macOS took Sir
 wanting models. Up to two more name 14 kinds of asset, each with how many downloads began, how many of them fetched only
 the list of the kind, how many got bytes, how many are done, and the size of its files made in this boot. With
 `tb321fu-load=1` it does none of this, and with `tb321fu-wifi=8` it counts all of these once more at 522 s, after the
-last scroll of `wide.txt` and before the restart. With `tb321fu-wifi=8` it also runs `nettop`, which reads the traffic
-of each connection every 5 to 6 s, and notes at 75, 311 and 522 s the bytes in and out of `en0` and of the 8 programs
-with the most. At 311 and 522 s one more note gives the sum and up to 8 programs for the internet. Another gives the sum
-and up to three programs each for the home network, for multicast and for connections that name no other end, such as a
-UDP socket that sends to many. A private or link local address and one with the first 64 bits of the tablet's own count
-as the home network. In these notes a connection that macOS moves to `kernel_task` still counts for the program that had
-it before, unless it was never read before the move. `nettop` gives no connection for most of what it counts for
-`kernel_task`. That rest is told first in the second note, as `ended or in no row`, and can include bytes that a place
-has too. A third note takes the three places from the routes of `en0`, with no program: bytes out of every connection,
-also one that has ended, and bytes in by TCP alone, since the kernel does not count UDP there. Every route by a router,
-as the default route, counts as the internet, and one without a router as the home network. A route that macOS makes
-anew, as after a lost join, counts from zero. No note has an address, host or port. The readings with the addresses are
-in two files on Data that root alone can read, which are removed after the last note, or by the next start with this
-job. The numbers of a program are the least it moved, since a connection that opens and closes between two reads is
-missed. Only sockets of one program that share a port and name no other end can be counted twice, when one of them is
-left out of a read. At 446 s it notes the open ports of macOS as `lsof` gives them, one note for TCP and one for UDP:
-how many other devices can reach, how many are open to this device alone, and each program with its ports of the first
-kind. A list over 300 characters ends with `and more`. No address is in the notes. With
-`tb321fu-xprotect=1` beside it the job also updates XProtect's malware lists, at 180 s if it has an address by 220 s: it
-runs `xprotect version`, `check`, `update` and `version` again, notes the return code, the seconds and the output of
-each, then the size of the lists. `ConfigDataInstall` stays off. When the note of the second count is missing, the start
-says nothing about the time after the first count. With `tb321fu-wifi=8` it also notes `lease yes` with the uptime of
-the first DHCP lease or, at 500 s, `lease no`, with no address. The notes are written at most once in a boot: a job that
-launchd starts again writes only how the desktop is then and a minute later, for the first two such starts, which it
-counts with `again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from
-`launchctl print` the state, the number of starts and the last end of the first two, with the processor time of audiomxd
-and configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with `launchctl reboot
+scrolls of `wide.txt` and before its last window drag and the restart. With `tb321fu-wifi=8` it also runs `nettop`,
+which reads the traffic of each connection every 5 to 6 s, and notes at 75, 311 and 522 s the bytes in and out of `en0`
+and of the 8 programs with the most. At 311 and 522 s one more note gives the sum and up to 8 programs for the internet.
+Another gives the sum and up to three programs each for the home network, for multicast and for connections that name no
+other end, such as a UDP socket that sends to many. A private or link local address and one with the first 64 bits of
+the tablet's own count as the home network. In these notes a connection that macOS moves to `kernel_task` still counts
+for the program that had it before, unless it was never read before the move. `nettop` gives no connection for most of
+what it counts for `kernel_task`. That rest is told first in the second note, as `ended or in no row`, and can include
+bytes that a place has too. A third note takes the three places from the routes of `en0`, with no program: bytes out of
+every connection, also one that has ended, and bytes in by TCP alone, since the kernel does not count UDP there. Every
+route by a router, as the default route, counts as the internet, and one without a router as the home network. A route
+that macOS makes anew, as after a lost join, counts from zero. No note has an address, host or port. The readings with
+the addresses are in two files on Data that root alone can read, which are removed after the last note, or by the next
+start with this job. The numbers of a program are the least it moved, since a connection that opens and closes between
+two reads is missed. Only sockets of one program that share a port and name no other end can be counted twice, when one
+of them is left out of a read. At 446 s it notes the open ports of macOS as `lsof` gives them, one note for TCP and one
+for UDP: how many other devices can reach, how many are open to this device alone, and each program with its ports of
+the first kind. A list over 300 characters ends with `and more`. No address is in the notes. With `tb321fu-xprotect=1`
+beside it the job also updates XProtect's malware lists, at 180 s if it has an address by 220 s: it runs `xprotect
+version`, `check`, `update` and `version` again, notes the return code, the seconds and the output of each, then the
+size of the lists. `ConfigDataInstall` stays off. When the note of the second count is missing, the start says nothing
+about the time after the first count. With `tb321fu-wifi=8` it also notes `lease yes` with the uptime of the first DHCP
+lease or, at 500 s, `lease no`, with no address. The notes are written at most once in a boot: a job that launchd starts
+again writes only how the desktop is then and a minute later, for the first two such starts, which it counts with
+`again` lines in `/Users/Shared/tb321fu-kept`: whether WindowServer, loginwindow and logind run, and from `launchctl
+print` the state, the number of starts and the last end of the first two, with the processor time of audiomxd and
+configd so far. With `tb321fu-desk-end=1` the job asks macOS at 300 s to log the user out with `launchctl reboot
 logout`, then ends WindowServer with SIGKILL at 360, 420 and 480 s, to show whether macOS comes back to its login window
 and draws it whole. It notes the same before the log out, 45 s after each step and at 555 s. Before the last kill it
 asks launchd for `NATIVE_METAL_DISABLE_UBWC=1` in the environment of WindowServer, with which the Metal bundle leaves
