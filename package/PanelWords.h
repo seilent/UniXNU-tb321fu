@@ -22,6 +22,7 @@ static const uint32_t kEvents = 0x14, kEventsClear = 0x18, kLinkEvents = 15u << 
 static const uint32_t kParts = 16;
 static const uint32_t kLinkBits = 1u << 1 | 1u << 2, kSecondRect = 1u << 1;
 static const uint32_t kRegion = 0xd5100000, kRegionBytes = 0x2b00000;
+static const uint32_t kBuffers = 3, kThird = 0xb8000000, kRuns = 16;
 static const uint32_t kClockOff = 1u << 31, kGated = 1u << 0 | 1u << 1, kPowerOn = 1u << 31, kTranslates = 1u << 0;
 static const uint32_t kStream = 0x1c00, kValid = 1u << 31;
 static const uint32_t kSignClear = 1u << 10, kSignRun = 1u << 31 | 1u << 24 | 1u << 8 | 1u,
@@ -63,11 +64,20 @@ struct Reads {
     Link link[kLinks];
     Bank bank;
     uint32_t milliHertz;
-    uint64_t half[2];
+    uint64_t half[2], third[2];
 };
 
 struct Wanted {
-    uint32_t first, other, bytes, stride, width, height;
+    uint32_t first, other, bytes, stride, width, height, third;
+};
+
+struct Run {
+    uint64_t base, bytes;
+};
+
+struct Claim {
+    const char *absent, *fault;
+    Run owner;
 };
 
 struct Register {
@@ -264,9 +274,67 @@ static inline const char *judge(const Reads &reads, const Wanted &wanted, Plan &
     return nullptr;
 }
 
-static inline bool compareDue(uint64_t since, uint32_t every, uint32_t buffer, uint64_t compared)
+static inline bool overlaps(const Run &one, const Run &other)
 {
-    return every && since >= every && buffer == compared / kParts % 2;
+    return one.base <= other.base ? other.bytes && other.base - one.base < one.bytes
+                                  : one.bytes && one.base - other.base < other.bytes;
+}
+
+static inline Claim claimRun(const Run *runs, uint32_t count, const Run *kept, uint32_t keptCount, uint32_t bytes)
+{
+    for (uint32_t i = 0; i < keptCount; i++) {
+        if (overlaps(kept[i], {kThird, bytes})) {
+            return {"the loader keeps the place back", nullptr, kept[i]};
+        }
+    }
+    const Run *found = nullptr;
+    for (uint32_t i = 0; i < count && !found; i++) {
+        found = runs[i].base == kThird && runs[i].bytes ? &runs[i] : nullptr;
+    }
+    if (!found) {
+        return {"no free run begins at the place", nullptr, {0, 0}};
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (&runs[i] != found && overlaps(runs[i], *found)) {
+            return {nullptr, "another run overlaps the free run", runs[i]};
+        }
+    }
+    return {found->bytes < bytes ? "the free run is too short" : nullptr, nullptr, *found};
+}
+
+static inline Claim claimReads(const Reads &reads, const Wanted &wanted)
+{
+    for (const Pipe &pipe : reads.pipe) {
+        if (inside(pipe.source, wanted.third, wanted.bytes)) {
+            return {nullptr, "a pipe points into the place",
+                    {pipe.source, (uint64_t)(pipe.stride & 0xffff) * (pipe.size >> 16)}};
+        }
+        if ((pipe.rects & kSecondRect) && inside(pipe.second, wanted.third, wanted.bytes)) {
+            return {nullptr, "a pipe points into the place",
+                    {pipe.second, (uint64_t)(pipe.stride >> 16) * (pipe.secondSize >> 16)}};
+        }
+    }
+    return {nullptr, reads.third[0] != reads.third[1] ? "the memory of the place changes" : nullptr, {0, 0}};
+}
+
+static inline uint32_t baseOf(const Wanted &wanted, uint32_t buffer)
+{
+    return buffer == 2 ? wanted.third : buffer ? wanted.other : wanted.first;
+}
+
+static inline uint32_t nextBuffer(uint32_t buffers, uint32_t shown, uint32_t leaving)
+{
+    return buffers == kBuffers ? kBuffers - shown - leaving : 1 - shown;
+}
+
+static inline bool turnCome(uint32_t buffers, bool free, bool stayed)
+{
+    return stayed && (buffers != kBuffers || free);
+}
+
+static inline bool compareDue(uint64_t since, uint32_t every, uint32_t buffer, uint64_t compared, uint32_t buffers = 2)
+{
+    return every && since >= every && buffer == compared / kParts % buffers;
 }
 
 static inline bool freed(uint32_t flush, uint32_t mask, uint32_t frames, uint32_t shownAt)

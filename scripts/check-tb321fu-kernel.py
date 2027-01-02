@@ -113,6 +113,8 @@ TOUR = (b'tb321fu-tour\0', b'tb321fu-tour-early\0', b'tour/tour.txt\0', b'tour/k
         b'%.24s, copies %u rows %u converted %u, whole %u flush %u hash %u convert %u checks %u map %u us\0',
         b'%.24s, copies begun %u, 17 ms or more apart %u 18 %u 25 %u, late wakes %u mean %u worst %u us\0',
         b'%.24s, cores asked %u came %u elsewhere %u slice %u, swaps on cores 0 and 1 %u\0',
+        b'%.24s, panel buffers %u, copies %u before the latch %u, rows a copy %u, waits for the latch %u of %u us, '
+        b'for the turn %u of %u us, refreshes to 2 %u 3 %u more %u\0',
         b'%.24s, hottest start %s %u.%u %d end %s %u.%u %d, most cpu %d gpu %d, reads %u over %d %u\0',
         b'tb321fu-scroll-reads\0', b'%.24s, clocks running %u %u %u %u MHz, l3 %u MHz row %u\0',
         b'%.24s, memory clock %u MHz, period %u ps\0', b'%.24s, frames kept %u\0',
@@ -209,12 +211,18 @@ DISPLAY = (b'tb321fu display: NativeLegacyDisplay start %u\n', b'offline-legacy-
            b'tb321fu display: copy rows, moved %llu of %llu in %llu copies, skipped moved %llu of %llu\n',
            b'tb321fu display: copy rows, off\n', b'tb321fu display: copy band, off\n', b'fb-half-checks\0',
            b'tb321fu display: panel map, par %llx, attribute %02x\n', b'fb-map\0', b'fb-flip\0', b'fb-flip-one\0',
-           b'fb-flip-sign\0', b'fb-flip-compare\0',
+           b'fb-flip-sign\0', b'fb-flip-compare\0', b'tb321fu-buffers\0', b'darwinboot-memory-outside\0',
+           b'tb321fu panel: %u buffers, %u asked, third at %08x: %s, hash %016llx then %016llx\n',
+           b'darwinboot-memory-outside-kept\0',
+           b'tb321fu panel: signature control of link %u back to %08x, reads %08x\n',
+           b'tb321fu panel: buffer %u rehearsed, %s\n', b'no usable signature for three buffers\0',
+           b'the signature does not go back\0',
+           b'tb321fu panel: third buffer at %08x, %s, owner %llx %llx, hash %016llx then %016llx',
            b'tb321fu panel: fb-flip=%u, %s, pipes %03x flush %05x mask %08x sources %u, reading words %u\n',
-           b'tb321fu panel: writes into the shown buffer, two buffers %llu of %llu looks, one buffer %llu of %llu, '
+           b'tb321fu panel: writes into the shown buffer, %s buffers %llu of %llu looks, one buffer %llu of %llu, '
            b'address %s\n',
            b'tb321fu panel: signature, refreshes %llu missed %llu pairs %llu changes %llu, without a switch %llu '
-           b'with two buffers, %llu with one\n',
+           b'with %s buffers, %llu with one\n',
            b'tb321fu panel: stale copies %llu of %llu compared, not compared %llu, %llu us each\n',
            b'tb321fu display: copy band, moved copies behind %llu not %llu unknown %llu, last rows %u to %u at %llu '
            b'ms, %.7s\n',

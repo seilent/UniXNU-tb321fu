@@ -3,9 +3,10 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <vector>
 #include "PanelWords.h"
 
-static const panel::Wanted kWanted = {0xd5100000, 0xd60a0000, 0xfa0000, 6400, 1600, 2560};
+static const panel::Wanted kWanted = {0xd5100000, 0xd60a0000, 0xfa0000, 6400, 1600, 2560, 0xb8000000};
 static const uint32_t kLines = 2850, kAcross = 2314;
 
 static panel::Reads lit ()
@@ -336,23 +337,189 @@ static void stays ()
 
 static void compares ()
 {
-  uint32_t seen[2][panel::kParts] = {}, buffer = 1;
-  uint64_t compared = 0, at = 0, copy = 0;
-  while (compared < 2 * panel::kParts) {
-    copy++;
-    if (copy % 97) buffer = 1 - buffer;
-    if (!panel::compareDue (copy - at, 64, buffer, compared)) continue;
-    assert (copy - at >= 64 && copy - at <= 66);
-    at = copy;
-    seen[buffer][compared++ % panel::kParts]++;
+  for (uint32_t buffers : {2u, 3u}) {
+    uint32_t seen[panel::kBuffers][panel::kParts] = {}, shown = 0, leaving = buffers - 1;
+    uint64_t compared = 0, at = 0, copy = 0;
+    while (compared < buffers * panel::kParts) {
+      copy++;
+      const uint32_t buffer = panel::nextBuffer (buffers, shown, leaving);
+      if (copy % 97) leaving = shown, shown = buffer;
+      if (!panel::compareDue (copy - at, 64, buffer, compared, buffers)) continue;
+      assert (copy - at >= 64 && copy - at <= 66 + buffers);
+      at = copy;
+      seen[buffer][compared++ % panel::kParts]++;
+    }
+    for (uint32_t i = 0; i < panel::kBuffers; i++) {
+      for (uint32_t times : seen[i]) assert (times == (i < buffers ? 1u : 0u));
+    }
   }
-  for (auto &parts : seen) for (uint32_t times : parts) assert (times == 1);
   assert (!panel::compareDue (64, 0, 0, 0) && !panel::compareDue (63, 64, 0, 0) && !panel::compareDue (64, 64, 1, 0));
+}
+
+static void places ()
+{
+  using Runs = std::vector<panel::Run>;
+  const auto claim = [] (const Runs &runs, const Runs &kept = {}) {
+    return panel::claimRun (runs.data (), static_cast<uint32_t> (runs.size ()), kept.data (),
+                            static_cast<uint32_t> (kept.size ()), kWanted.bytes);
+  };
+  const auto free = [&claim] (const Runs &runs, const Runs &kept = {}) {
+    const panel::Claim one = claim (runs, kept);
+    return !one.absent && !one.fault && one.owner.base == 0xb8000000;
+  };
+  const auto absent = [&claim] (const Runs &runs, const char *why, const Runs &kept = {}) {
+    const panel::Claim one = claim (runs, kept);
+    return one.absent && !one.fault && !strcmp (one.absent, why);
+  };
+  const auto taken = [&claim] (const Runs &runs, uint64_t base) {
+    const panel::Claim one = claim (runs);
+    return !one.absent && one.fault && one.owner.base == base &&
+           !strcmp (one.fault, "another run overlaps the free run");
+  };
+  const panel::Run good = {0xb8000000, 0x192a0000}, none = {}, high = {0x8c0000000, 0x13fe00000};
+  const char *const nowhere = "no free run begins at the place", *const back = "the loader keeps the place back";
+  const char *const tight = "the free run is too short";
+  assert (free ({good}) && free ({none, high, good, none}) && free ({{0xb8000000, 0xfa0000}}));
+  assert (free ({{0xb7000000, 0x1000000}, good}) && free ({{0xb8000000, 0xfa0000}, {0xb8fa0000, 0x1000}}));
+  assert (absent ({}, nowhere) && absent ({none, none}, nowhere) && absent ({high}, nowhere));
+  assert (absent ({{0xb8fa0000, 0x1000000}}, nowhere) && absent ({{0xb7000000, 0x1000000}}, nowhere));
+  assert (absent ({{0xb8001000, 0x1000000}}, nowhere) && absent ({{0xb7000000, 0x3000000}}, nowhere));
+  assert (absent ({{0xb7000000, 0x3000000}, {0xb8001000, 0x1000000}}, nowhere));
+  assert (absent ({{0xb8000000, 0xf9f000}}, tight));
+  assert (absent ({{0xb8000000, 0x400000}, {0xb8401000, 0x1000000}}, tight));
+  assert (absent ({{0xb8401000, 0x1000000}, {0xb8000000, 0x400000}}, tight));
+  assert (absent ({{0xb8001000, 0x1000000}, {0xb7000000, 0x3000000}}, nowhere));
+  assert (absent ({good}, back, {{0xb8f9f000, 0x1000}}) && absent ({good}, back, {none, {0xb7fff000, 0x1001}}));
+  assert (absent ({good}, back, {{0xb8000000, 0x1000}}) && free ({good}, {{0xb8fa0000, 0x1000}, {0xb7fff000, 0x1000}}));
+  assert (taken ({good, good}, 0xb8000000) && taken ({good, {0xb8f9f000, 0x1000}}, 0xb8f9f000));
+  assert (taken ({good, {0xd129f000, 0x1000}}, 0xd129f000) && free ({good, {0xd12a0000, 0x1000}}));
+  assert (taken ({{0xb8000000, 0x400000}, {0xb83ff000, 0x1000}}, 0xb83ff000));
+  assert (taken ({{0xb83ff000, 0x1000}, {0xb8000000, 0x400000}}, 0xb83ff000));
+  assert (taken ({{0xb8f9f000, 0x1000}, good}, 0xb8f9f000) && taken ({good, {0xb7000000, 0x1000001}}, 0xb7000000));
+  assert (taken ({good, {0, UINT64_MAX}}, 0) && free ({{0xd12a0000, 0x1000}, good}));
+  assert (taken ({{0xb7000000, 0x1000001}, good}, 0xb7000000) && taken ({{0, UINT64_MAX}, good}, 0));
+
+  panel::Reads reads = whole ();
+  reads.third[0] = reads.third[1] = 9;
+  const auto fault = [&reads] { return panel::claimReads (reads, kWanted).fault; };
+  const char *const points = "a pipe points into the place";
+  assert (!fault ());
+  reads.pipe[9].second = kWanted.third + 6400;
+  reads.pipe[9].stride = 6400u << 16;
+  reads.pipe[9].secondSize = 2u << 16;
+  assert (!fault ());
+  reads.pipe[9].rects = 2;
+  assert (!strcmp (fault (), points));
+  assert (panel::claimReads (reads, kWanted).owner.base == 0xb8001900);
+  assert (panel::claimReads (reads, kWanted).owner.bytes == 12800);
+  reads.pipe[9] = {};
+  reads.pipe[3].source = kWanted.third + kWanted.bytes;
+  assert (!fault ());
+  reads.pipe[3].source--;
+  assert (!strcmp (fault (), points));
+  reads.pipe[3] = {};
+  reads.third[1]++;
+  assert (!strcmp (fault (), "the memory of the place changes") && !panel::claimReads (reads, kWanted).absent);
+  assert (panel::baseOf (kWanted, 0) == kWanted.first && panel::baseOf (kWanted, 1) == kWanted.other);
+  assert (panel::baseOf (kWanted, 2) == kWanted.third);
+  for (uint32_t shown = 0; shown < 3; shown++) {
+    for (uint32_t leaving = 0; leaving < 3; leaving++) {
+      if (shown == leaving) continue;
+      const uint32_t next = panel::nextBuffer (3, shown, leaving);
+      assert (next < 3 && next != shown && next != leaving);
+    }
+  }
+  assert (panel::nextBuffer (2, 0, 1) == 1 && panel::nextBuffer (2, 1, 0) == 0);
+}
+
+struct Glass
+{
+  uint64_t now;
+  uint32_t active, waiting, flush, latched, miss, chances;
+
+  uint32_t frame () const { return static_cast<uint32_t> (now / 8333); }
+  uint32_t line () const { return static_cast<uint32_t> (now % 8333 * kLines / 8333); }
+  bool uses (uint32_t buffer) const { return buffer == active || (flush && buffer == waiting); }
+  void pass (uint32_t us)
+  {
+    const uint32_t before = frame ();
+    now += us;
+    if (frame () == before || !flush || (miss && ++chances % 7 < miss)) return;
+    active = waiting;
+    flush = 0;
+    latched++;
+  }
+};
+
+struct Shown
+{
+  uint32_t copies, wrong, lost, shortest, longest;
+};
+
+static Shown glass (uint32_t buffers, bool rule, uint32_t least, uint32_t most, uint32_t miss = 0)
+{
+  Glass glass = {100 * 8333, 0, 0, 0, 0, miss, 0};
+  Shown result = {0, 0, 0, ~0u, 0};
+  uint32_t shown = 0, leaving = buffers - 1, shownAt = 0, random = 1;
+  const auto free = [&] { return panel::freed (glass.flush, 1, glass.frame (), shownAt); };
+  const auto turn = [&] {
+    const bool stayed = panel::stayed (glass.frame (), shownAt + 1, 2) && glass.line () < 2766;
+    return panel::turnCome (rule ? buffers : 2, free (), stayed);
+  };
+  for (const uint64_t end = glass.now + 10000000; glass.now < end; result.copies++) {
+    while (buffers == 2 && rule && !free ()) glass.pass (50);
+    const uint32_t target = panel::nextBuffer (buffers, shown, leaving);
+    random = random * 1103515245 + 12345;
+    bool wrong = glass.uses (target);
+    for (uint32_t left = (least + (random >> 16) % (most - least + 1)) / 50; left; left--) {
+      glass.pass (50);
+      wrong = wrong || glass.uses (target);
+    }
+    while (!turn ()) glass.pass (50);
+    result.wrong += wrong || glass.uses (target);
+    result.lost += glass.flush;
+    if (result.copies) {
+      const uint32_t stayed = glass.frame () - shownAt;
+      result.shortest = stayed < result.shortest ? stayed : result.shortest;
+      result.longest = stayed > result.longest ? stayed : result.longest;
+    }
+    glass.waiting = target;
+    glass.flush = 1;
+    leaving = shown;
+    shown = target;
+    shownAt = glass.frame ();
+  }
+  assert (glass.latched + glass.flush + result.lost == result.copies);
+  return result;
+}
+
+static void glasses ()
+{
+  for (uint32_t buffers : {2u, 3u}) {
+    for (uint32_t least : {100u, 3000u, 8300u, 14000u, 16500u, 20000u, 40000u}) {
+      const Shown one = glass (buffers, true, least, least), mixed = glass (buffers, true, least, 2 * least);
+      assert (!one.wrong && !one.lost && one.shortest >= 2 && !mixed.wrong && !mixed.lost && mixed.shortest >= 2);
+      assert (one.copies <= 602 && mixed.copies <= 602);
+      for (uint32_t miss : {1u, 2u, 3u, 5u}) {
+        const Shown late = glass (buffers, true, least, 2 * least, miss);
+        assert (!late.wrong && !late.lost && late.shortest >= 2);
+      }
+    }
+  }
+  const Shown two = glass (2, true, 15000, 15000), three = glass (3, true, 15000, 15000);
+  assert (two.copies >= 595 && three.copies >= 595 && two.longest == 2 && three.longest == 2);
+  const Shown slowTwo = glass (2, true, 18000, 18000), slowThree = glass (3, true, 18000, 18000);
+  assert (slowTwo.copies <= 405 && slowThree.copies >= 520 && slowThree.longest == 3);
+  assert (glass (2, false, 15000, 15000).wrong > 100);
+  const Shown over = glass (3, false, 15000, 15000, 3);
+  assert (over.lost > 20 && over.wrong > 20);
 }
 
 int main ()
 {
   compares ();
+  places ();
+  glasses ();
   turns ();
   stays ();
   plans ();
@@ -370,5 +537,6 @@ int main ()
   assert (!panel::oneBuffer (10, 10) && panel::oneBuffer (20, 10));
   assert (panel::untilRefresh (0, 2850, 8333) == 2000 && panel::untilRefresh (2849, 2850, 8333) == 100);
   assert (panel::untilRefresh (2500, 2850, 8333) == 1023 && panel::untilRefresh (3000, 2850, 8333) == 100);
-  puts ("PASS: panel words: three lit layouts planned, each wrong word refused, the free rule, the signature counts");
+  puts ("PASS: panel words: three lit layouts planned, each wrong word refused, the free rule, the signature counts, "
+        "the third buffer's place, no copy into a buffer in use with two and with three");
 }

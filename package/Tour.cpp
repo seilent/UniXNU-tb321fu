@@ -65,10 +65,12 @@ static_assert(kHot < tour::kEarlyHot && tour::kEarlyHot < kCut);
 
 struct Counts {
     uint64_t time, frames, rows, copier, convert, flush, waited, thread, server, gpu, gaps[8], placed[6],
-        taken[4], bins[13], maps[12], sums[9], begins[7];
-    uint32_t rejected, reports, cores[8];
+        taken[4], bins[13], maps[12], sums[9], begins[7], panel[9];
+    uint32_t rejected, reports, cores[8], buffers;
     int priority, takes;
 };
+
+extern "C" uint32_t native_tb321fu_panel_times(uint64_t (&times)[9]);
 
 static uint32_t markRowCount, noteCount;
 
@@ -126,6 +128,7 @@ static void countsRead(Counts &counts, bool restart, uint32_t &peak)
     for (unsigned index = 0; index < 7; index++) {
         counts.begins[index] = native_legacy_begins[index];
     }
+    counts.buffers = native_tb321fu_panel_times(counts.panel);
     native_tb321fu_tasks_swap_times(&counts.thread, &counts.server, counts.cores, &counts.priority);
     native_tb321fu_tasks_placed(counts.placed, restart);
     counts.takes = native_tb321fu_tasks_taken(counts.taken);
@@ -219,6 +222,26 @@ static void takenRow(const char *name, const Counts &from, const Counts &to)
     snprintf(row, sizeof(row), "%.24s, cores asked %u came %u elsewhere %u slice %u, swaps on cores 0 and 1 %u", name,
              taken[0], taken[1], taken[2], taken[3],
              to.cores[0] - from.cores[0] + to.cores[1] - from.cores[1]);
+    native_tb321fu_mark_row(row);
+}
+
+static void panelRow(const char *name, const Counts &from, const Counts &to)
+{
+    if (!to.buffers) {
+        return;
+    }
+    char row[RowBytes];
+    uint64_t panel[9];
+    for (unsigned index = 0; index < 9; index++) {
+        panel[index] = to.panel[index] - from.panel[index];
+    }
+    const uint64_t copies = to.sums[0] - from.sums[0], rows = to.sums[2] - from.sums[2];
+    snprintf(row, sizeof(row), "%.24s, panel buffers %u, copies %u before the latch %u, rows a copy %u, waits for the "
+             "latch %u of %u us, for the turn %u of %u us, refreshes to 2 %u 3 %u more %u", name, to.buffers,
+             static_cast<uint32_t>(panel[0]), static_cast<uint32_t>(panel[1]),
+             static_cast<uint32_t>(copies ? rows / copies : 0), static_cast<uint32_t>(panel[2]),
+             microseconds(panel[3]), static_cast<uint32_t>(panel[4]), microseconds(panel[5]),
+             static_cast<uint32_t>(panel[6]), static_cast<uint32_t>(panel[7]), static_cast<uint32_t>(panel[8]));
     native_tb321fu_mark_row(row);
 }
 
@@ -396,6 +419,7 @@ static void tourMain(void *, wait_result_t)
             markLines(mark->name, from, to, peak, watch);
             mapRows(mark->name, from, to);
             takenRow(mark->name, from, to);
+            panelRow(mark->name, from, to);
             heatRow(mark->name, watch);
             native_tb321fu_tasks_mark_lines(mark->name);
             marksRead(mark->name, next);

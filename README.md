@@ -140,7 +140,8 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   route lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
   `[touch]`, `[heat]`, `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`,
   `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map`, `fb-flip`, `fb-flip-one`,
-  `fb-flip-sign`, `fb-flip-compare`, `tb321fu-cores`, `tb321fu-take`, `tb321fu-front` and `tb321fu-swap-core` strings,
+  `fb-flip-sign`, `fb-flip-compare`, `tb321fu-buffers`, `tb321fu-cores`, `tb321fu-take`, `tb321fu-front` and
+  `tb321fu-swap-core` strings,
   so the display, its report lines, the core preference, the row compare, the held copies, their checks, the kept
   mappings and the copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined
   and the kernel holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the
@@ -793,8 +794,9 @@ and checks that a cancelled swap drops a copy that has not begun and leaves a ru
 buffer to write (below). `0020-share-of-the-rows.patch` replaces the full conversion in every 60th copy into a buffer
 with a share of the rows in each copy. Before the patch, in a start with two buffers, 82 of 4806 copies were full and 87
 frames stayed for three refreshes in place of two (2027-01-01). `0021-look-at-the-kept-maps.patch` lets the
-copier's thread hand the frames it keeps mapped to `package/FrameReads.cpp` when a test asks for it (below). The package
-run applies all twenty-one, in order, to UniXNU's checkout before the kernel build.
+copier's thread hand the frames it keeps mapped to `package/FrameReads.cpp` when a test asks for it (below).
+`0022-three-buffers-of-the-panel.patch` keeps a set of row hashes for each of up to three panel buffers. The package run
+applies all twenty-two, in order, to UniXNU's checkout before the kernel build.
 `Display.cpp` also registers GopFramebuffer's `NativeGOPPresenter` class, whose GPU hand-off stays off without `fb-gpu`.
 With `offline-mobile-graphics-load=1` and `offline-legacy-register=1` the kernel loads IOMobileGraphicsFamily and
 registers the class. At the end of `bsd_autoconf` it loads IOSurface, waits up to 5 s for the IOSurface root, and starts
@@ -866,7 +868,7 @@ line 2500. Its swap returns to WindowServer before that wait. A buffer is writte
 and a refresh has passed. Each buffer has its own row hashes, so rows that changed while a buffer was hidden are written
 to it with the next frame. The copier also fills the panel black for a swap with no surface. A switch 50 ms late prints
 `the switch waits` with the flush, frame and line words, then again once a second, and the copier writes nothing until
-it is done or the driver stops.
+it is done or the driver stops, with three buffers (below) after one more copy.
 
 With `fb-flip=1` the driver only reads and prints. The driver reads the display's bus clock first, then its power and
 its register and core clocks, and stops if one of them is off. Then come the SMMU bank of stream 0x1c00, the ten pipes,
@@ -893,8 +895,29 @@ control does not take the write, no signature comes, it changes while nothing is
 times. The start then goes on if the word for the address was good, and panics if not. `fb-flip-one=10` writes into the
 buffer on the panel for the first 10 of every 20 seconds, for comparison: there one change is allowed for each copy, so
 the count holds only copies that ran across a refresh, and may miss some. `fb-flip-compare=64` converts about every 64th
-frame once more in full and compares a sixteenth of its rows with the written buffer, 16 times for one buffer and then
-for the other, and prints `stale` when a color differs. That frame takes longer and may stay a refresh more.
+frame once more in full and compares a sixteenth of its rows with the written buffer, 16 times for each buffer in turn,
+and prints `stale` when a color differs. That frame takes longer and may stay a refresh more.
+
+With `tb321fu-buffers=3` beside `fb-flip=2` the panel has a third buffer, so the copier begins a copy while the last
+switch still waits for its refresh. The third buffer takes the first 0xfa0000 bytes of the free memory at 0xb8000000,
+which DarwinBoot lists in `/chosen/darwinboot-memory-outside`. The driver keeps two buffers and prints `tb321fu panel:
+2 buffers, 3 asked` with the reason when that table is missing, no run of it begins there, the run is too short, or
+`darwinboot-memory-outside-kept` names a part of it. The kernel panics and names the owner's range when another run of
+the table overlaps that one, the kernel holds a page of the place, a page refuses a read, a pipe points into it, or its
+memory changes within a second. The memory is mapped write combined, as the second buffer is, and cleaned out of the
+CPU caches once before its first use. Before WindowServer starts the kernel switches to the second buffer and back,
+then to the third and back, with the same checks for both. With three buffers it turns the display's signature on for
+this rehearsal by itself, panics when the signature is not usable or the panel does not follow, and then gives both
+links the control words they had before, and panics when the signature does not go back. `fb-flip-sign=1` leaves the
+signature on. The copier writes the three buffers in turn, so never the last one shown nor the one before it, and no
+other can be on the panel. A switch is written only when the last one has taken effect and its frame has stayed two
+refreshes. The picture in the buffer is then three frames old, and its own row hashes name the tiles to write. With
+`tb321fu-buffers=` each mark of the test script prints a `panel buffers` line: the copies, how many began before the
+last switch took effect, the rows a copy, the waits and the refreshes a frame stayed. `tb321fu-buffers=2` changes
+nothing else, for comparison. With three buffers the report says `latch not measured`, since no copy waits for it, or
+with `fb-flip-one=10` gives the waits of the seconds with one buffer. Where the display has no word for the address it
+reads, the count of writes into the shown buffer then proves nothing, and only the signature of a start with
+`fb-flip-sign=1` does. No start with three buffers is recorded yet.
 
 The report's `tb321fu panel:` lines give the switches, how many refreshes each frame stayed, the waits, the late
 flushes, the underruns, the SMMU faults and the stale copies, and separately for two buffers and for one the writes into
@@ -959,8 +982,9 @@ picture before the load of stage 7y-load, in its second and its third part and a
 menu at 1460 s. A script with an unknown form, a step out of order, a mark or a touch inside another, or a picture
 inside a mark or less than 5 s before one is refused with its line number. The touch thread adds the scripted finger to
 the controller's own contacts as contact 10, at each turn of its loop that comes at least that time after the last
-report, so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at its end, fourteen
-with `tb321fu-take=1`: its measured length with the frames, rows and times of the copier, WindowServer and the GPU, then
+report, so the rest of the path is that of a finger. A mark prints thirteen `tb321fu mark:` lines at its end, one more
+with `tb321fu-take=1` and one more with `tb321fu-buffers=`: its measured length with the frames, rows and times of the
+copier, WindowServer and the GPU, then
 the gaps between accepted frames with the cores of WindowServer's swap thread, then how many of those swaps ran on the
 core the scheduler chose, that thread's time from wake to run and the wakes of idle cores that took over 1 and 10 ms,
 then the temperatures, then the accepted frames that came 0, 1, 2 or more periods of 60 Hz after the last one, rounded,
@@ -1803,8 +1827,10 @@ console), and no other stage takes that value. 7y-restart may carry `tb321fu-log
 the log stream job off, and no other stage takes that value. It alone may carry `tb321fu-touch-frame=1`,
 `tb321fu-tour-early=1` with `tb321fu-tour=3` and `fb-turn` (Kernel), `tb321fu-desk-end=1` and `tb321fu-tools=1` or `2`
 (USB console), `tb321fu-wifi=1` to 7, and with 1 `tb321fu-wifi-hang=1` (Kernel). 7y-restart may carry `fb-flip=1`, and
-7y-restart and `routine` may carry `fb-flip=2` (Kernel), 2 only with `-noprogress`. 7y-restart alone may carry with 2
-`fb-flip-one=10`, `fb-flip-sign=1` and `fb-flip-compare=64`, none of these three beside `tb321fu-remote`. 7y-restart and
+7y-restart and `routine` may carry `fb-flip=2` (Kernel), 2 only with `-noprogress`, and beside it `tb321fu-buffers=3`.
+7y-restart alone may carry with 2
+`fb-flip-one=10`, `fb-flip-sign=1` and `fb-flip-compare=64`, none of these three beside `tb321fu-remote`, and
+`tb321fu-buffers=2`. 7y-restart and
 `routine` may carry `tb321fu-wifi=8`, with which macOS joins the known networks, and beside it `tb321fu-remote=1`,
 7y-restart also 2, for a login by SSH (USB console), and 7y-restart with 8 also `tb321fu-xprotect=1` and
 `tb321fu-log-at=` with a year, month, day, hour and minute (USB console). 7y-restart and `routine` may carry

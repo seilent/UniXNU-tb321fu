@@ -1,0 +1,127 @@
+SPDX-License-Identifier: BSD-2-Clause-Patent
+
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 230aa14..064c8d0 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -214,7 +214,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     void *shadow=nullptr;uint64_t shadowBytes=0;bool shadowValid=false;
+     uint64_t *halfHashes=nullptr;uint8_t *halfChanged=nullptr;uint32_t halfRows=0,halfTiles=0,halfSince=0;
+     native_legacy_half_key halfKey={};bool halfValid=false;
+-    native_legacy_half_set halfOther={};unsigned halfBuffer=0;void *panelWanted=nullptr;uint64_t panelWantedBytes=0;
++    native_legacy_half_set halfSets[NATIVE_LEGACY_PANEL_BUFFERS]={};unsigned halfBuffer=0;void *panelWanted=nullptr;uint64_t panelWantedBytes=0;
+     struct HeldFrame {
+         const OriginalLegacySwapRequest *request;OSObject *surface;IOMemoryDescriptor *memory;
+         uint64_t sourceStride,allocation,rowBytes,length,handed;uint32_t width,height;bool backed;
+@@ -532,7 +532,7 @@ public:
+         endHeld();
+         if(heldLock){IOLockFree(heldLock);heldLock=nullptr;}
+         stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);
+-        dropHashes();swapHashes();dropHashes();
++        for(unsigned i=0;i<NATIVE_LEGACY_PANEL_BUFFERS;++i){useHashes(i);dropHashes();}
+         if(panelWanted){IOFreeAligned(panelWanted,panelWantedBytes);panelWanted=nullptr;}
+         IOMobileFramebufferLegacy::free();
+     }
+@@ -750,16 +750,17 @@ public:
+         kept=true;
+         return map;
+     }
+-    void swapHashes() {
+-        const native_legacy_half_set rows={halfHashes,halfChanged,halfRows,halfTiles,halfSince,halfKey,halfValid};
+-        halfHashes=halfOther.hashes;halfChanged=halfOther.changed;halfRows=halfOther.rows;halfTiles=halfOther.tiles;
+-        halfSince=halfOther.since;halfKey=halfOther.key;halfValid=halfOther.valid;
+-        halfOther=rows;
++    void useHashes(unsigned buffer) {
++        halfSets[halfBuffer]={halfHashes,halfChanged,halfRows,halfTiles,halfSince,halfKey,halfValid};
++        const native_legacy_half_set &rows=halfSets[buffer];
++        halfHashes=rows.hashes;halfChanged=rows.changed;halfRows=rows.rows;halfTiles=rows.tiles;
++        halfSince=rows.since;halfKey=rows.key;halfValid=rows.valid;
++        halfBuffer=buffer;
+     }
+     volatile void *panelBegin() {
+         unsigned buffer=0;
+         volatile void *const panel=native_legacy_panel_begin(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),&buffer,&heldEnding);
+-        if(panel && buffer!=halfBuffer){swapHashes();halfBuffer=buffer;}
++        if(panel && buffer!=halfBuffer)useHashes(buffer);
+         return panel;
+     }
+     void dropHashes() {
+diff --git a/NativeLegacyRequest.h b/NativeLegacyRequest.h
+index 35194ff..363b3ae 100644
+--- a/NativeLegacyRequest.h
++++ b/NativeLegacyRequest.h
+@@ -305,6 +305,8 @@ struct native_legacy_half_key {
+     uint64_t sourceStride, rowBytes, mapping, transfers;
+ };
+ 
++enum { NATIVE_LEGACY_PANEL_BUFFERS = 3 };
++
+ struct native_legacy_half_set {
+     uint64_t *hashes;
+     uint8_t *changed;
+diff --git a/Test/request-state.c b/Test/request-state.c
+index 7b604a9..3942679 100644
+--- a/Test/request-state.c
++++ b/Test/request-state.c
+@@ -525,26 +525,29 @@ int main(void) {
+         enum { FW=600, FH=40, TILES=3, STEPS=12 };
+         enum { FRAME, BLANK, SMALL, FAIL };
+         static uint64_t frame[FW*FH] __attribute__((aligned(64)));
+-        static uint32_t panels[2][FH*FW] __attribute__((aligned(64))),wanted[FH*FW] __attribute__((aligned(64)));
+-        static uint64_t hashes[2][FH*TILES];
+-        static uint8_t changed[2][(FH+7)/8],table[32768];
++        static uint32_t panels[NATIVE_LEGACY_PANEL_BUFFERS][FH*FW] __attribute__((aligned(64))),wanted[FH*FW] __attribute__((aligned(64)));
++        static uint64_t hashes[NATIVE_LEGACY_PANEL_BUFFERS][FH*TILES];
++        static uint8_t changed[NATIVE_LEGACY_PANEL_BUFFERS][(FH+7)/8],table[32768];
+         const unsigned steps[STEPS]={FRAME,FRAME,FRAME,BLANK,FRAME,FRAME,SMALL,SMALL,FRAME,FAIL,FRAME,FRAME};
+         const struct native_legacy_place all={0,0,FW,FH},small={44,4,512,32};
+         for(unsigned i=0;i<32768;++i)table[i]=(uint8_t)(i>>7);
+-        for(unsigned sets=1;sets<=2;++sets) {
+-            struct native_legacy_half_set known[2]={{hashes[0],changed[0],FH,TILES,0,{{0,0,0,0},0,0,0,0,0},0},{hashes[1],changed[1],FH,TILES,0,{{0,0,0,0},0,0,0,0,0},0}};
+-            unsigned shown=0,stale=0;
+-            for(unsigned i=0;i<FH*FW;++i)panels[0][i]=panels[1][i]=0x5a5a5a5aU;
++        for(unsigned round=0;round<4;++round) {
++            const unsigned buffers=round<2?2:3,sets=round&1?buffers:1,runs=buffers==3?3*STEPS:STEPS;
++            struct native_legacy_half_set known[NATIVE_LEGACY_PANEL_BUFFERS];
++            unsigned shown=0,leaving=buffers-1,stale=0;
++            for(unsigned i=0;i<NATIVE_LEGACY_PANEL_BUFFERS;++i)
++                known[i]=(struct native_legacy_half_set){hashes[i],changed[i],FH,TILES,0,{{0,0,0,0},0,0,0,0,0},0};
++            for(unsigned i=0;i<FH*FW;++i)panels[0][i]=panels[1][i]=panels[2][i]=0x5a5a5a5aU;
+             for(unsigned i=0;i<FW*FH;++i)frame[i]=0x3c003c003c003c00ULL;
+-            for(unsigned step=0;step<STEPS;++step) {
+-                const unsigned at=1-shown;
+-                struct native_legacy_half_set *const set=&known[sets==2?at:0];
++            for(unsigned step=0;step<runs;++step) {
++                const unsigned at=buffers==3?3-shown-leaving:1-shown,what=steps[step%STEPS];
++                struct native_legacy_half_set *const set=&known[sets==1?0:at];
+                 volatile uint32_t *const panel=panels[at];
+-                if(steps[step]==BLANK) {
++                if(what==BLANK) {
+                     assert(native_legacy_fill_pixels(panel,sizeof(panels[at]),FH*4,FH,FW,0xff000000U));
+-                    set->valid=0;shown=at;continue;
++                    set->valid=0;leaving=shown;shown=at;continue;
+                 }
+-                const struct native_legacy_place place=steps[step]==SMALL?small:all,turned=native_legacy_place_turn(&place,3,FW,FH);
++                const struct native_legacy_place place=what==SMALL?small:all,turned=native_legacy_place_turn(&place,3,FW,FH);
+                 const struct native_legacy_half_key key={place,8,FW*8,FH*4,1,0};
+                 uint64_t counts[4];
+                 frame[FW*(step*3%32)+step*47%512]^=0x100;
+@@ -558,14 +561,14 @@ int main(void) {
+                     if(!pass)set->valid=0;
+                     assert(native_legacy_turn_pass(out,sizeof(wanted),FH*4,&turned,3,frame,sizeof(frame),FW*8,place.width,place.height,8,table,
+                         pass?0:set->hashes,pass?0:set->changed,!pass&&!(reasons&1),1,0,counts));
+-                    if(!pass&&steps[step]==FAIL)break;
++                    if(!pass&&what==FAIL)break;
+                 }
+-                if(steps[step]==FAIL){panel[7]=0x5a5a5a5aU;continue;}
++                if(what==FAIL){panel[7]=0x5a5a5a5aU;continue;}
+                 set->valid=1;set->key=key;set->since=reasons&1?0:set->since+1;
+                 stale+=memcmp(panels[at],wanted,sizeof(wanted))!=0;
+-                shown=at;
++                leaving=shown;shown=at;
+             }
+-            assert(sets==2?!stale:stale>2);
++            assert(sets==1?stale>2:!stale);
+         }
+     }
+     {

@@ -460,6 +460,13 @@ jobs:
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-front': '1'})
               wrong.append({**given, 'tb321fu-front': '0'})
               wrong += [{**given, 'tb321fu-swap-core': core} for core in ('0', '1', '5', '7', '8', '')]
+              flipped = {**bare, '-noprogress': '', 'fb-flip': '2'}
+              for count in '1234':
+                  line = {**flipped, 'tb321fu-buffers': count}
+                  (right if count in {'7y-restart': '23', 'routine': '3'}.get(stage, '') else wrong).extend(
+                      [line, {**line, 'tb321fu-wifi': '8', 'tb321fu-remote': '1'}])
+                  wrong += [{**given, 'tb321fu-buffers': count}, {**line, 'fb-flip': '1'}]
+              (right if stage == '7y-restart' else wrong).append({**flipped, 'tb321fu-buffers': '3', 'fb-flip-sign': '1'})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-desk-end': '1'})

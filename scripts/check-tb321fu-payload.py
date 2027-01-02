@@ -68,6 +68,7 @@ OPTIONAL = {'exec-log': (('1',), ('6a', '6b', '6c-first', '6c', *TRACE_STAGES[:-
             'fb-flip-one': (('10',), KEPT_STAGES[2:3]),
             'fb-flip-sign': (('1',), KEPT_STAGES[2:3]),
             'fb-flip-compare': (('64',), KEPT_STAGES[2:3]),
+            'tb321fu-buffers': (('2', '3'), KEPT_STAGES[2:3]),
             'tb321fu-touch-reset': (('300',), KEPT_STAGES),
             'tb321fu-measure': (('2',), ('7y-restart',)),
             'tb321fu-scroll-reads': (('1', '2'), ('7y-restart',)),
@@ -102,6 +103,7 @@ LOG_AT = r'20[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0
 LONG_WITHOUT = ('tb321fu-desk-end', 'tb321fu-kick', 'tb321fu-dock', 'tb321fu-stress', 'tb321fu-tools', 'tb321fu-xprotect',
                 'tb321fu-log-at')
 ROUTINE = {'tb321fu-wifi': DRIVER_LEVELS[-1:], 'tb321fu-l3': ('0',), 'tb321fu-small-cores': ('0',),
+           'tb321fu-buffers': ('3',),
            'tb321fu-front': ('1',), 'tb321fu-swap-core': ('2', '3', '4', '6'),
            'tb321fu-remote': ('1',), 'tb321fu-take': ('1',), 'tb321fu-hosts': ('1',), 'fb-flip': ('2',)}
 METAL_STAGES = ('7l-first', '7l', *ROW_STAGES)
@@ -282,7 +284,8 @@ def argument_failures(arguments, stage):
         failures.append('tb321fu-wifi-hang without tb321fu-wifi=1')
     if 'tb321fu-remote' in values and values.get('tb321fu-wifi') != ['8']:
         failures.append('tb321fu-remote without tb321fu-wifi=8')
-    failures += [f'{name} without fb-flip=2' for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-compare')
+    failures += [f'{name} without fb-flip=2'
+                 for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-compare', 'tb321fu-buffers')
                  if name in values and values.get('fb-flip') != ['2']]
     failures += [f'{name} beside tb321fu-remote, which goes into everyday images'
                  for name in ('fb-flip-one', 'fb-flip-sign', 'fb-flip-compare', 'tb321fu-scroll-reads')
