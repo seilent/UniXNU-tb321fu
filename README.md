@@ -136,16 +136,16 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   second, and the kernel holds the `tb321fu display: NativeLegacyDisplay start %u` and `offline-legacy-unit-scale`
   strings, the formats of the display's cpu, core, armcpu, swap thread, half rows, first half swap, held copies, held
   waits, copy parts, kept maps, copy fences, copy gpu waits, copy rows, copy band, panel map, refused swap, cores, gaps,
-  waits, swap cores, faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi route
-  lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
+  waits, swap cores, swap core, faults, core mhz, task, top, threads, wait, shots, scheduler, gic typer, ipi spi and ipi
+  route lines, of its copier start, copier cpu, copier hand back and first shot lines, of the log's `[show]`, `[start]`,
   `[touch]`, `[heat]`, `[clock]`, `[mark]` and `[note]` rows, the panic text of the copier, and the `fb-half-rows`,
   `fb-half-rate`, `fb-half-checks`, `fb-half-keep`, `fb-half-grid`, `fb-turn`, `fb-map`, `fb-flip`, `fb-flip-one`,
-  `fb-flip-sign`, `fb-flip-compare`, `tb321fu-cores` and `tb321fu-take` strings, so the display, its report lines, the
-  core preference, the row compare, the held copies, their checks, the kept mappings and the copier's core are compiled
-  in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel holds the `tb321fu heat:` and
-  `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are compiled in.
-  `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:` formats, so
-  the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
+  `fb-flip-sign`, `fb-flip-compare`, `tb321fu-cores`, `tb321fu-take` and `tb321fu-swap-core` strings, so the display,
+  its report lines, the core preference, the row compare, the held copies, their checks, the kept mappings and the
+  copier's core are compiled in. `_native_tb321fu_heat` and `_sysctl__kern_tb321fu_heat` are defined and the kernel
+  holds the `tb321fu heat:` and `tb321fu clocks:` formats, so the temperature line, its sysctl and the clock lines are
+  compiled in. `_native_tb321fu_picture` and `_boot_log_picture` are defined and the kernel holds the `tb321fu picture:`
+  formats, so the pictures of the panel memory are compiled in. `_native_tb321fu_tour_start` is defined,
   `native_legacy_display_late_probe` calls it, and the kernel holds the `tb321fu tour:` and `tb321fu mark:` formats and
   the `tb321fu-tour` and `tour/tour.txt` strings, so the test script is compiled in. `_start_first_cpu` clears 20 pages
   of `_bootstrap_pagetables` and stops both first maps at 20, and 20 pages lie before the next symbol, so the kernel's
@@ -719,11 +719,15 @@ when the thread is younger it looks again up to five times, 60 us apart, before 
 thread up when it is asked or at the end of its time slice, and only while a preferred core is idle. Threads of the user
 initiated priority and below stay. The report then has a second `cores` line: how often a core was asked, how many
 threads came to the asking core and to another preferred one, and how many left at the end of a slice. An asked thread
-in neither count slept, was preempted or found no idle core first. `fb-half-rate=0` copies each frame on WindowServer's
-thread as it is swapped. Before its first copy the copier thread prints `tb321fu display: copier cpu <core>, bound
-<core>`, with bound -1 when it stays unbound. With `smp=1` it binds itself to core 7 first, and the boot panics with
-`tb321fu display: copier cpu 7 not running` when core 7 is not running then.
-`patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to GopFramebuffer and
+in neither count slept, was preempted or found no idle core first. `tb321fu-swap-core=<n>`, off by default, binds
+WindowServer's swap thread to core `<n>`. At each accepted swap `Tasks.c` binds the calling thread when it is not bound
+to that core yet, so the thread of a new WindowServer is bound at its first swap, and the bind takes hold at the
+thread's next wake. A core that is out of range or not started gets no thread, and a kernel thread or one that is
+realtime at its swap is not bound. The report then has a `swap core` line with the core and the number of binds.
+`fb-half-rate=0` copies each frame on WindowServer's thread as it is swapped. Before its first copy the copier thread
+prints `tb321fu display: copier cpu <core>, bound <core>`, with bound -1 when it stays unbound. With `smp=1` it binds
+itself to core 7 first, and the boot panics with `tb321fu display: copier cpu 7 not running` when core 7 is not running
+then. `patches/gopframebuffer/0001-half-rows-by-hash.patch` adds the row compare to GopFramebuffer and
 `0002-half-copies-held.patch` the held copies, each with its host cases in `Test/request-state.c`.
 `0003-half-copies-smp.patch` sends a swap queue kick that comes from outside the driver's work loop through the loop's
 gate, and counts those kicks and the cancelled copies atomically, and `0004-half-rate-cap.patch` raises the rate's cap
@@ -814,22 +818,22 @@ processes whose CPU time rose most since the last report; with `tb321fu-cores`, 
 cores; the threads of Dock and Finder by run state, with the first thread's state, wait and last core; for each of the
 two, the first thread's wait and its owner from an in-kernel stackshot of the process, with the stackshot's time; a
 shots line; and a `tb321fu heat:` line (below). Once a minute a `core mhz` line gives each core's clock, from the time
-one million dependent additions take on it, the fastest of three runs. A core that does not run reads 0, and so does
-core 7 when a frame was accepted in the last 100 ms. A stackshot stops the other cores with an IPI and leaves out a core
-it cannot signal, so while more than one core runs a report takes none if a running core still refuses signals. With one
-core running there is no other core to signal, and the report takes its stackshots. With more than one core the two
-process stackshots come at most once a minute. The shots line gives the stackshots taken, their inner and outer times
-and the longest outer one, whether they waited for the minute, the reports held by a core that refuses signals, the
-stackshots refused while another one held the stackshot lock, and the running cores and those that refuse signals. The
-first report that may take stackshots also takes one of kernel_task and prints its time, its result and its inner and
-outer times. The first report prints the scheduler's name once, and the first report at 60 s or later prints the GIC's
-line count and each core's IPI SPI as the distributor then holds it: set, group, edge, enabled and route. The first
-report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit words. The copier prints its
-start once. While the busy count is above 0, up to 8 of the busy services with no busy child follow, 3 to a line, each
-with its class and its own count. The third report in a row with the same busy services also prints, once, the first
-one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match it, each with its class,
-bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not fit on one. Each of these
-lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
+one million dependent additions take on it, the fastest of three runs. A core that does not run reads 0, and so do core
+7 and the core of `tb321fu-swap-core` when a frame was accepted in the last 100 ms. A stackshot stops the other cores
+with an IPI and leaves out a core it cannot signal, so while more than one core runs a report takes none if a running
+core still refuses signals. With one core running there is no other core to signal, and the report takes its stackshots.
+With more than one core the two process stackshots come at most once a minute. The shots line gives the stackshots
+taken, their inner and outer times and the longest outer one, whether they waited for the minute, the reports held by a
+core that refuses signals, the stackshots refused while another one held the stackshot lock, and the running cores and
+those that refuse signals. The first report that may take stackshots also takes one of kernel_task and prints its time,
+its result and its inner and outer times. The first report prints the scheduler's name once, and the first report at 60
+s or later prints the GIC's line count and each core's IPI SPI as the distributor then holds it: set, group, edge,
+enabled and route. The first report at 840 s or later prints each core's IPI SPI route once more, as its two 32-bit
+words. The copier prints its start once. While the busy count is above 0, up to 8 of the busy services with no busy
+child follow, 3 to a line, each with its class and its own count. The third report in a row with the same busy services
+also prints, once, the first one's IOKit state bits and up to 8 driver personalities from the IOKit catalogue that match
+it, each with its class, bundle id and probe score, going on in `tb321fu display: candidates+` lines when they do not
+fit on one. Each of these lines fits in the 255 bytes the USB console keeps of a kernel line (USB console).
 
 With `tb321fu-tour=` the kernel takes one stackshot each of `syspolicyd`, `sandboxd`, `tccd`, `logd`, `opendirectoryd`,
 `launchd`, WindowServer, `trustd`, `securityd`, `lsd`, NotificationCenter, `chronod`, which manages its widgets, and
@@ -1795,17 +1799,18 @@ console). 7y-restart may carry `tb321fu-long=3600` or `4500` for a start of that
 which the kept store's job runs the load program (USB console), and `autoreset=2400`, and it runs no log stream. All six
 may carry `tb321fu-take=1` (Kernel), `fb-half-keep=0`, `fb-half-grid=0`, `tb321fu-app-protect=0`, `memory-outside=0`,
 `materialize-library-apple=0`, `tb321fu-root-space=0`, `tb321fu-volume-group=0`, `tb321fu-small-cores=0` and
-`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-kick=1`, `tb321fu-dock=1` and
-`tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`, `tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1`
-(Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1` (Kernel), their boot menu waits 5 s and names its reset
-`MicroOS`, and their firmware is built with `DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the
-other four test stages start from the Data store it leaves, which takes an image with the same Data seed. The device
-tree of every image, at every stage, has `/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port
-could not wake from; the payload check asks for it at these six. Their GPU addon also holds the two login jobs, and at
-7y-first to 7y-load the job of a kept store, its stress program and `tour/kept.txt`, `tour/restart.txt`,
-`tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt` in place of `tour/tour.txt`, at 7y-load also `tour/load.txt`
-and the load program with its table (Payload). `patches/unixnu/payload-system-title.patch` gives UniXNU's payload
-builder the menu's title and time from `[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
+`tb321fu-l3=0` (Kernel), the first five also the last two with 1, `tb321fu-swap-core=2`, 3, 4 or 6 (Kernel),
+`tb321fu-kick=1`, `tb321fu-dock=1` and `tb321fu-stress=1` (USB console) and `tb321fu-repeat-tlbi=0`,
+`tb321fu-memory-test=1` and `tb321fu-kernel-bypass=1` (Kernel), and all six carry `tb321fu-hold=1` and `cs-lazy=1`
+(Kernel), their boot menu waits 5 s and names its reset `MicroOS`, and their firmware is built with
+`DEAD_MAN_LAND_SYSTEM = "TRUE"`. Only 7y-first carries `data-reset=1`; the other four test stages start from the Data
+store it leaves, which takes an image with the same Data seed. The device tree of every image, at every stage, has
+`/defaults` `sleep-disabled` 1, so XNU refuses each sleep, which this port could not wake from; the payload check asks
+for it at these six. Their GPU addon also holds the two login jobs, and at 7y-first to 7y-load the job of a kept store,
+its stress program and `tour/kept.txt`, `tour/restart.txt`, `tour/shutdown.txt`, `tour/wide.txt` and `tour/safari.txt`
+in place of `tour/tour.txt`, at 7y-load also `tour/load.txt` and the load program with its table (Payload).
+`patches/unixnu/payload-system-title.patch` gives UniXNU's payload builder the menu's title and time from
+`[payload.system]` of `board.toml`, for a line that holds one of its `arguments`.
 
 | Stage | Boot | Storage arguments |
 |---|---|---|

@@ -456,6 +456,8 @@ jobs:
                   wrong.append({**given, name: other})
               (right if stage in check.HOLD_STAGES else wrong).append({**given, 'tb321fu-take': '1'})
               wrong.append({**given, 'tb321fu-take': '0'})
+              (right if stage in check.KEPT_STAGES else wrong).extend({**given, 'tb321fu-swap-core': core} for core in '2346')
+              wrong += [{**given, 'tb321fu-swap-core': core} for core in ('0', '1', '5', '7', '8', '')]
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-touch-frame': '1'})
               wrong.append({**given, 'tb321fu-touch-frame': '0'})
               (right if stage == '7y-restart' else wrong).append({**given, 'tb321fu-desk-end': '1'})

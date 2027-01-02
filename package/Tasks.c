@@ -150,6 +150,8 @@ static thread_t tasks_swap_thread;
 static uint64_t tasks_swap_tid;
 static int tasks_swap_pid;
 static int tasks_swap_ready;
+static int tasks_swap_core = -1;
+static uint32_t tasks_swap_binds;
 static thread_t tasks_copier;
 static uint64_t tasks_copier_tid;
 static uint32_t tasks_copier_classes[4];
@@ -458,10 +460,29 @@ native_tb321fu_tasks_bins(uint64_t bins[13])
 	}
 }
 
+static void
+tasks_swap_bind(void)
+{
+	const int cpu = tasks_swap_core;
+	const thread_t thread = current_thread();
+	if (cpu < 0 || cpu > ml_get_max_cpu_number() || current_task() == kernel_task ||
+	    thread->sched_pri >= BASEPRI_RTQUEUES) {
+		return;
+	}
+	const cpu_data_t *const cdp = cpu_datap(cpu);
+	const processor_t processor = cpu_to_processor(cpu);
+	if (!cdp || !cdp->cpu_running || !processor || thread->bound_processor == processor) {
+		return;
+	}
+	thread_bind(processor);
+	__atomic_fetch_add(&tasks_swap_binds, 1, __ATOMIC_RELAXED);
+}
+
 void
 native_tb321fu_tasks_swap_accepted(uint32_t submitted, int known, uint32_t waiting)
 {
 	__atomic_store_n(&tasks_accept_at, mach_absolute_time(), __ATOMIC_RELAXED);
+	tasks_swap_bind();
 	if (!native_tb321fu_tasks_copy_thread()) {
 		return;
 	}
@@ -505,6 +526,10 @@ native_tb321fu_tasks_swap_cores(void)
 	const int priority = __atomic_load_n(&tasks_swap_ready, __ATOMIC_ACQUIRE) ? tasks_swap_thread->sched_pri : -1;
 	printf("tb321fu display: swap cores %u %u %u %u %u %u %u %u, priority %d\n", cores[0], cores[1], cores[2], cores[3],
 	    cores[4], cores[5], cores[6], cores[7], priority);
+	if (tasks_swap_core >= 0) {
+		printf("tb321fu display: swap core %d, binds %u\n", tasks_swap_core,
+		    __atomic_load_n(&tasks_swap_binds, __ATOMIC_RELAXED));
+	}
 }
 
 void
@@ -1193,6 +1218,7 @@ static void
 tasks_tables(void)
 {
 	unsigned tour = 0;
+	(void)PE_parse_boot_argn("tb321fu-swap-core", &tasks_swap_core, sizeof(tasks_swap_core));
 	native_tb321fu_rows = kalloc_data((MarkRows + NoteRows) * RowBytes, Z_NOPAGEWAIT | Z_ZERO);
 	if (!native_tb321fu_rows) {
 		printf("tb321fu tables: no memory for the rows of the log, %u bytes\n", (MarkRows + NoteRows) * RowBytes);
@@ -1834,7 +1860,7 @@ tasks_clocks(void *arg, wait_result_t result)
 		if (__atomic_load_n(&native_tb321fu_mark_open, __ATOMIC_ACQUIRE)) {
 			break;
 		}
-		if (cpu == TASKS_COPIER_CPU &&
+		if ((cpu == TASKS_COPIER_CPU || cpu == tasks_swap_core) &&
 		    mach_absolute_time() - __atomic_load_n(&tasks_accept_at, __ATOMIC_RELAXED) < quiet) {
 			continue;
 		}
