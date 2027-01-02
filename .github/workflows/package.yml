@@ -1155,8 +1155,8 @@ jobs:
             sed "s#/private/var/folders/#$once/folders/#; s#/private/var/db/#$once/#; s#/System/Cryptexes/App/.*#$once/app#
                  s#/usr/sbin/sysctl#sh $work/note#; s#/usr/bin/pgrep#sh $once/pgrep#; s#/usr/bin/stat#sh $once/stat#; s#exec /usr/bin/caffeinate#echo awake >>$once/order; echo awake#" \
             >"$once/both.sh"
-          sed '/^{ reports_off; updates_off; } &$/d; /^assistants_off &$/d' "$once/both.sh" >"$once/job.sh"
-          [ "$(($(grep -c . "$once/both.sh") - $(grep -c . "$once/job.sh")))" = 2 ]
+          sed '/^{ reports_off; updates_off; } &$/d; /^assistants_off &$/d; /^{ senders_read; .bin.sleep 480; senders_read . later.; } &$/d' "$once/both.sh" >"$once/job.sh"
+          [ "$(($(grep -c . "$once/both.sh") - $(grep -c . "$once/job.sh")))" = 3 ]
           prefs=$once/prefs read='once, updates read: '
           mkdir "$prefs"
           grep -Fq "\"$read\"" device/package/Tour.cpp
@@ -1198,11 +1198,8 @@ jobs:
           same "kern.tb321fu_note=$read$(values none none), 5 on, left as set" "$(updates job)"
           sleep 3
           [ ! -e "$prefs/com.apple.SoftwareUpdate.plist" ]
-          { sed -n '/^updates_off() {$/q; p' "$prefs/job.sh"; echo "held=', reports to Apple not turned off'"
-            sed -n '/^updates_off() {$/,$p' "$prefs/job.sh"; } >"$prefs/waits.sh"
-          same "kern.tb321fu_note=once, updates not read: $(values none none), 5 on, left as set, reports to Apple not turned off" "$(updates waits)"
           history=$prefs/Application\ Support/CrashReporter/DiagnosticMessagesHistory.plist told='kern.tb321fu_note=once, reports'
-          { sed -n '/^reports=/p; /^reports_read() {$/,/^}$/p; /^reports_off() {$/,/^}$/p' "$once/both.sh"; echo 'reports_off; echo "$held" >"$NOTES.held"'; } |
+          { sed -n '/^reports=/p; /^reports_read() {$/,/^}$/p; /^reports_off() {$/,/^}$/p' "$once/both.sh"; echo reports_off; } |
             sed "s#/Library/Application Support/#$prefs/Application Support/#" >"$prefs/reports.sh"
           sed 's#/usr/bin/plutil -replace#false#' "$prefs/reports.sh" >"$prefs/stuck.sh"
           sends() {
@@ -1210,11 +1207,9 @@ jobs:
           }
           off=$(sends false 18 none false)
           same "$told not read: $(sends none none none none), 2 on, not turned off, before: $(sends none none none none)" "$(updates stuck)"
-          same ', reports to Apple not turned off' "$(cat "$prefs/notes.held")"
           [ ! -e "$once/tb321fu-reports" ]
           rm -f "$history"
           same "$told read: $off, 0 on, turned off, before: $(sends none none none none)" "$(updates reports)"
-          same '' "$(cat "$prefs/notes.held")"
           same 664 "$(stat -f %Lp "$history")"
           [ -s "$once/tb321fu-reports" ]
           same "$told read: $off, 0 on, left as set" "$(updates reports)"
@@ -1233,6 +1228,23 @@ jobs:
           echo '["one"]' | plutil -convert binary1 -o "$history" -
           same "$told read: $off, 0 on, turned off, before: $(sends none none none none)" "$(updates reports)"
           same 'DiagnosticMessagesHistory.plist' "$(ls "${history%/*}")"
+          told='kern.tb321fu_note=once, senders of reports'
+          { sed -n '/^senders=/p; /^agents=/p; /^accounts() {$/,/^}$/p; /^sender_read() {$/,/^}$/p; /^senders_read() {$/,/^}$/p' "$once/both.sh"
+            echo 'senders_read "$LATER"'; } | sed "s#sh $once/pgrep#sh $once/running#; s#/Users/\*#$HOME#; s#sh $once/stat -f#/usr/bin/stat -f#" >"$prefs/live.sh"
+          echo 'case " $* " in *" ${RUNS:-none} "*) exit 0 ;; esac; exit "${LOOK:-1}"' >"$once/running"
+          echo 'for job in $THERE; do [ "$2" != "$job" ] || exit 0; done; exit "${RC:-113}"' >"$once/launchctl"
+          sed "s#/bin/launchctl#sh $once/launchctl#" "$prefs/live.sh" >"$prefs/senders.sh"
+          export LATER= THERE=
+          same "$told: loaded 0 of 4 for the system, 0 of 4 for the users; running none" "$(updates senders)"
+          THERE="system/com.apple.SubmitDiagInfo system/com.apple.symptomsd-diag gui/$(id -u)/com.apple.dprivacyd" LATER=' later'
+          same "$told later: loaded 2 of 4 for the system, 1 of 4 for the users; running SubmitDiagInfo" "$(RUNS=SubmitDiagInfo updates senders)"
+          THERE= RC=5 LOOK=3 updates senders | grep -F "$told later: loaded 0 of 4 for the system, 0 of 4 for the users; running none; $(
+            )SubmitDiagInfo not looked up, rc 5; SubmitDiagInfo processes not read, rc 3; cloudtelemetryd not looked up, rc 5; "
+          : >"$prefs/notes"
+          sed "s#sh $once/running#/usr/bin/pgrep#" "$prefs/live.sh" >"$prefs/real.sh"
+          NOTES=$prefs/notes sh "$prefs/real.sh"
+          grep -E 'once, senders of reports later: loaded [0-4] of 4 for the system, [0-4] of 4 for the users; running ' "$prefs/notes"
+          export -n LATER THERE
           homes=$once/homes own=$HOME/Library/Preferences/com.apple read='once, assistants read: '
           mkdir -p "$homes/Shared"
           rm -f "${own%/*}/MobileMeAccounts.plist"

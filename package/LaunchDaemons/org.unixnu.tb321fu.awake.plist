@@ -75,8 +75,7 @@ updates_off() {
             [ -s "$off" ] || how='turned off, not marked'
         fi
     fi
-    [ -z "$held" ] || first='not read'
-    /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $on on, $how$held" &gt;/dev/null
+    /usr/sbin/sysctl kern.tb321fu_note="once, updates $first: ${values#, }, $on on, $how" &gt;/dev/null
 }
 reports='/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist' sent=/private/var/db/tb321fu-reports
 reports_read() {
@@ -116,7 +115,7 @@ reports_off() {
         /bin/rm -f "$copy"
         reports_read
         if [ -n "$auto$third" ] || { [ -n "$new" ] &amp;&amp; [ "$on" != 0 ]; }; then
-            first='not read' how='not turned off' held=', reports to Apple not turned off'
+            first='not read' how='not turned off'
         else
             /usr/bin/notifyutil -p com.apple.crashreporter.auto_submit_preference_changed \
                 -p com.apple.crashreporter.third_party_submission_preference_changed
@@ -127,6 +126,34 @@ reports_off() {
         how="$how, before: ${before#, }"
     fi
     /usr/sbin/sysctl kern.tb321fu_note="once, reports $first: ${values#, }, $on on, $how" &gt;/dev/null
+}
+senders='com.apple.SubmitDiagInfo com.apple.cloudtelemetryd com.apple.rtcreportingd com.apple.symptomsd-diag'
+agents='com.apple.securityuploadd com.apple.parsec-fbf com.apple.geoanalyticsd com.apple.dprivacyd'
+accounts() {
+    for home in /Users/*; do
+        uid=$(/usr/bin/stat -f %u "$home")
+        [ "$uid" -gt 500 ] &amp;&amp; [ -d "$home/Library/Preferences" ] &amp;&amp; echo "$uid"
+    done
+}
+sender_read() {
+    all=$((all + 1))
+    /bin/launchctl print "$1/$2" &gt;/dev/null 2&gt;&amp;1
+    rc=$?
+    case $rc in 0) loaded=$((loaded + 1)) ;; 113) ;; *) told="$told; ${2##*.} not looked up, rc $rc" ;; esac
+    /usr/bin/pgrep ${3:+-U "$3"} -x "${2##*.}" &gt;/dev/null
+    rc=$?
+    case $rc in 0) running="$running, ${2##*.}" ;; 1) ;; *) told="$told; ${2##*.} processes not read, rc $rc" ;; esac
+}
+senders_read() {
+    told= running= loaded=0 all=0
+    for job in $senders; do sender_read system "$job"; done
+    system="$loaded of $all" loaded=0 all=0
+    for uid in $(accounts); do
+        for job in $agents; do sender_read "gui/$uid" "$job" "$uid"; done
+    done
+    running=${running:-, none}
+    /usr/sbin/sysctl kern.tb321fu_note="$(printf '%.470s' "once, senders of reports$1: loaded $system for the system,\
+ $loaded of $all for the users; running ${running#, }$told")" &gt;/dev/null
 }
 assistants=/private/var/db/tb321fu-assistants
 setting() {
@@ -259,8 +286,8 @@ remote_on() {
     remote_note "ended, rc $?"
 }
 [ -s "$mark" ] || icons_once &amp;
-held=
 { reports_off; updates_off; } &amp;
+{ senders_read; /bin/sleep 480; senders_read ' later'; } &amp;
 assistants_off &amp;
 arguments=" $(/usr/sbin/sysctl -n kern.bootargs) " level=
 case $arguments in *' tb321fu-remote=1 '*) level=1 ;; *' tb321fu-remote=2 '*) level=2 ;; esac

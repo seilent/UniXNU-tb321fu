@@ -1928,7 +1928,7 @@ thread's. A sampler that still runs at 800 s is stopped. With `tb321fu-measure=2
 from the boot up to then with `log show`, 90 s at most, and writes their number and the 20 longest, 470 characters each,
 to `kern.tb321fu_note`, which root alone may write. The kernel prints each as a `tb321fu note:` line and keeps 180 of
 them, 21 for the report with `tb321fu-measure=2`, four for the voltages of the CPU clocks, one of the kernel's store
-bypass, five of refused launches, up to 18 of processes that ended (Kernel), four of the awake job and up to two more
+bypass, five of refused launches, up to 18 of processes that ended (Kernel), six of the awake job and up to two more
 with `tb321fu-remote=`, up to 40 of the waits at 70 and 100 s (Kernel) and up to 86 of the kept store's job (below), 81
 in a boot that ends at 780 s and fewer with `tb321fu-load=1`, up to 12 more when launchd started that job again, one
 more with the full screen window, 24 more with `tb321fu-desk-end=1`, 21 more with `tb321fu-dock=1`, up to 22 more with
@@ -2308,9 +2308,19 @@ Support/CrashReporter/DiagnosticMessagesHistory.plist`. The job sets `AutoSubmit
 first. The file `/private/var/db/tb321fu-reports` marks this as done, and with the mark the job only fills in an answer
 that is missing, so reports turned on in System Settings stay on. Every start notes `once, reports read:` with the four
 values and how many of the two kinds of report are on, and a start that changes one also has the values from before.
-When a value could not be set, the note begins `once, reports not read:`, the note of the updates begins `once, updates
-not read:`, and `en0`'s link stays down. The job sets the reports before it notes the updates, so no start with this job
-has a network before that.
+When a value could not be set, the note begins `once, reports not read:`. The job sets the reports before it notes the
+updates, so no start with this job has a network before that. The link does not wait for a value that could not be set.
+
+That answer alone does not end the sending: with it, `SubmitDiagInfo` still sent 1.8 MB in the test start of 2027-01-02.
+Eight jobs of macOS send reports or usage data to Apple and do nothing else. Four belong to the system:
+`SubmitDiagInfo`, which sends the files of the `DiagnosticReports` folders when `osanalyticshelper`,
+`diagnostics_agent`, `analyticsd` or `ReportCrash` asks it, `cloudtelemetryd`, `rtcreportingd` and `symptomsd-diag`.
+Four run in the session of a user: `securityuploadd`, `parsec-fbf`, `geoanalyticsd` and `dprivacyd`. None of them can be
+turned off with `launchctl disable` while System Integrity Protection is on (Kernel). The awake job notes `once, senders
+of reports:` with the number of these jobs that launchd has loaded, for the system and for the users, and the names of
+those that run. The same note comes again 480 s later. The note only tells, and holds nothing back. Other programs send
+usage data beside their work, as the App Store, the sign in with an Apple Account, the update check, `triald` and
+`promotedcontentd` do. The note leaves them out.
 
 The job turns off Siri, dictation and Apple Intelligence too, since their models can take 7 GB and more and this port is
 used for builds. It writes `false` to `Assistant Enabled` and `Dictation Enabled` in `com.apple.assistant.support`, to
