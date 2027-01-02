@@ -212,7 +212,7 @@ def expected(stage):
     if stage in PROBES:
         wanted['native-ufs-probe'] = PROBES[stage]
     if at >= STAGES.index('6a'):
-        wanted.update({'native-ufs-root': '1', 'native-source-storage': '1', 'disable-watchdogd': '1',
+        wanted.update({'native-ufs-root': '1', 'native-source-storage': '1',
                        'sched_preemption_disable_debug_mode': '0', 'interrupt-masked-debug-mode': '0',
                        'apfs-boot-shim': '1'})
     if at >= STAGES.index('6b'):

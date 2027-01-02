@@ -6,7 +6,7 @@ index b2471ae..5de4a2c 100644
   *
   * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
   */
-+/* Changed by UniXNU-tb321fu on 2026-12-09: without BootProgress, load_init_program writes the launchd job policy after the Data mount. */
++/* Changed by UniXNU-tb321fu on 2027-01-02: without BootProgress, load_init_program sets the clock and starts the beat after the Data mount. */
  /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
  /*
   * Mach Operating System
@@ -16,8 +16,8 @@ index b2471ae..5de4a2c 100644
  	boot_progress_stage("temporary watchdog launch policy ready");
 +#else
 +	extern int sheng_boot_watchdog_policy(void *, uint64_t);
-+	int policy_error = sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
-+	if (policy_error) printf("load_init_program: launchd job policy failed: %d, booting on\n", policy_error);
++
++	(void)sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
  #endif
  #endif
  #if CONFIG_MEMORYSTATUS

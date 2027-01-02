@@ -113,8 +113,8 @@ Actions > package builds on a macOS runner. Each of its four artifacts holds `.a
   reads the linked kernel's symbols: the source storage entry points are defined,
   `_native_owner_root_authenticated_opens` is defined, so the owner root open gate is compiled in, the RPMB, cached
   store write and boot reset symbols are absent, `_PE_builtin_boot_args` is the profile's one weak empty string, the
-  bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program` calls the launchd
-  job policy, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the `machdep.virtual_address_size`
+  bytes of `_verified_root_key` are the public key of `scripts/policies/26C5035r`, `load_init_program` calls the start
+  of the clock, `_pmap_apply_user_tcr` is defined, `_pmap_user_va_bits` returns 47, the `machdep.virtual_address_size`
   handler reports 47 and `gT0Sz` holds 17. `_native_ram_block_gpu_addon` is defined and the kernel holds the `owner
   Data: apfs_boot_util shim stage %d, status %d` and `/private/var/ngpu/bootshim` strings, so the boot shim path is
   compiled in. `_native_key_store_start`, `_native_aks_device_id` and `_native_keyevents_allocate` are defined,
@@ -475,9 +475,11 @@ light of the panel.
 the desktop and the account's name, so do not publish `log.bin`, `head.txt`, `middle.txt`, `panic.txt` or the PNG files.
 
 `tb321fu-boot-watchdog-policy.patch` calls `sheng_boot_watchdog_policy` of `package/BootWatchdogPolicy.c` in
-`load_init_program` after the Data mount. With `disable-watchdogd=1` it disables `com.apple.watchdogd` in launchd's
-`disabled.plist` and prints a `tb321fu watchdogd:` line. A failure is printed and the boot goes on. The kernel's own
-watchdog thread is not touched.
+`load_init_program` after the Data mount. That function sets the clock and starts the beat thread. The list of jobs that
+are off, launchd's `disabled.plist`, belongs to macOS: no part of the port writes it. With System Integrity Protection
+on, as here, launchd drops an entry for most of Apple's own jobs, so `launchctl disable` does not keep those off.
+macOS's `watchdogd` is loaded and never runs here, since launchd starts it for an `IOWatchdog` in the registry and there
+is none (read on the tablet, 2027-01-02). The kernel's own watchdog thread is not touched.
 
 With `offline-key-events=1`, `native_key_store_start` of `package/KeyStore.cpp` registers the `AppleKeyStore` class of
 UniXNU's AppleKeyStoreState component, starts one on IOResources and prints an `AppleKeyStore: service started` line,
@@ -1728,7 +1730,7 @@ and `routine`) on every stage, `uefi-watchdog-hang=` (1 to the autoreset less 10
 stages 4 to 7x, `smp=1` on stages 4-smp and 7o-first to 7x only, and the storage arguments of its stage, nothing else.
 The check refuses `smp=1` beside `native-ufs-probe`, `native-ufs-root`, `native-source-storage`, `sheng-log` or
 `sheng-data-persist` at every stage but 7o-first to 7x, where ShengUfs's reads, writes and cache syncs wait for the host
-lock (Kernel). From stage 6a they also carry `disable-watchdogd=1`, `sched_preemption_disable_debug_mode=0` and
+lock (Kernel). From stage 6a they also carry `sched_preemption_disable_debug_mode=0` and
 `interrupt-masked-debug-mode=0`, which turn off the development kernel's scheduler checks whose default mode panics, and
 `apfs-boot-shim=1` (Kernel). From stage 7c-first they also carry `aks=1` and `offline-key-events=1`, the key store
 service (Kernel). Stages 7f-first to 7x also carry the display arguments, `offline-mobile-graphics-load=1
@@ -2493,7 +2495,7 @@ GPL-2.0-or-later, see [LICENSE](LICENSE). Files from other projects keep their o
   transfer and CDC ACM descriptor code comes from `usb/Dwc3.c` of FFT-infra/QcomXnuUsbDebug@ab6e3635, itself from
   `usb_dwc3.c` of AsahiLinux/m1n1 v1.4.17 (Copyright The Asahi Linux Contributors), and `package/BootWatchdogPolicy.c`,
   from `package/BootWatchdogPolicy.c` of UniXNU/UniXNU-sheng@1dea4c65 (Copyright (c) 2026, UniXNU contributors), cut to
-  the watchdogd policy, and `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message
+  its entry point, and `package/BootLog.c`, cut from `package/BootLog.c` of the same commit to its header, message
   buffer and Data row, with its open rule in `package/BootLogOpen.h` and its compose function at 083094d kept as
   `scripts/ufs-cases/bootlog-plain-loads.txt`. The SMMU identity read of `package/gpu/Gpu.cpp` follows
   `drivers/Adreno740/NativeAdrenoService.cpp` of UniXNU@0c1bac3d, Copyright (c) 2026 NativeAdreno contributors, whose

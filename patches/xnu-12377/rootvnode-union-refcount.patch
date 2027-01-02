@@ -6,7 +6,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -28,6 +28,7 @@
   */
- /* Changed by UniXNU-tb321fu on 2026-12-09: without BootProgress, load_init_program writes the launchd job policy after the Data mount. */
+ /* Changed by UniXNU-tb321fu on 2027-01-02: without BootProgress, load_init_program sets the clock and starts the beat after the Data mount. */
  /* Changed by UniXNU-tb321fu on 2026-12-30: marks the App cryptex for its mount, unless tb321fu-app-protect is 0. */
 +/* Changed by UniXNU on 2026-12-25 (4a9aab7), carried by UniXNU-tb321fu on 2026-12-30: the first root vnode gets a second usecount before SystemOS is mounted over it. */
  /* Copyright (c) 1995 NeXT Computer, Inc. All Rights Reserved */
